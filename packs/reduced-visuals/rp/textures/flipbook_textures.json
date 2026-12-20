@@ -36,7 +36,8 @@
       14,
       15
     ],
-    "ticks_per_frame": 3
+    "ticks_per_frame": 3,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/fire_1",
@@ -75,39 +76,46 @@
       30,
       31
     ],
-    "ticks_per_frame": 3
+    "ticks_per_frame": 3,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/water_still_grey",
     "atlas_tile": "still_water_grey",
-    "ticks_per_frame": 5
+    "ticks_per_frame": 5,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/water_flow_grey",
     "atlas_tile": "flowing_water_grey",
     "replicate": 2,
-    "ticks_per_frame": 3
+    "ticks_per_frame": 3,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/cauldron_water",
     "atlas_tile": "cauldron_water",
-    "ticks_per_frame": 5
+    "ticks_per_frame": 5,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/lava_still",
     "atlas_tile": "still_lava",
-    "ticks_per_frame": 40
+    "ticks_per_frame": 40,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/lava_flow",
     "atlas_tile": "flowing_lava",
     "ticks_per_frame": 25,
-    "replicate": 2
+    "replicate": 2,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/magma",
     "atlas_tile": "magma",
-    "ticks_per_frame": 25
+    "ticks_per_frame": 25,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/bubble_column_outer_a",
@@ -766,7 +774,8 @@
       17,
       18,
       19
-    ]
+    ],
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/kelp_b",
@@ -793,7 +802,8 @@
       2,
       3,
       4
-    ]
+    ],
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/kelp_c",
@@ -820,7 +830,8 @@
       8,
       9,
       10
-    ]
+    ],
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/kelp_d",
@@ -847,7 +858,8 @@
       12,
       13,
       14
-    ]
+    ],
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/kelp_top",
@@ -874,7 +886,8 @@
       17,
       18,
       19
-    ]
+    ],
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/kelp_top_bulb",
@@ -901,12 +914,13 @@
       8,
       9,
       10
-    ]
+    ],
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/prismarine_rough",
     "atlas_tile": "prismarine",
-    "ticks_per_frame": 60,
+    "ticks_per_frame": 40,
     "frames": [
       0,
       1,
@@ -935,7 +949,8 @@
   {
     "flipbook_texture": "textures/blocks/portal",
     "atlas_tile": "portal",
-    "ticks_per_frame": 3
+    "ticks_per_frame": 3,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/sea_lantern",
@@ -1020,7 +1035,8 @@
       16,
       17
     ],
-    "ticks_per_frame": 10
+    "ticks_per_frame": 10,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/seagrass_doubletall_bottom_a",
@@ -1046,7 +1062,8 @@
       17,
       18
     ],
-    "ticks_per_frame": 8
+    "ticks_per_frame": 8,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/seagrass_doubletall_bottom_b",
@@ -1072,7 +1089,8 @@
       17,
       18
     ],
-    "ticks_per_frame": 8
+    "ticks_per_frame": 8,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/seagrass_doubletall_top_a",
@@ -1098,7 +1116,8 @@
       17,
       18
     ],
-    "ticks_per_frame": 8
+    "ticks_per_frame": 8,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/seagrass_doubletall_top_b",
@@ -1124,7 +1143,8 @@
       17,
       18
     ],
-    "ticks_per_frame": 8
+    "ticks_per_frame": 8,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/chain_command_block_conditional",
@@ -1144,7 +1164,8 @@
   {
     "flipbook_texture": "textures/blocks/campfire",
     "atlas_tile": "campfire_fire",
-    "ticks_per_frame": 5
+    "ticks_per_frame": 5,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/lantern",
@@ -1219,7 +1240,8 @@
       14,
       15
     ],
-    "ticks_per_frame": 3
+    "ticks_per_frame": 3,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/soul_fire_1",
@@ -1258,7 +1280,8 @@
       30,
       31
     ],
-    "ticks_per_frame": 3
+    "ticks_per_frame": 3,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/respawn_anchor_top",
@@ -1437,7 +1460,8 @@
   {
     "flipbook_texture": "textures/blocks/soul_campfire",
     "atlas_tile": "soul_campfire_fire",
-    "ticks_per_frame": 5
+    "ticks_per_frame": 5,
+    "blend_frames": false
   },
   {
     "flipbook_texture": "textures/blocks/soul_campfire_log_lit",
@@ -1463,12 +1487,12 @@
   {
     "flipbook_texture": "textures/blocks/sculk",
     "atlas_tile": "sculk",
-    "ticks_per_frame": 50
+    "ticks_per_frame": 40
   },
   {
     "flipbook_texture": "textures/blocks/sculk_vein",
     "atlas_tile": "sculk_vein",
-    "ticks_per_frame": 50
+    "ticks_per_frame": 40
   },
   {
     "flipbook_texture": "textures/blocks/sculk_catalyst_side_bloom",

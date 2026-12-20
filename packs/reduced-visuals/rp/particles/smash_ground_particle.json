@@ -16,7 +16,7 @@
         "active_time": 1
       },
       "minecraft:emitter_rate_instant": {
-        "num_particles": 150
+        "num_particles": 250
       },
       "minecraft:emitter_shape_disc": {
         "offset": [

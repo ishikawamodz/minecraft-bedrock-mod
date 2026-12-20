@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.2.0]
+
+### Changed
+- **`torch-offhand` (`1.2.0`) — Pure Mainhand & Offhand Dynamic Lighting:**
+  - Removed the sneak + hit/break block offhand auto-equip handler, per-tick equip deduplication state, metadata/enchantment equip guard, and synchronous `replaceitem` swap helper so crouch-mining and Bedrock Off-hand Parity never collide.
+  - Preserved 100% of the multiplayer-safe `LightRegistry` dynamic light engine across all 39 verified Bedrock `26.70` light items (scanning both `Mainhand` and `Offhand`, 2-tick polling, native `block.setType`, place-before-clear ordering, and 40-tick stationary self-heal).
+- **`heartbar` (BP `0.6.3` / RP `0.6.1`) — Expanded 16-ID C++ Spatial Scan Exclusions:**
+  - Exported frozen 16-ID `RANGE_SCAN_EXCLUDE_TYPES` from pure `core/billboardLogic.js` (excluding players, billboards, items, XP orbs, arrows, thrown tridents, armor stands, all 5 minecart types, boats, chest boats, paintings, and leash knots while keeping villagers eligible and strictly omitting block-only `minecraft:frame` / `minecraft:glow_frame`) and passed a single module-level non-frozen copy into `dimension.getEntities`.
+- **`reduced-visuals` (BP `1.3.2` / RP `10.6.0`) — Zero-Blend Heavy Flipbooks & Balanced 3-Tier Particles:**
+  - Regenerated all **83** official vanilla `1.26.70.3` flipbook animations cleanly (`2.5x` throttled): **42** heavy entries across **28** verified water, lava, portal, kelp, seagrass, fire, soul fire, campfire fire, magma, and bubble column tiles clamped to `[3, 40]` ticks with `"blend_frames": false` to disable per-tick two-frame RenderDragon blit uploads, and all remaining tiles clamped to `[2, 40]` with vanilla `blend_frames` preserved.
+  - Replaced flat `0.3` particle scaling with a deterministic **3-tier** system (`tools/lib/particleScaler.mjs`) across **194** vanilla `1.26.70.3` definitions (**181** overrides written, **13** preserved cues omitted untouched, **57** bounce/slide collisions stripped): Preserved single-cue telegraphs (`1.0` / 100%), Tier 1 heavy spam (`0.15` / 85% cut, with `minecraft:block_destruct` & `minecraft:block_slide` hard-capped to max 6 crumbs), Tier 2 standard gameplay (`0.25` / 75% cut, including campfire smoke), and Tier 3 multi-particle feedback cues (`0.50` / 50% cut), plus `0.75x` lingering `max_lifetime` trim applied before manual-emitter gating on campfire smoke (`3.75` / `6.75`) and all 6 falling leaf emitters (`11.25`).
+
+### Fixed
+- **`torch-offhand` (`1.2.0`) — Persistent Unloaded-Chunk Ghost-Light Fix:**
+  - Added pure `PendingCleanupQueue` (`core/torchLightLogic.js`) with strict `@minecraft/server` `2.0.0` error classification (`LocationInUnloadedChunkError` / `undefined` retained for retry; `LocationOutOfWorldBoundariesError` / invalid dimension / out-of-bounds evicted immediately; loaded light blocks removed only when `setType("minecraft:air")` succeeds; non-light blocks dropped immediately).
+  - Enforced active-light re-acquisition safety (removing re-acquired coords from `pendingCleanups` and skipping active `LightRegistry` coords during retries), same-cell upgrade rollback cleanup, `256`-coord active-first persistence priority in `ishito:active_lights` retaining the most recent `pendingCleanups`, `worldLoad` startup seeding + immediate sweep without discarding unloaded coords, `playerSpawn`/`playerDimensionChange`/40-tick retries, and immediate dirty flushes on `playerLeave`, `playerDimensionChange`, and `entityDie`.
+- Completed convergent all-5-pack and toolchain audit (`clean_streak = 2`).
+
 ## [v1.1.0]
 
 ### Added

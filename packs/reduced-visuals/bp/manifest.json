@@ -4,7 +4,7 @@
     "name": "pack.name",
     "description": "pack.description",
     "uuid": "20d19cbc-5ae2-4eab-8053-a08cd9a689d3",
-    "version": [1, 3, 1],
+    "version": [1, 3, 2],
     "min_engine_version": [1, 21, 120]
   },
   "modules": [
@@ -12,7 +12,7 @@
       "type": "script",
       "language": "javascript",
       "uuid": "2ab2d270-3196-4082-90de-6522e75bb2ed",
-      "version": [1, 3, 1],
+      "version": [1, 3, 2],
       "entry": "scripts/main.js"
     }
   ],
@@ -23,7 +23,7 @@
     },
     {
       "uuid": "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      "version": [10, 5, 0]
+      "version": [10, 6, 0]
     }
   ],
   "metadata": {

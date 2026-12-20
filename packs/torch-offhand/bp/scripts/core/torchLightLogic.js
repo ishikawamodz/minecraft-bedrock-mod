@@ -1,6 +1,7 @@
 /**
- * Pure Torch Offhand + Dynamic Light core logic, light item table,
- * reference-counted multiplayer LightRegistry, and crash-recovery codec.
+ * Pure Mainhand & Offhand Dynamic Light core logic, light item table,
+ * reference-counted multiplayer LightRegistry, persistent unloaded-chunk cleanup queue,
+ * and crash-recovery codec.
  * Zero @minecraft/server runtime imports so all rules are unit-testable in Node.
  */
 
@@ -10,7 +11,13 @@ export const PERSIST_INTERVAL_TICKS = 20;
 export const MAX_PERSISTED_COORDS = 256;
 export const ACTIVE_LIGHTS_PROPERTY = "ishito:active_lights";
 
-const VALID_ITEM_ID_REGEX = /^minecraft:[a-z0-9_]+$/;
+export const CLEANUP_OUTCOME = Object.freeze({
+  CLEARED: "cleared",
+  NOT_LIGHT: "not_light",
+  OUT_OF_BOUNDS: "out_of_bounds",
+  RETRY_UNLOADED: "retry_unloaded",
+});
+
 const LIGHT_BLOCK_TYPE_REGEX = /^minecraft:light_block(?:_(?:[0-9]|1[0-5]))?$/;
 
 /**
@@ -69,16 +76,6 @@ export function getItemLightLevel(typeId) {
     return 0;
   }
   return LIGHT_LEVELS[typeId];
-}
-
-/**
- * Validates that an item typeId is a safe vanilla minecraft identifier AND emits light.
- *
- * @param {unknown} typeId
- * @returns {boolean}
- */
-export function isValidEquippableItemId(typeId) {
-  return typeof typeId === "string" && VALID_ITEM_ID_REGEX.test(typeId) && getItemLightLevel(typeId) > 0;
 }
 
 /**
@@ -175,7 +172,198 @@ function normalizeCoord(raw) {
 }
 
 /**
- * Deduplicates and serializes active light coordinates, capped at MAX_PERSISTED_COORDS.
+ * Classifies an error thrown by `@minecraft/server` 2.0.0 `dimension.getBlock` / `block.setType`.
+ * `LocationOutOfWorldBoundariesError` drops immediately so invalid coords never clog the cap;
+ * `LocationInUnloadedChunkError` (and transient chunk errors) retain the coord for retry.
+ *
+ * @param {unknown} err
+ * @returns {"out_of_bounds" | "retry_unloaded"}
+ */
+export function classifyGetBlockError(err) {
+  const name = err && typeof err === "object" && typeof err.name === "string" ? err.name : "";
+  if (name === "LocationOutOfWorldBoundariesError") {
+    return CLEANUP_OUTCOME.OUT_OF_BOUNDS;
+  }
+  if (name === "LocationInUnloadedChunkError") {
+    return CLEANUP_OUTCOME.RETRY_UNLOADED;
+  }
+  return CLEANUP_OUTCOME.RETRY_UNLOADED;
+}
+
+/**
+ * Returns true if the cleanup outcome means the coordinate must stay in `pendingCleanups`.
+ *
+ * @param {string} outcome
+ * @returns {boolean}
+ */
+export function shouldRetainPendingCleanup(outcome) {
+  return outcome === CLEANUP_OUTCOME.RETRY_UNLOADED;
+}
+
+/**
+ * Checks whether integer `y` lies within a dimension's reported height range (if finite).
+ *
+ * @param {number} y
+ * @param {{ min?: number, max?: number } | null | undefined} heightRange
+ * @returns {boolean}
+ */
+export function isCoordWithinHeightRange(y, heightRange) {
+  if (!heightRange || typeof heightRange !== "object") {
+    return true;
+  }
+  if (Number.isFinite(heightRange.min) && y < heightRange.min) {
+    return false;
+  }
+  if (Number.isFinite(heightRange.max) && y > heightRange.max) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Executes a single light-block cleanup probe + `setType("minecraft:air")` via injected world IO.
+ * Pure helper so `@minecraft/server` 2.0.0 error handling is 100% unit-testable in Node.
+ *
+ * @param {{ dimId: string, x: number, y: number, z: number }} coord
+ * @param {{ getDimension: (dimId: string) => any }} io
+ * @returns {"cleared" | "not_light" | "out_of_bounds" | "retry_unloaded"}
+ */
+export function attemptLightBlockCleanup(coord, io) {
+  const normalized = normalizeCoord(coord);
+  if (!normalized || !io || typeof io.getDimension !== "function") {
+    return CLEANUP_OUTCOME.OUT_OF_BOUNDS;
+  }
+
+  let dim;
+  try {
+    dim = io.getDimension(normalized.dimId);
+  } catch {
+    return CLEANUP_OUTCOME.OUT_OF_BOUNDS;
+  }
+  if (!dim || typeof dim.getBlock !== "function") {
+    return CLEANUP_OUTCOME.OUT_OF_BOUNDS;
+  }
+
+  try {
+    if (!isCoordWithinHeightRange(normalized.y, dim.heightRange)) {
+      return CLEANUP_OUTCOME.OUT_OF_BOUNDS;
+    }
+  } catch {
+    // Ignore unavailable heightRange; let getBlock decide
+  }
+
+  let block;
+  try {
+    block = dim.getBlock({ x: normalized.x, y: normalized.y, z: normalized.z });
+  } catch (err) {
+    return classifyGetBlockError(err);
+  }
+
+  if (!block || !block.isValid) {
+    return CLEANUP_OUTCOME.RETRY_UNLOADED;
+  }
+
+  if (isLightBlockTypeId(block.typeId)) {
+    try {
+      block.setType("minecraft:air");
+      return CLEANUP_OUTCOME.CLEARED;
+    } catch (err) {
+      return classifyGetBlockError(err);
+    }
+  }
+
+  return CLEANUP_OUTCOME.NOT_LIGHT;
+}
+
+/**
+ * Builds the prioritized persisted coordinate list (capped at `maxCoords`):
+ * ALL valid active coordinates are included first; remaining slots are filled with the
+ * MOST RECENT deduplicated `pendingCleanups` coordinates not already active.
+ *
+ * @param {Iterable<{ dimId: string, x: number, y: number, z: number }>} activeCoords
+ * @param {Iterable<{ dimId: string, x: number, y: number, z: number }>} [pendingCoords=[]]
+ * @param {number} [maxCoords=MAX_PERSISTED_COORDS]
+ * @returns {Array<{ dimId: string, x: number, y: number, z: number }>}
+ */
+export function buildPersistedLightCoords(
+  activeCoords,
+  pendingCoords = [],
+  maxCoords = MAX_PERSISTED_COORDS,
+) {
+  const cap = Number.isInteger(maxCoords) && maxCoords > 0 ? maxCoords : MAX_PERSISTED_COORDS;
+  const activeSeen = new Set();
+  const result = [];
+
+  if (activeCoords && typeof activeCoords[Symbol.iterator] === "function") {
+    for (const raw of activeCoords) {
+      const coord = normalizeCoord(raw);
+      if (!coord) {
+        continue;
+      }
+      const key = makeCoordKey(coord);
+      if (activeSeen.has(key)) {
+        continue;
+      }
+      activeSeen.add(key);
+      result.push(coord);
+      if (result.length >= cap) {
+        return result;
+      }
+    }
+  }
+
+  const remaining = cap - result.length;
+  if (remaining <= 0 || !pendingCoords || typeof pendingCoords[Symbol.iterator] !== "function") {
+    return result;
+  }
+
+  // Keep only the latest occurrence of each pending key so recency ordering is exact
+  /** @type {Map<string, { dimId: string, x: number, y: number, z: number }>} */
+  const pendingByKey = new Map();
+  for (const raw of pendingCoords) {
+    const coord = normalizeCoord(raw);
+    if (!coord) {
+      continue;
+    }
+    const key = makeCoordKey(coord);
+    if (activeSeen.has(key)) {
+      continue;
+    }
+    if (pendingByKey.has(key)) {
+      pendingByKey.delete(key);
+    }
+    pendingByKey.set(key, coord);
+  }
+
+  const uniquePending = Array.from(pendingByKey.values());
+  const mostRecent =
+    uniquePending.length > remaining
+      ? uniquePending.slice(uniquePending.length - remaining)
+      : uniquePending;
+  for (const coord of mostRecent) {
+    result.push(coord);
+  }
+  return result;
+}
+
+/**
+ * Serializes active + most-recent pending light coordinates with active-first priority.
+ *
+ * @param {Iterable<{ dimId: string, x: number, y: number, z: number }>} activeCoords
+ * @param {Iterable<{ dimId: string, x: number, y: number, z: number }>} [pendingCoords=[]]
+ * @param {number} [maxCoords=MAX_PERSISTED_COORDS]
+ * @returns {string}
+ */
+export function serializePersistedLightCoords(
+  activeCoords,
+  pendingCoords = [],
+  maxCoords = MAX_PERSISTED_COORDS,
+) {
+  return JSON.stringify(buildPersistedLightCoords(activeCoords, pendingCoords, maxCoords));
+}
+
+/**
+ * Deduplicates and serializes light coordinates, capped at MAX_PERSISTED_COORDS.
  *
  * @param {Array<{ dimId: string, x: number, y: number, z: number }>} coords
  * @returns {string}
@@ -184,24 +372,7 @@ export function serializeLightCoords(coords) {
   if (!Array.isArray(coords)) {
     return "[]";
   }
-  const seen = new Set();
-  const list = [];
-  for (const raw of coords) {
-    const coord = normalizeCoord(raw);
-    if (!coord) {
-      continue;
-    }
-    const key = makeCoordKey(coord);
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    list.push(coord);
-    if (list.length >= MAX_PERSISTED_COORDS) {
-      break;
-    }
-  }
-  return JSON.stringify(list);
+  return JSON.stringify(buildPersistedLightCoords(coords, [], MAX_PERSISTED_COORDS));
 }
 
 /**
@@ -223,24 +394,160 @@ export function deserializeLightCoords(raw) {
   if (!Array.isArray(parsed)) {
     return [];
   }
-  const seen = new Set();
-  const list = [];
-  for (const item of parsed) {
-    const coord = normalizeCoord(item);
+  return buildPersistedLightCoords(parsed, [], MAX_PERSISTED_COORDS);
+}
+
+/**
+ * Pure recency-ordered tracker for unloaded/pending light-block cleanup coordinates.
+ * Guarantees active lights owned by `LightRegistry` are never cleared during retries
+ * and unloaded coordinates are retained until confirmed cleared, non-light, or out of bounds.
+ */
+export class PendingCleanupQueue {
+  /**
+   * @param {number} [maxEntries=MAX_PERSISTED_COORDS]
+   */
+  constructor(maxEntries = MAX_PERSISTED_COORDS) {
+    /** @type {Map<string, { dimId: string, x: number, y: number, z: number }>} */
+    this.entries = new Map();
+    this.maxEntries =
+      Number.isInteger(maxEntries) && maxEntries > 0 ? maxEntries : MAX_PERSISTED_COORDS;
+  }
+
+  get size() {
+    return this.entries.size;
+  }
+
+  /**
+   * Adds or refreshes a coordinate as the most recent pending cleanup.
+   * Evicts the oldest entry if the in-memory queue exceeds `maxEntries`.
+   *
+   * @param {{ dimId: string, x: number, y: number, z: number }} rawCoord
+   * @returns {boolean} True when the coordinate is newly inserted
+   */
+  add(rawCoord) {
+    const coord = normalizeCoord(rawCoord);
     if (!coord) {
-      continue;
+      return false;
     }
     const key = makeCoordKey(coord);
-    if (seen.has(key)) {
-      continue;
+    const existed = this.entries.has(key);
+    if (existed) {
+      this.entries.delete(key);
     }
-    seen.add(key);
-    list.push(coord);
-    if (list.length >= MAX_PERSISTED_COORDS) {
-      break;
+    this.entries.set(key, coord);
+    while (this.entries.size > this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      this.entries.delete(oldestKey);
+    }
+    return !existed;
+  }
+
+  /**
+   * Removes a coordinate from pending cleanups (e.g., when re-acquired by `LightRegistry`).
+   *
+   * @param {{ dimId: string, x: number, y: number, z: number }} rawCoord
+   * @returns {boolean}
+   */
+  delete(rawCoord) {
+    const coord = normalizeCoord(rawCoord);
+    if (!coord) {
+      return false;
+    }
+    return this.entries.delete(makeCoordKey(coord));
+  }
+
+  /**
+   * @param {{ dimId: string, x: number, y: number, z: number }} rawCoord
+   * @returns {boolean}
+   */
+  has(rawCoord) {
+    const coord = normalizeCoord(rawCoord);
+    if (!coord) {
+      return false;
+    }
+    return this.entries.has(makeCoordKey(coord));
+  }
+
+  /**
+   * Seeds coordinates (e.g., from persisted `ishito:active_lights` on `worldLoad`).
+   *
+   * @param {Iterable<{ dimId: string, x: number, y: number, z: number }>} coords
+   */
+  seed(coords) {
+    if (!coords || typeof coords[Symbol.iterator] !== "function") {
+      return;
+    }
+    for (const coord of coords) {
+      this.add(coord);
     }
   }
-  return list;
+
+  /**
+   * Returns pending coordinates ordered oldest -> most recent.
+   *
+   * @returns {Array<{ dimId: string, x: number, y: number, z: number }>}
+   */
+  values() {
+    const out = [];
+    for (const coord of this.entries.values()) {
+      out.push({ ...coord });
+    }
+    return out;
+  }
+
+  /**
+   * Retries every pending cleanup coordinate, skipping any currently owned by `registry`.
+   * Strictly O(1) no-op when `size === 0`.
+   *
+   * @param {LightRegistry | null | undefined} registry
+   * @param {(coord: { dimId: string, x: number, y: number, z: number }) => string} clearFn
+   * @returns {{
+   *   attempted: number,
+   *   cleared: number,
+   *   dropped: number,
+   *   retained: number,
+   *   skippedActive: number,
+   *   changed: boolean
+   * }}
+   */
+  retryAll(registry, clearFn) {
+    if (this.entries.size === 0) {
+      return { attempted: 0, cleared: 0, dropped: 0, retained: 0, skippedActive: 0, changed: false };
+    }
+    let attempted = 0;
+    let cleared = 0;
+    let dropped = 0;
+    let retained = 0;
+    let skippedActive = 0;
+    let changed = false;
+
+    for (const [key, coord] of Array.from(this.entries.entries())) {
+      if (registry && registry.getCellLevel(coord) > 0) {
+        this.entries.delete(key);
+        skippedActive++;
+        changed = true;
+        continue;
+      }
+      attempted++;
+      const outcome = clearFn(coord);
+      if (shouldRetainPendingCleanup(outcome)) {
+        retained++;
+      } else {
+        this.entries.delete(key);
+        changed = true;
+        if (outcome === CLEANUP_OUTCOME.CLEARED) {
+          cleared++;
+        } else {
+          dropped++;
+        }
+      }
+    }
+
+    return { attempted, cleared, dropped, retained, skippedActive, changed };
+  }
 }
 
 /**

@@ -11,8 +11,8 @@
     "components": {
       "minecraft:emitter_lifetime_expression": {},
       "minecraft:emitter_rate_steady": {
-        "spawn_rate": 1.2,
-        "max_particles": 6
+        "spawn_rate": 2,
+        "max_particles": 10
       },
       "minecraft:emitter_shape_custom": {
         "offset": [

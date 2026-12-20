@@ -1,2 +1,2 @@
-pack.name=Torch Offhand + Dynamic Light BP
-pack.description=Sneak + tap to equip light items to offhand with multiplayer-safe, crash-proof dynamic light on Bedrock 26.70.
+pack.name=Dynamic Light BP (Torch Offhand)
+pack.description=Pure Mainhand & Offhand dynamic lighting for 39 Bedrock 26.70 light items with multiplayer overlap safety, persistent unloaded-chunk ghost-light cleanup, and zero crouch-swap interference (ready for Bedrock Off-hand Parity).

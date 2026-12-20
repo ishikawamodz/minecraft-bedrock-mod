@@ -14,7 +14,7 @@
       },
       "minecraft:emitter_lifetime_once": {},
       "minecraft:emitter_rate_instant": {
-        "num_particles": 30
+        "num_particles": 25
       },
       "minecraft:emitter_shape_point": {
         "offset": [

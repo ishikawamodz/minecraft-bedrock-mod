@@ -6,6 +6,7 @@ import {
   HEARTBEAT_INTERVAL_TICKS,
   MAX_ACTIVE_BILLBOARDS,
   MOB_BILLBOARD_MAX_DISTANCE,
+  RANGE_SCAN_EXCLUDE_TYPES,
   RANGE_SCAN_INTERVAL_TICKS,
   clampBillboardHealth,
   computeAnchorFromHeightOffset,
@@ -22,14 +23,7 @@ import { isEntityInvisible, readEntityHealth } from "./healthReader.js";
 
 const DIMENSION_IDS = ["overworld", "nether", "the_end"];
 const MAX_DIST_SQ = MOB_BILLBOARD_MAX_DISTANCE * MOB_BILLBOARD_MAX_DISTANCE;
-const RANGE_SCAN_EXCLUDE_TYPES = [
-  "minecraft:player",
-  BILLBOARD_ENTITY_ID,
-  "minecraft:item",
-  "minecraft:xp_orb",
-  "minecraft:arrow",
-  "minecraft:armor_stand",
-];
+const EXCLUDE_TYPES_ARG = [...RANGE_SCAN_EXCLUDE_TYPES];
 const ZERO_ROTATION = { x: 0, y: 0 };
 
 /**
@@ -666,7 +660,7 @@ export function createBillboardController() {
           nearby = dimension.getEntities({
             location: playerLoc,
             maxDistance: MOB_BILLBOARD_MAX_DISTANCE,
-            excludeTypes: RANGE_SCAN_EXCLUDE_TYPES,
+            excludeTypes: EXCLUDE_TYPES_ARG,
           });
         } catch {
           try {

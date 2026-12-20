@@ -4,17 +4,18 @@ import {
   LightRegistry,
   PERSIST_INTERVAL_TICKS,
   POLL_INTERVAL_TICKS,
+  PendingCleanupQueue,
   SELF_HEAL_INTERVAL_TICKS,
+  attemptLightBlockCleanup,
+  buildPersistedLightCoords,
   clampYToRange,
   deserializeLightCoords,
   getItemLightLevel,
   isLightBlockTypeId,
   isSpectatorMode,
-  isValidEquippableItemId,
   lightBlockIdForLevel,
-  makeCoordKey,
   resolveHeldLightLevel,
-  serializeLightCoords,
+  shouldRetainPendingCleanup,
 } from "../core/torchLightLogic.js";
 
 const FALLBACK_MIN_Y = -64;
@@ -33,43 +34,7 @@ function isReplaceableForLight(block) {
 }
 
 /**
- * Checks whether an ItemStack carries custom metadata (nameTag, lore, dynamic properties, or enchantments)
- * that would be lost if transferred via `replaceitem`.
- *
- * @param {any} item
- * @returns {boolean}
- */
-function hasProtectedMetadata(item) {
-  if (typeof item.nameTag === "string" && item.nameTag.length > 0) {
-    return true;
-  }
-  try {
-    if (typeof item.getLore === "function" && item.getLore().length > 0) {
-      return true;
-    }
-  } catch {
-    return true;
-  }
-  try {
-    if (typeof item.getDynamicPropertyIds === "function" && item.getDynamicPropertyIds().length > 0) {
-      return true;
-    }
-  } catch {
-    return true;
-  }
-  try {
-    const ench = item.getComponent("minecraft:enchantable");
-    if (ench && typeof ench.getEnchantments === "function" && ench.getEnchantments().length > 0) {
-      return true;
-    }
-  } catch {
-    // Non-enchantable items may throw or return undefined; treat as no enchantments
-  }
-  return false;
-}
-
-/**
- * Starts the Torch Offhand + Dynamic Light runtime controller. Safe to invoke from worldLoad.
+ * Starts the pure Mainhand & Offhand Dynamic Light runtime controller. Safe to invoke from worldLoad.
  */
 export function startTorchOffhandController() {
   if (started) {
@@ -78,33 +43,36 @@ export function startTorchOffhandController() {
   started = true;
 
   const registry = new LightRegistry();
-  /** @type {Map<string, { dimId: string, x: number, y: number, z: number }>} */
-  const pendingCleanup = new Map();
+  const pendingCleanups = new PendingCleanupQueue();
   /** @type {Map<string, number>} */
   const lastHealCheckTick = new Map();
-  /** @type {Map<string, number>} */
-  const lastEquipAttemptTick = new Map();
 
   let dirty = false;
 
+  const worldIo = {
+    getDimension(dimId) {
+      return world.getDimension(dimId);
+    },
+  };
+
   function enqueueCleanup(coord) {
-    const key = makeCoordKey(coord);
-    if (!pendingCleanup.has(key)) {
-      pendingCleanup.set(key, { ...coord });
-      dirty = true;
-    }
+    pendingCleanups.add(coord);
+    dirty = true;
   }
 
   function flushPersistedLights(force = false) {
     if (!force && !dirty) {
       return;
     }
-    const combined = [...registry.getAllActiveCoords(), ...pendingCleanup.values()];
+    const prioritized = buildPersistedLightCoords(
+      registry.getAllActiveCoords(),
+      pendingCleanups.values(),
+    );
     try {
-      if (combined.length === 0) {
+      if (prioritized.length === 0) {
         world.setDynamicProperty(ACTIVE_LIGHTS_PROPERTY, undefined);
       } else {
-        world.setDynamicProperty(ACTIVE_LIGHTS_PROPERTY, serializeLightCoords(combined));
+        world.setDynamicProperty(ACTIVE_LIGHTS_PROPERTY, JSON.stringify(prioritized));
       }
       dirty = false;
     } catch {
@@ -138,26 +106,13 @@ export function startTorchOffhandController() {
   }
 
   /**
-   * Attempts to clear a light block back to minecraft:air.
-   * Returns true if cleared (or no longer a light block), false if chunk is unloaded / failed.
+   * Attempts to clear a light block back to minecraft:air using strict Bedrock 2.0.0 error classification.
    *
    * @param {{ dimId: string, x: number, y: number, z: number }} coord
-   * @returns {boolean}
+   * @returns {"cleared" | "not_light" | "out_of_bounds" | "retry_unloaded"}
    */
   function tryClearLightBlock(coord) {
-    try {
-      const dim = world.getDimension(coord.dimId);
-      const block = dim.getBlock({ x: coord.x, y: coord.y, z: coord.z });
-      if (!block || !block.isValid) {
-        return false;
-      }
-      if (isLightBlockTypeId(block.typeId)) {
-        block.setType("minecraft:air");
-      }
-      return true;
-    } catch {
-      return false;
-    }
+    return attemptLightBlockCleanup(coord, worldIo);
   }
 
   function applyOldOp(oldOp) {
@@ -165,15 +120,16 @@ export function startTorchOffhandController() {
       return;
     }
     if (oldOp.action === "clear") {
-      if (!tryClearLightBlock(oldOp.coord)) {
+      const outcome = tryClearLightBlock(oldOp.coord);
+      if (shouldRetainPendingCleanup(outcome)) {
         enqueueCleanup(oldOp.coord);
       } else {
-        pendingCleanup.delete(makeCoordKey(oldOp.coord));
+        pendingCleanups.delete(oldOp.coord);
       }
       dirty = true;
     } else if (oldOp.action === "update") {
       if (!tryPlaceLightBlock(oldOp.coord, oldOp.level)) {
-        // If updating a remaining cell fails (unloaded), queue cleanup only when empty later
+        // Cell remains owned by another holder; self-heal or later release will reconcile
         dirty = true;
       }
     }
@@ -188,19 +144,12 @@ export function startTorchOffhandController() {
   }
 
   function retryPendingCleanups() {
-    if (pendingCleanup.size === 0) {
+    if (pendingCleanups.size === 0) {
       return;
     }
-    for (const [key, coord] of pendingCleanup.entries()) {
-      if (registry.getCellLevel(coord) > 0) {
-        pendingCleanup.delete(key);
-        dirty = true;
-        continue;
-      }
-      if (tryClearLightBlock(coord)) {
-        pendingCleanup.delete(key);
-        dirty = true;
-      }
+    const res = pendingCleanups.retryAll(registry, tryClearLightBlock);
+    if (res.changed) {
+      dirty = true;
     }
   }
 
@@ -310,9 +259,13 @@ export function startTorchOffhandController() {
     }
 
     const { block: targetBlock, ...targetCoord } = target;
+    const hadPrevHolder = registry.hasHolder(player.id);
     const { oldOp, newOp } = registry.setHolderLight(player.id, targetCoord, level);
 
     if (!oldOp && !newOp) {
+      if (pendingCleanups.delete(targetCoord)) {
+        dirty = true;
+      }
       const prevCheck = lastHealCheckTick.get(player.id) ?? 0;
       if (tick - prevCheck >= SELF_HEAL_INTERVAL_TICKS) {
         lastHealCheckTick.set(player.id, tick);
@@ -333,13 +286,19 @@ export function startTorchOffhandController() {
     if (newOp) {
       const placed = tryPlaceLightBlock(newOp.coord, newOp.level);
       if (!placed) {
-        // Roll back registry so state never drifts from the world, and still execute oldOp
-        registry.removeHolder(player.id);
-        applyOldOp(oldOp);
+        // Roll back registry so state never drifts from the world, and clean up previous light
+        const rollbackOp = registry.removeHolder(player.id);
+        if (oldOp) {
+          applyOldOp(oldOp);
+        } else if (hadPrevHolder && rollbackOp) {
+          applyOldOp(rollbackOp);
+        }
         dirty = true;
         return;
       }
-      pendingCleanup.delete(makeCoordKey(newOp.coord));
+      pendingCleanups.delete(newOp.coord);
+      dirty = true;
+    } else if (pendingCleanups.delete(targetCoord)) {
       dirty = true;
     }
 
@@ -350,95 +309,18 @@ export function startTorchOffhandController() {
     lastHealCheckTick.set(player.id, tick);
   }
 
-  function scheduleOffhandEquip(player) {
-    if (!player || !player.isValid) {
-      return;
-    }
-    let sneaking = false;
-    try {
-      sneaking = player.isSneaking === true;
-    } catch {
-      return;
-    }
-    if (!sneaking) {
-      return;
-    }
-
-    const now = system.currentTick;
-    if (lastEquipAttemptTick.get(player.id) === now) {
-      return;
-    }
-    lastEquipAttemptTick.set(player.id, now);
-
-    const preEquip = player.getComponent("minecraft:equippable");
-    if (!preEquip || preEquip.getEquipment(EquipmentSlot.Offhand) !== undefined) {
-      return;
-    }
-    const preHand = preEquip.getEquipment(EquipmentSlot.Mainhand);
-    if (!preHand || !isValidEquippableItemId(preHand.typeId)) {
-      return;
-    }
-
-    system.run(() => {
-      if (!player.isValid) {
-        return;
-      }
-      let stillSneaking = false;
-      try {
-        stillSneaking = player.isSneaking === true;
-      } catch {
-        return;
-      }
-      if (!stillSneaking) {
-        return;
-      }
-
-      const equip = player.getComponent("minecraft:equippable");
-      if (!equip) {
-        return;
-      }
-      if (equip.getEquipment(EquipmentSlot.Offhand) !== undefined) {
-        return;
-      }
-
-      const hand = equip.getEquipment(EquipmentSlot.Mainhand);
-      if (
-        !hand ||
-        !isValidEquippableItemId(hand.typeId) ||
-        !Number.isInteger(hand.amount) ||
-        hand.amount < 1 ||
-        hand.amount > 64
-      ) {
-        return;
-      }
-
-      if (hasProtectedMetadata(hand)) {
-        return;
-      }
-
-      try {
-        const res = player.runCommand(
-          `replaceitem entity @s slot.weapon.offhand 0 keep ${hand.typeId} ${hand.amount}`,
-        );
-        if (res && res.successCount > 0) {
-          equip.setEquipment(EquipmentSlot.Mainhand, undefined);
-        }
-      } catch {
-        // Leave mainhand intact if replaceitem fails
-      }
-    });
-  }
-
-  // Sweep any leftover light blocks persisted before an unexpected server crash/stop
+  // Seed pendingCleanups from persisted ishito:active_lights on worldLoad and sweep immediately,
+  // retaining any still-unloaded coordinates in pendingCleanups instead of discarding them.
   try {
     const persisted = world.getDynamicProperty(ACTIVE_LIGHTS_PROPERTY);
     const leftoverCoords = deserializeLightCoords(persisted);
-    for (const coord of leftoverCoords) {
-      if (!tryClearLightBlock(coord)) {
-        enqueueCleanup(coord);
-      }
+    if (leftoverCoords.length > 0) {
+      pendingCleanups.seed(leftoverCoords);
+      retryPendingCleanups();
+      flushPersistedLights(true);
+    } else if (persisted !== undefined) {
+      flushPersistedLights(true);
     }
-    flushPersistedLights(true);
   } catch {
     // Ignore transient startup sweep errors
   }
@@ -469,34 +351,15 @@ export function startTorchOffhandController() {
     flushPersistedLights(false);
   }, PERSIST_INTERVAL_TICKS);
 
-  // 40-tick unloaded-chunk cleanup retry
+  // 40-tick unloaded-chunk cleanup retry (strictly no-op when pendingCleanups.size === 0)
   system.runInterval(() => {
     retryPendingCleanups();
   }, SELF_HEAL_INTERVAL_TICKS);
 
-  // Double-locked sneak + hit/break offhand equip triggers
-  world.afterEvents.entityHitBlock.subscribe((event) => {
-    try {
-      const p = event.damagingEntity;
-      if (p && p.isValid && p.typeId === "minecraft:player") {
-        scheduleOffhandEquip(p);
-      }
-    } catch {
-      // Ignore transient entity errors
-    }
-  });
-
-  world.afterEvents.playerBreakBlock.subscribe((event) => {
-    if (event.player) {
-      scheduleOffhandEquip(event.player);
-    }
-  });
-
   // Lifecycle cleanup hooks
   world.afterEvents.playerLeave.subscribe((event) => {
     clearPlayerLight(event.playerId);
-    lastEquipAttemptTick.delete(event.playerId);
-    flushPersistedLights(true);
+    flushPersistedLights(false);
   });
 
   world.afterEvents.entityDie.subscribe((event) => {
@@ -504,6 +367,7 @@ export function startTorchOffhandController() {
       const entity = event.deadEntity;
       if (entity && entity.typeId === "minecraft:player") {
         clearPlayerLight(entity.id);
+        flushPersistedLights(false);
       }
     } catch {
       // Ignore if deadEntity was already removed from memory
@@ -519,7 +383,7 @@ export function startTorchOffhandController() {
       // Ignore transient dimension-change entity errors
     }
     retryPendingCleanups();
-    flushPersistedLights(true);
+    flushPersistedLights(false);
   });
 
   world.afterEvents.playerSpawn.subscribe(() => {

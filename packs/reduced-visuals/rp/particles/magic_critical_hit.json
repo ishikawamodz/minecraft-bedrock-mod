@@ -13,8 +13,8 @@
         "active_time": 0.15
       },
       "minecraft:emitter_rate_steady": {
-        "spawn_rate": 156,
-        "max_particles": "temp.rv_m = (variable.particle_count ?? 16.0); return temp.rv_m > 0 ? math.max(2, math.round(temp.rv_m * 0.3)) : 0;"
+        "spawn_rate": 260,
+        "max_particles": "temp.rv_m = (variable.particle_count ?? 16.0); return temp.rv_m > 0 ? math.max(2, math.round(temp.rv_m * 0.5)) : 0;"
       },
       "minecraft:emitter_shape_point": {
         "offset": [

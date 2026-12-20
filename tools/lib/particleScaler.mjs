@@ -1,30 +1,47 @@
 /**
- * Pure-Node particle count/rate reducer and flipbook animation throttler for
- * official vanilla Bedrock particle & flipbook JSONs.
+ * Pure-Node balanced 3-tier particle reducer and zero-blend flipbook throttler
+ * for official vanilla Bedrock 1.26.70.3 particle & flipbook JSONs.
  *
- * Reduces particle counts across all three emitter types to PARTICLE_KEEP_RATIO
- * (30% = 70% fewer particles):
- *   - `emitter_rate_instant`: scales counts >= 3 / Molang expressions, and applies
- *     probabilistic emission to loop-fired 1/2-particle clutter (preserving rare
- *     one-shot gameplay/navigation cues at 100%).
- *   - `emitter_rate_steady`: scales `max_particles` and `spawn_rate`.
- *   - `emitter_rate_manual`: scales `max_particles` AND gates `max_lifetime` once
- *     at creation with a non-zero early-expire floor (0.0001, preventing div-by-0
- *     NaN) plus a zero-1-frame-flash billboard size guard, with zero per-frame
- *     `expiration_expression` overhead and skipping event-bearing emitters.
- *   - Strips bounce/slide voxel collisions that lack contact events or expiry.
+ * 3-Tier Particle Reduction:
+ *   - `PRESERVED_SINGLE_CUE_IDS` (keep = 1.0 / 100%): rare one-shot gameplay, boss,
+ *     and navigation telegraphs never coin-flip invisible.
+ *   - `TIER_1_IDS` (keep = 0.15 / 85% cut): heavy spam & overdraw (block break/slide
+ *     also hard-capped at 6 crumbs per block, item debris, non-preserved explosions,
+ *     bubble columns, basic bubbles, rain/water splashes, falling leaves, portals,
+ *     end chest, spore blossom, mycelium dust, fireflies, snowflakes, dust plume,
+ *     white smoke).
+ *   - Default Tier 2 (keep = 0.25 / 75% cut): standard gameplay particles (campfire
+ *     smoke, flames, basic smoke, drips, potion/mob/arrow spells, redstone/falling
+ *     dust, enchanting table, conduit, endrod, etc.).
+ *   - `TIER_3_IDS` (keep = 0.50 / 50% cut): important multi-particle / repeated
+ *     feedback cues (crits, heart, villager happy/angry, crop growth, note, wax,
+ *     stunned, smash ground).
  *
- * Keeps 100% authentic vanilla particle visuals (sizes on surviving 30%, UVs,
- * flipbooks, tinting, textures, materials, shapes, and physics) untouched.
+ * Additional optimizations & safety invariants:
+ *   - `LINGERING_LIFETIME_IDS` (campfire smoke & falling leaves): 0.75x `max_lifetime`
+ *     applied BEFORE manual-emitter creation-time gating.
+ *   - `emitter_rate_manual`: scales `max_particles` AND gates `max_lifetime` once at
+ *     creation with a non-zero early-expire floor (0.0001) plus a zero-1-frame-flash
+ *     billboard size guard (`variable.particle_lifetime <= 0.0002 ? 0 : (...)`), with
+ *     zero per-frame `expiration_expression` overhead and skipping event-bearing emitters.
+ *   - Strips bounce/slide voxel collisions ONLY when no active `events` and
+ *     `expire_on_contact !== true`.
+ *   - Keeps 100% authentic vanilla visuals on surviving particles untouched.
  */
 
-export const PARTICLE_KEEP_RATIO = 0.3;
+export const TIER_1_KEEP_RATIO = 0.15;
+export const TIER_2_KEEP_RATIO = 0.25;
+export const TIER_3_KEEP_RATIO = 0.5;
+export const PRESERVED_KEEP_RATIO = 1.0;
+
+export const BLOCK_BURST_MAX_PARTICLES = 6;
+export const LINGERING_LIFETIME_SCALE = 0.75;
+
 export const EARLY_EXPIRE_LIFETIME = 0.0001;
 export const EARLY_EXPIRE_THRESHOLD = 0.0002;
 
 /**
- * Rare one-shot gameplay, boss, and navigation cues that must remain at 100%
- * visibility when emitted as manual or 1-2 particle instant bursts.
+ * Rare one-shot gameplay, boss, and navigation cues preserved at 100% (`keep = 1.0`).
  */
 export const PRESERVED_SINGLE_CUE_IDS = new Set([
   "minecraft:totem_particle",
@@ -42,11 +59,175 @@ export const PRESERVED_SINGLE_CUE_IDS = new Set([
   "minecraft:breeze_wind_explosion_emitter",
   "minecraft:wind_explosion_emitter",
   "minecraft:camera_shoot_explosion",
+  "minecraft:creaking_heart_trail",
+]);
+
+/**
+ * Tier 1 — Heavy spam & overdraw emitters (`keep = 0.15` / 85% cut).
+ */
+export const TIER_1_IDS = new Set([
+  // Block break & slide (also hard-capped to max 6 crumbs via CAPPED_BURST_IDS)
+  "minecraft:block_destruct",
+  "minecraft:block_slide",
+  // Item break debris
+  "minecraft:breaking_item_icon",
+  "minecraft:breaking_item_terrain",
+  // Non-preserved explosions
+  "minecraft:cauldron_explosion_emitter",
+  "minecraft:death_explosion_emitter",
+  "minecraft:egg_destroy_emitter",
+  "minecraft:misc_fire_vapor_particle",
+  "minecraft:explosion_particle",
+  "minecraft:explosion_manual",
+  "minecraft:huge_explosion_lab_misc_emitter",
+  "minecraft:huge_explosion_emitter",
+  "minecraft:large_explosion",
+  "minecraft:dragon_death_explosion_emitter",
+  "minecraft:dragon_destroy_block",
+  "minecraft:dragon_dying_explosion",
+  // Bubble columns & basic bubbles
+  "minecraft:bubble_column_bubble",
+  "minecraft:bubble_column_down_particle",
+  "minecraft:bubble_column_up_particle",
+  "minecraft:basic_bubble_particle",
+  "minecraft:basic_bubble_particle_manual",
+  "minecraft:cauldron_bubble_particle",
+  "minecraft:underwater_torch_particle",
+  "minecraft:sponge_absorb_water_particle",
+  "minecraft:squid_ink_bubble",
+  "minecraft:nautilus_bubbles_particle",
+  // Rain & water splashes
+  "minecraft:rain_splash_particle",
+  "minecraft:water_splash_particle",
+  "minecraft:water_splash_particle_manual",
+  "minecraft:cauldron_splash_particle",
+  "minecraft:water_wake_particle",
+  // Falling leaves
+  "minecraft:cherry_leaves_particle",
+  "minecraft:biome_tinted_leaves_particle",
+  "minecraft:pale_oak_leaves_particle",
+  "minecraft:red_poplar_leaves_particle",
+  "minecraft:orange_poplar_leaves_particle",
+  "minecraft:yellow_poplar_leaves_particle",
+  // Portals & end chest
+  "minecraft:basic_portal_particle",
+  "minecraft:mob_portal",
+  "minecraft:portal_directional",
+  "minecraft:portal_east_west",
+  "minecraft:portal_north_south",
+  "minecraft:portal_reverse_particle",
+  "minecraft:end_chest",
+  // Ambient biome & smoke spam
+  "minecraft:spore_blossom_ambient_particle",
+  "minecraft:spore_blossom_shower_particle",
+  "minecraft:mycelium_dust_particle",
+  "minecraft:firefly_particle",
+  "minecraft:snowflake_particle",
+  "minecraft:dust_plume",
+  "minecraft:white_smoke_particle",
+]);
+
+/**
+ * Tier 3 — Important non-preserved multi-particle / repeated feedback cues (`keep = 0.50` / 50% cut).
+ * Strictly disjoint from `PRESERVED_SINGLE_CUE_IDS` and `TIER_1_IDS`.
+ */
+export const TIER_3_IDS = new Set([
+  "minecraft:critical_hit_emitter",
+  "minecraft:magic_critical_hit_emitter",
+  "minecraft:basic_crit_particle",
+  "minecraft:heart_particle",
+  "minecraft:villager_happy",
+  "minecraft:villager_angry",
+  "minecraft:crop_growth_emitter",
+  "minecraft:crop_growth_area_emitter",
+  "minecraft:note_particle",
+  "minecraft:wax_particle",
+  "minecraft:stunned_emitter",
+  "minecraft:smash_ground_particle",
+  "minecraft:smash_ground_particle_center",
+]);
+
+/**
+ * Instant burst emitters hard-capped to `BLOCK_BURST_MAX_PARTICLES` (6 crumbs per block).
+ */
+export const CAPPED_BURST_IDS = new Set([
+  "minecraft:block_destruct",
+  "minecraft:block_slide",
+]);
+
+/**
+ * Long-lived lingering emitters whose `max_lifetime` is trimmed by 0.75x BEFORE manual gating.
+ */
+export const LINGERING_LIFETIME_IDS = new Set([
+  "minecraft:campfire_smoke_particle",
+  "minecraft:campfire_tall_smoke_particle",
+  "minecraft:cherry_leaves_particle",
+  "minecraft:biome_tinted_leaves_particle",
+  "minecraft:pale_oak_leaves_particle",
+  "minecraft:red_poplar_leaves_particle",
+  "minecraft:orange_poplar_leaves_particle",
+  "minecraft:yellow_poplar_leaves_particle",
+]);
+
+/**
+ * Exact vanilla 1.26.70.3 `atlas_tile` names for heavy flipbooks that receive
+ * `ticks_per_frame` clamped to `[3, 40]` AND explicit `"blend_frames": false`.
+ */
+export const HEAVY_FLIPBOOK_TILES = new Set([
+  "still_water_grey",
+  "flowing_water_grey",
+  "cauldron_water",
+  "still_lava",
+  "flowing_lava",
+  "portal",
+  "kelp_a",
+  "kelp_b",
+  "kelp_c",
+  "kelp_d",
+  "kelp_top",
+  "kelp_top_bulb",
+  "seagrass_short",
+  "seagrass_tall_bot_a",
+  "seagrass_tall_bot_b",
+  "seagrass_tall_top_a",
+  "seagrass_tall_top_b",
+  "fire_0",
+  "fire_1",
+  "soul_fire_0",
+  "soul_fire_1",
+  "campfire_fire",
+  "soul_campfire_fire",
+  "magma",
+  "bubble_column_outer",
+  "bubble_column_up_top",
+  "bubble_column_down_top",
+  "bubble_column_mid",
 ]);
 
 const NUMERIC_LITERAL_REGEX = /^\d+(?:\.\d+)?f?$/i;
 const RETURN_WORD_REGEX = /\breturn\b/i;
 const RETURN_WORD_GLOBAL_REGEX = /\breturn\b/gi;
+
+/**
+ * Resolves the balanced tier name and keep ratio for a vanilla particle identifier.
+ *
+ * @param {unknown} identifier
+ * @returns {{ tier: "preserved" | "tier1" | "tier2" | "tier3", ratio: number }}
+ */
+export function resolveParticleTier(identifier) {
+  if (typeof identifier === "string") {
+    if (PRESERVED_SINGLE_CUE_IDS.has(identifier)) {
+      return { tier: "preserved", ratio: PRESERVED_KEEP_RATIO };
+    }
+    if (TIER_1_IDS.has(identifier)) {
+      return { tier: "tier1", ratio: TIER_1_KEEP_RATIO };
+    }
+    if (TIER_3_IDS.has(identifier)) {
+      return { tier: "tier3", ratio: TIER_3_KEEP_RATIO };
+    }
+  }
+  return { tier: "tier2", ratio: TIER_2_KEEP_RATIO };
+}
 
 /**
  * Parses a number or numeric literal string (including optional trailing `f`) into a finite number,
@@ -70,8 +251,8 @@ function parseNumericLiteral(value) {
 }
 
 /**
- * Returns true if a single-expression Molang scalar or finite number can be
- * safely embedded inside a ternary expression without multi-statement syntax.
+ * Returns a single-expression Molang scalar or finite number string safe to embed inside
+ * a ternary or parenthesized product, rejecting multi-statement or brace-scoped syntax.
  *
  * @param {unknown} value
  * @returns {string | null}
@@ -82,7 +263,13 @@ function extractSingleExpr(value) {
   }
   if (typeof value === "string") {
     const trimmed = value.trim();
-    if (trimmed.length === 0 || trimmed.includes(";") || RETURN_WORD_REGEX.test(trimmed)) {
+    if (
+      trimmed.length === 0 ||
+      trimmed.includes(";") ||
+      trimmed.includes("{") ||
+      trimmed.includes("}") ||
+      RETURN_WORD_REGEX.test(trimmed)
+    ) {
       return null;
     }
     return trimmed;
@@ -114,23 +301,57 @@ function hasDeclaredEvent(value) {
 }
 
 /**
+ * Scales a lingering emitter's `max_lifetime` by `scale` (default 0.75x) BEFORE any
+ * manual-emitter ternary gating.
+ * - Numeric literals (including `f`-suffixed strings) scale directly to 4 decimal places.
+ * - Single-expression strings without `;`, `{`, `}`, or `return` wrap as `(<expr>) * 0.75`.
+ * - Multi-statement or brace-scoped expressions are skipped untouched.
+ *
+ * @param {unknown} value
+ * @param {number} [scale=LINGERING_LIFETIME_SCALE]
+ * @returns {{ value: unknown, changed: boolean }}
+ */
+export function scaleLingeringLifetime(value, scale = LINGERING_LIFETIME_SCALE) {
+  if (!Number.isFinite(scale) || scale <= 0 || scale === 1) {
+    return { value, changed: false };
+  }
+
+  const numeric = parseNumericLiteral(value);
+  if (numeric !== null) {
+    if (numeric <= 0) {
+      return { value, changed: false };
+    }
+    const scaled = Number((numeric * scale).toFixed(4));
+    return { value: scaled, changed: scaled !== numeric };
+  }
+
+  const single = extractSingleExpr(value);
+  if (single === null) {
+    return { value, changed: false };
+  }
+
+  return { value: `(${single}) * ${scale}`, changed: true };
+}
+
+/**
  * Generates a creation-time probabilistic Molang expression for small integer
  * instant bursts (`n === 1` or `n === 2`) achieving exact expected `ratio` retention.
  *
  * @param {number} n
- * @param {number} [ratio=PARTICLE_KEEP_RATIO]
+ * @param {number} [ratio=TIER_2_KEEP_RATIO]
  * @returns {string | null}
  */
-export function probabilisticSmallInstant(n, ratio = PARTICLE_KEEP_RATIO) {
+export function probabilisticSmallInstant(n, ratio = TIER_2_KEEP_RATIO) {
   if (!Number.isInteger(n) || (n !== 1 && n !== 2)) {
     return null;
   }
-  if (!Number.isFinite(ratio) || ratio <= 0) {
+  if (!Number.isFinite(ratio) || ratio <= 0 || ratio >= 1) {
     return null;
   }
-  const prob = n === 1
-    ? Number(Math.min(1, ratio).toFixed(2))
-    : Number(Math.min(1, 2 * ratio).toFixed(2));
+  const prob =
+    n === 1
+      ? Number(Math.min(1, ratio).toFixed(2))
+      : Number(Math.min(1, 2 * ratio).toFixed(2));
   return `math.random(0, 1) < ${prob} ? 1 : 0`;
 }
 
@@ -144,11 +365,14 @@ export function probabilisticSmallInstant(n, ratio = PARTICLE_KEEP_RATIO) {
  * and skips emitters that declare `creation_event`, `expiration_event`, or `timeline`.
  *
  * @param {Record<string, any>} components
- * @param {number} [ratio=PARTICLE_KEEP_RATIO]
+ * @param {number} [ratio=TIER_2_KEEP_RATIO]
  * @returns {{ changed: boolean, sizeGuarded: boolean }}
  */
-export function gateManualLifetime(components, ratio = PARTICLE_KEEP_RATIO) {
+export function gateManualLifetime(components, ratio = TIER_2_KEEP_RATIO) {
   if (!components || typeof components !== "object" || Array.isArray(components)) {
+    return { changed: false, sizeGuarded: false };
+  }
+  if (!Number.isFinite(ratio) || ratio <= 0 || ratio >= 1) {
     return { changed: false, sizeGuarded: false };
   }
 
@@ -206,12 +430,14 @@ export function gateManualLifetime(components, ratio = PARTICLE_KEEP_RATIO) {
 
 /**
  * Scales a Bedrock particle scalar (number, numeric string, or Molang expression)
- * by `ratio` while respecting minimum floors and safe multi-statement Molang rewriting.
+ * by `ratio` while respecting minimum floors, optional `maxCap`, and safe multi-statement
+ * Molang rewriting.
  *
  * @param {unknown} value
  * @param {{
  *   ratio?: number,
  *   minFloor?: number,
+ *   maxCap?: number,
  *   roundToInt?: boolean,
  *   tempVar?: string,
  *   minInputToScale?: number,
@@ -221,20 +447,34 @@ export function gateManualLifetime(components, ratio = PARTICLE_KEEP_RATIO) {
 export function scaleMolangScalar(
   value,
   {
-    ratio = PARTICLE_KEEP_RATIO,
+    ratio = TIER_2_KEEP_RATIO,
     minFloor = 1,
+    maxCap = undefined,
     roundToInt = true,
     tempVar = "temp.rv_n",
     minInputToScale = 2,
   } = {},
 ) {
+  const hasCap = typeof maxCap === "number" && Number.isFinite(maxCap) && maxCap >= minFloor;
+  if (!Number.isFinite(ratio) || ratio <= 0 || (ratio >= 1 && !hasCap)) {
+    return { value, changed: false };
+  }
+
+  const applyNumeric = (n) => {
+    let next = roundToInt
+      ? Math.max(minFloor, Math.round(n * ratio))
+      : Number(Math.max(minFloor, n * ratio).toFixed(2));
+    if (hasCap) {
+      next = Math.min(maxCap, next);
+    }
+    return next;
+  };
+
   if (typeof value === "number") {
     if (!Number.isFinite(value) || value <= minInputToScale) {
       return { value, changed: false };
     }
-    const next = roundToInt
-      ? Math.max(minFloor, Math.round(value * ratio))
-      : Number(Math.max(minFloor, value * ratio).toFixed(2));
+    const next = applyNumeric(value);
     return { value: next, changed: next !== value };
   }
 
@@ -248,9 +488,7 @@ export function scaleMolangScalar(
     if (!Number.isFinite(n) || n <= minInputToScale) {
       return { value: n, changed: false };
     }
-    const next = roundToInt
-      ? Math.max(minFloor, Math.round(n * ratio))
-      : Number(Math.max(minFloor, n * ratio).toFixed(2));
+    const next = applyNumeric(n);
     return { value: next, changed: next !== n };
   }
 
@@ -259,10 +497,16 @@ export function scaleMolangScalar(
     return { value, changed: false };
   }
 
-  const wrapScaled = (rhs) =>
-    roundToInt
-      ? `${tempVar} = (${rhs}); return ${tempVar} > 0 ? math.max(${minFloor}, math.round(${tempVar} * ${ratio})) : 0;`
-      : `${tempVar} = (${rhs}); return ${tempVar} > 0 ? math.max(math.min(${tempVar}, ${minFloor}), ${tempVar} * ${ratio}) : 0;`;
+  const wrapScaled = (rhs) => {
+    if (roundToInt) {
+      const floored = `math.max(${minFloor}, math.round(${tempVar} * ${ratio}))`;
+      const bounded = hasCap ? `math.min(${maxCap}, ${floored})` : floored;
+      return `${tempVar} = (${rhs}); return ${tempVar} > 0 ? ${bounded} : 0;`;
+    }
+    const floored = `math.max(math.min(${tempVar}, ${minFloor}), ${tempVar} * ${ratio})`;
+    const bounded = hasCap ? `math.min(${maxCap}, ${floored})` : floored;
+    return `${tempVar} = (${rhs}); return ${tempVar} > 0 ? ${bounded} : 0;`;
+  };
 
   // Single-expression Molang (no semicolons and no `return` keyword)
   if (!expr.includes(";") && !RETURN_WORD_REGEX.test(expr)) {
@@ -332,113 +576,149 @@ export function shouldStripCollision(collisionComp) {
 }
 
 /**
- * Deep-clones a vanilla particle document and reduces emitted particle count to
- * `ratio` (default 30% = 70% fewer particles) across instant, steady, and manual
- * emitters while stripping non-contact-expiring bounce/slide collisions.
+ * Deep-clones a vanilla particle document and reduces emitted particle count using the
+ * balanced 3-tier ratio (or an optional explicit `ratioOverride`), applies the 6-crumb cap
+ * on `CAPPED_BURST_IDS`, trims lingering `max_lifetime` by 0.75x on `LINGERING_LIFETIME_IDS`
+ * BEFORE manual-emitter gating, and strips non-contact-expiring bounce/slide collisions.
  * Never mutates UV, flipbook, tinting, lighting, motion, shape, material, or texture.
  *
  * @param {Record<string, any>} particleDoc
- * @param {number} [ratio=PARTICLE_KEEP_RATIO]
- * @returns {{ doc: Record<string, any>, changed: boolean, collisionStripped: boolean, scaledFields: string[] }}
+ * @param {number} [ratioOverride]
+ * @returns {{
+ *   doc: Record<string, any>,
+ *   changed: boolean,
+ *   collisionStripped: boolean,
+ *   scaledFields: string[],
+ *   tier: "preserved" | "tier1" | "tier2" | "tier3",
+ *   ratio: number,
+ * }}
  */
-export function reduceVanillaParticle(particleDoc, ratio = PARTICLE_KEEP_RATIO) {
+export function reduceVanillaParticle(particleDoc, ratioOverride = undefined) {
   const doc = structuredClone(particleDoc);
+  const identifier = doc?.particle_effect?.description?.identifier;
+  const resolved = resolveParticleTier(identifier);
+  const ratio = ratioOverride === undefined ? resolved.ratio : ratioOverride;
+  const tier = resolved.tier;
+  const isPreservedCue = tier === "preserved" && ratioOverride === undefined;
+
   const comps = doc?.particle_effect?.components;
   if (!comps || typeof comps !== "object" || Array.isArray(comps)) {
-    return { doc, changed: false, collisionStripped: false, scaledFields: [] };
+    return { doc, changed: false, collisionStripped: false, scaledFields: [], tier, ratio };
   }
-
-  const identifier = doc?.particle_effect?.description?.identifier;
-  const isPreservedCue =
-    typeof identifier === "string" && PRESERVED_SINGLE_CUE_IDS.has(identifier);
 
   let changed = false;
   let collisionStripped = false;
   const scaledFields = [];
 
-  // 1. Instant emitter: probabilistic emission for 1/2-particle clutter, scale >= 3 / Molang
-  const instant = comps["minecraft:emitter_rate_instant"];
-  if (instant && typeof instant === "object" && !Array.isArray(instant) && "num_particles" in instant) {
-    const rawNum = parseNumericLiteral(instant.num_particles);
-    if ((rawNum === 1 || rawNum === 2) && !isPreservedCue) {
-      const probExpr = probabilisticSmallInstant(rawNum, ratio);
-      if (probExpr !== null) {
-        instant.num_particles = probExpr;
+  // 0. Lingering lifetime trim (0.75x) BEFORE manual-emitter gating
+  const isLingering =
+    typeof identifier === "string" && LINGERING_LIFETIME_IDS.has(identifier);
+  if (isLingering) {
+    const lifetimeComp = comps["minecraft:particle_lifetime_expression"];
+    if (
+      lifetimeComp &&
+      typeof lifetimeComp === "object" &&
+      !Array.isArray(lifetimeComp) &&
+      "max_lifetime" in lifetimeComp
+    ) {
+      const trimmed = scaleLingeringLifetime(lifetimeComp.max_lifetime, LINGERING_LIFETIME_SCALE);
+      if (trimmed.changed) {
+        lifetimeComp.max_lifetime = trimmed.value;
         changed = true;
-        scaledFields.push("minecraft:emitter_rate_instant.num_particles");
-      }
-    } else {
-      const res = scaleMolangScalar(instant.num_particles, {
-        ratio,
-        minFloor: 1,
-        minInputToScale: 2,
-        roundToInt: true,
-        tempVar: "temp.rv_n",
-      });
-      if (res.changed) {
-        instant.num_particles = res.value;
-        changed = true;
-        scaledFields.push("minecraft:emitter_rate_instant.num_particles");
+        scaledFields.push("minecraft:particle_lifetime_expression.max_lifetime(lingering)");
       }
     }
   }
 
-  // 2. Steady emitter: scale max_particles and spawn_rate (skip spawn_rate if numeric max_particles <= 2)
-  const steady = comps["minecraft:emitter_rate_steady"];
-  if (steady && typeof steady === "object" && !Array.isArray(steady)) {
-    const rawMaxNum = "max_particles" in steady ? parseNumericLiteral(steady.max_particles) : null;
-    const skipSpawnRate = rawMaxNum !== null && rawMaxNum <= 2;
+  if (!isPreservedCue && ratio < 1) {
+    const burstCap =
+      typeof identifier === "string" && CAPPED_BURST_IDS.has(identifier)
+        ? BLOCK_BURST_MAX_PARTICLES
+        : undefined;
 
-    if ("max_particles" in steady) {
-      const res = scaleMolangScalar(steady.max_particles, {
-        ratio,
-        minFloor: 2,
-        minInputToScale: 2,
-        roundToInt: true,
-        tempVar: "temp.rv_m",
-      });
-      if (res.changed) {
-        steady.max_particles = res.value;
-        changed = true;
-        scaledFields.push("minecraft:emitter_rate_steady.max_particles");
+    // 1. Instant emitter: probabilistic emission for 1/2-particle clutter, scale >= 3 / Molang
+    const instant = comps["minecraft:emitter_rate_instant"];
+    if (instant && typeof instant === "object" && !Array.isArray(instant) && "num_particles" in instant) {
+      const rawNum = parseNumericLiteral(instant.num_particles);
+      if (rawNum === 1 || rawNum === 2) {
+        const probExpr = probabilisticSmallInstant(rawNum, ratio);
+        if (probExpr !== null) {
+          instant.num_particles = probExpr;
+          changed = true;
+          scaledFields.push("minecraft:emitter_rate_instant.num_particles");
+        }
+      } else {
+        const res = scaleMolangScalar(instant.num_particles, {
+          ratio,
+          minFloor: 1,
+          maxCap: burstCap,
+          minInputToScale: 2,
+          roundToInt: true,
+          tempVar: "temp.rv_n",
+        });
+        if (res.changed) {
+          instant.num_particles = res.value;
+          changed = true;
+          scaledFields.push("minecraft:emitter_rate_instant.num_particles");
+        }
       }
     }
 
-    if ("spawn_rate" in steady && !skipSpawnRate) {
-      const res = scaleMolangScalar(steady.spawn_rate, {
-        ratio,
-        minFloor: 1,
-        minInputToScale: 1,
-        roundToInt: false,
-        tempVar: "temp.rv_r",
-      });
-      if (res.changed) {
-        steady.spawn_rate = res.value;
-        changed = true;
-        scaledFields.push("minecraft:emitter_rate_steady.spawn_rate");
+    // 2. Steady emitter: scale max_particles and spawn_rate (skip spawn_rate if numeric max_particles <= 2)
+    const steady = comps["minecraft:emitter_rate_steady"];
+    if (steady && typeof steady === "object" && !Array.isArray(steady)) {
+      const rawMaxNum = "max_particles" in steady ? parseNumericLiteral(steady.max_particles) : null;
+      const skipSpawnRate = rawMaxNum !== null && rawMaxNum <= 2;
+
+      if ("max_particles" in steady) {
+        const res = scaleMolangScalar(steady.max_particles, {
+          ratio,
+          minFloor: 2,
+          minInputToScale: 2,
+          roundToInt: true,
+          tempVar: "temp.rv_m",
+        });
+        if (res.changed) {
+          steady.max_particles = res.value;
+          changed = true;
+          scaledFields.push("minecraft:emitter_rate_steady.max_particles");
+        }
+      }
+
+      if ("spawn_rate" in steady && !skipSpawnRate) {
+        const res = scaleMolangScalar(steady.spawn_rate, {
+          ratio,
+          minFloor: 1,
+          minInputToScale: 1,
+          roundToInt: false,
+          tempVar: "temp.rv_r",
+        });
+        if (res.changed) {
+          steady.spawn_rate = res.value;
+          changed = true;
+          scaledFields.push("minecraft:emitter_rate_steady.spawn_rate");
+        }
       }
     }
-  }
 
-  // 3. Manual emitter: scale max_particles AND gate creation-time max_lifetime
-  const manual = comps["minecraft:emitter_rate_manual"];
-  if (manual && typeof manual === "object" && !Array.isArray(manual)) {
-    if ("max_particles" in manual) {
-      const res = scaleMolangScalar(manual.max_particles, {
-        ratio,
-        minFloor: 2,
-        minInputToScale: 2,
-        roundToInt: true,
-        tempVar: "temp.rv_m",
-      });
-      if (res.changed) {
-        manual.max_particles = res.value;
-        changed = true;
-        scaledFields.push("minecraft:emitter_rate_manual.max_particles");
+    // 3. Manual emitter: scale max_particles AND gate creation-time max_lifetime
+    const manual = comps["minecraft:emitter_rate_manual"];
+    if (manual && typeof manual === "object" && !Array.isArray(manual)) {
+      if ("max_particles" in manual) {
+        const res = scaleMolangScalar(manual.max_particles, {
+          ratio,
+          minFloor: 2,
+          minInputToScale: 2,
+          roundToInt: true,
+          tempVar: "temp.rv_m",
+        });
+        if (res.changed) {
+          manual.max_particles = res.value;
+          changed = true;
+          scaledFields.push("minecraft:emitter_rate_manual.max_particles");
+        }
       }
-    }
 
-    if (!isPreservedCue) {
       const gateRes = gateManualLifetime(comps, ratio);
       if (gateRes.changed) {
         changed = true;
@@ -459,27 +739,35 @@ export function reduceVanillaParticle(particleDoc, ratio = PARTICLE_KEEP_RATIO) 
     }
   }
 
-  return { doc, changed, collisionStripped, scaledFields };
+  return { doc, changed, collisionStripped, scaledFields, tier, ratio };
 }
 
 /**
  * Pure flipbook animation throttler for Mojang's official `flipbook_textures.json`.
- * Scales every entry's `ticks_per_frame` by `multiplier` (default 2.5x), clamped to
- * `[2, maxTicks]` while preserving all other fields untouched.
+ * - Heavy tiles (`HEAVY_FLIPBOOK_TILES`): `ticks_per_frame = clamp(round(base * 2.5), 3, 40)`
+ *   AND explicitly sets `"blend_frames": false`.
+ * - All other tiles: `ticks_per_frame = clamp(round(base * 2.5), 2, 40)` while preserving
+ *   vanilla `blend_frames` and all other metadata verbatim.
  *
  * @param {Array<Record<string, any>>} flipbooks
  * @param {number} [multiplier=2.5]
- * @param {number} [maxTicks=60]
+ * @param {number} [maxTicks=40]
  * @returns {Array<Record<string, any>>}
  */
-export function scaleFlipbookTextures(flipbooks, multiplier = 2.5, maxTicks = 60) {
+export function scaleFlipbookTextures(flipbooks, multiplier = 2.5, maxTicks = 40) {
   if (!Array.isArray(flipbooks)) {
     throw new TypeError("scaleFlipbookTextures expects an array of flipbook entries");
   }
   return flipbooks.map((entry) => {
     const cloned = structuredClone(entry);
     const baseTicks = entry?.ticks_per_frame ?? 1;
-    cloned.ticks_per_frame = Math.min(maxTicks, Math.max(2, Math.round(baseTicks * multiplier)));
+    const isHeavy =
+      typeof entry?.atlas_tile === "string" && HEAVY_FLIPBOOK_TILES.has(entry.atlas_tile);
+    const minTicks = isHeavy ? 3 : 2;
+    cloned.ticks_per_frame = Math.min(maxTicks, Math.max(minTicks, Math.round(baseTicks * multiplier)));
+    if (isHeavy) {
+      cloned.blend_frames = false;
+    }
     return cloned;
   });
 }

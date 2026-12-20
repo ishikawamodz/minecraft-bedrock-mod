@@ -10,6 +10,7 @@ import {
   MAX_ACTIVE_BILLBOARDS,
   MAX_BILLBOARD_HP,
   MOB_BILLBOARD_MAX_DISTANCE,
+  RANGE_SCAN_EXCLUDE_TYPES,
   RANGE_SCAN_INTERVAL_TICKS,
   TELEPORT_EPSILON_SQ,
   clampBillboardHealth,
@@ -42,6 +43,39 @@ describe("billboardLogic", () => {
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:ghast"], 4.1);
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:wither"], 3.1);
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:warden"], 2.8);
+  });
+
+  it("exports frozen 16-ID RANGE_SCAN_EXCLUDE_TYPES with verified Bedrock 1.26.70.3 entities and zero block-only frame IDs", () => {
+    assert.equal(Object.isFrozen(RANGE_SCAN_EXCLUDE_TYPES), true);
+    assert.equal(RANGE_SCAN_EXCLUDE_TYPES.length, 16);
+    assert.equal(new Set(RANGE_SCAN_EXCLUDE_TYPES).size, 16);
+
+    const expected16 = [
+      "minecraft:player",
+      BILLBOARD_ENTITY_ID,
+      "minecraft:item",
+      "minecraft:xp_orb",
+      "minecraft:arrow",
+      "minecraft:thrown_trident",
+      "minecraft:armor_stand",
+      "minecraft:minecart",
+      "minecraft:chest_minecart",
+      "minecraft:hopper_minecart",
+      "minecraft:tnt_minecart",
+      "minecraft:command_block_minecart",
+      "minecraft:boat",
+      "minecraft:chest_boat",
+      "minecraft:painting",
+      "minecraft:leash_knot",
+    ];
+    assert.deepEqual([...RANGE_SCAN_EXCLUDE_TYPES], expected16);
+
+    // Block-only IDs MUST be strictly absent so native dimension.getEntities never throws
+    assert.equal(RANGE_SCAN_EXCLUDE_TYPES.includes("minecraft:frame"), false);
+    assert.equal(RANGE_SCAN_EXCLUDE_TYPES.includes("minecraft:glow_frame"), false);
+    // Villagers remain eligible
+    assert.equal(RANGE_SCAN_EXCLUDE_TYPES.includes("minecraft:villager"), false);
+    assert.equal(RANGE_SCAN_EXCLUDE_TYPES.includes("minecraft:villager_v2"), false);
   });
 
   it("clamps billboard health accurately with isAlive across damaged, full, dead, 0.5/1, and modded boss ranges", () => {
