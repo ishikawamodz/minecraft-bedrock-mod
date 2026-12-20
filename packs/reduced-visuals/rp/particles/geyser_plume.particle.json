@@ -15,8 +15,8 @@
         "velocity": true
       },
       "minecraft:emitter_rate_steady": {
-        "spawn_rate": "temp.rv_r = (7 * variable.plume_height); return temp.rv_r > 0 ? math.max(math.min(temp.rv_r, 1), temp.rv_r * 0.3) : 0;",
-        "max_particles": "temp.rv_m = (5 * variable.plume_height); return temp.rv_m > 0 ? math.max(2, math.round(temp.rv_m * 0.3)) : 0;"
+        "spawn_rate": "temp.rv_r = (7 * variable.plume_height); return temp.rv_r > 0 ? math.max(math.min(temp.rv_r, 1), temp.rv_r * 0.25) : 0;",
+        "max_particles": "temp.rv_m = (5 * variable.plume_height); return temp.rv_m > 0 ? math.max(2, math.round(temp.rv_m * 0.25)) : 0;"
       },
       "minecraft:emitter_lifetime_once": {
         "active_time": "variable.active_time"

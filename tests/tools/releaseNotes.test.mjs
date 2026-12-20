@@ -76,8 +76,8 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("heartbar").bp, {
       uuid: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
-      version: [0, 6, 2],
-      versionString: "0.6.2",
+      version: [0, 6, 3],
+      versionString: "0.6.3",
     });
     assert.deepEqual(bySlug.get("heartbar").rp, {
       uuid: "7dbb50a4-abc2-4d44-8c4a-4d6e738895a6",
@@ -105,29 +105,29 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("reduced-visuals").bp, {
       uuid: "20d19cbc-5ae2-4eab-8053-a08cd9a689d3",
-      version: [1, 3, 1],
-      versionString: "1.3.1",
+      version: [1, 3, 2],
+      versionString: "1.3.2",
     });
     assert.deepEqual(bySlug.get("reduced-visuals").rp, {
       uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      version: [10, 5, 0],
-      versionString: "10.5.0",
+      version: [10, 6, 0],
+      versionString: "10.6.0",
     });
 
     assert.deepEqual(bySlug.get("torch-offhand").bp, {
       uuid: "3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a",
-      version: [1, 1, 1],
-      versionString: "1.1.1",
+      version: [1, 2, 0],
+      versionString: "1.2.0",
     });
     assert.equal(bySlug.get("torch-offhand").rp, null);
 
     const expectedNames = expectedArtifactNames(records);
     assert.deepEqual(expectedNames, [
-      "heartbar-v0.6.2.mcaddon",
+      "heartbar-v0.6.3.mcaddon",
       "java-saturation-v1.1.2.mcaddon",
       "no-grief-creeper-v1.1.1.mcpack",
-      "reduced-visuals-v1.3.1.mcaddon",
-      "torch-offhand-v1.1.1.mcpack",
+      "reduced-visuals-v1.3.2.mcaddon",
+      "torch-offhand-v1.2.0.mcpack",
     ]);
   });
 
@@ -225,11 +225,11 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(worldBehaviorPacks[0], {
       pack_id: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
-      version: [0, 6, 2],
+      version: [0, 6, 3],
     });
     assert.deepEqual(worldResourcePacks[2], {
       pack_id: "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      version: [10, 5, 0],
+      version: [10, 6, 0],
     });
   });
 
@@ -330,7 +330,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       fs.unlinkSync(path.join(distDir, "heartbar-bp.mcpack"));
 
       // Missing-artifact error path: delete 1 expected versioned archive and ensure clear error
-      fs.unlinkSync(path.join(distDir, "torch-offhand-v1.1.1.mcpack"));
+      fs.unlinkSync(path.join(distDir, "torch-offhand-v1.2.0.mcpack"));
       assert.throws(
         () =>
           generateReleaseArtifacts({
@@ -339,7 +339,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
             tag: "v1.1.0",
           }),
         (err) => {
-          assert.match(err.message, /torch-offhand-v1\.1\.1\.mcpack/);
+          assert.match(err.message, /torch-offhand-v1\.2\.0\.mcpack/);
           assert.match(err.message, /npm run verify|npm run package/);
           return true;
         },

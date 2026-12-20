@@ -13,7 +13,7 @@
         "active_time": 0.1
       },
       "minecraft:emitter_rate_instant": {
-        "num_particles": "temp.rv_n = (variable.ground_particle_amount); return temp.rv_n > 0 ? math.max(1, math.round(temp.rv_n * 0.3)) : 0;"
+        "num_particles": "temp.rv_n = (variable.ground_particle_amount); return temp.rv_n > 0 ? math.max(1, math.round(temp.rv_n * 0.25)) : 0;"
       },
       "minecraft:emitter_shape_point": {
         "offset": [

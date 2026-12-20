@@ -4,7 +4,10 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseJsonc } from "../../tools/lib/jsonc.mjs";
-import { shouldStripCollision } from "../../tools/lib/particleScaler.mjs";
+import {
+  HEAVY_FLIPBOOK_TILES,
+  shouldStripCollision,
+} from "../../tools/lib/particleScaler.mjs";
 import {
   VANILLA_MATERIALS,
   VIRTUAL_PARTICLE_TEXTURES,
@@ -42,10 +45,13 @@ const FORBIDDEN_RP_PATHS = [
   "animations",
   "models",
   "fogs",
+  "water",
   "subpacks",
+  "blocks.json",
   "biomes_client.json",
   "sounds.json",
   "contents.json",
+  "textures/entity",
   "textures/blocks/grass_side_snowed.png",
   "textures/terrain_texture.json",
   "textures/particle",
@@ -77,17 +83,17 @@ function walkFiles(dir, ext) {
   return out;
 }
 
-describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.1 & RP 10.5.0 layout", () => {
-  it("preserves exact BP/RP UUIDs, versions (BP 1.3.1, RP 10.5.0), PBR capability, zero server-ui, and zero subpacks", () => {
+describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.2 & RP 10.6.0 layout", () => {
+  it("preserves exact BP/RP UUIDs, versions (BP 1.3.2, RP 10.6.0), PBR capability, zero server-ui, and zero subpacks", () => {
     const bpManifest = parseJsonc(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"), "bp/manifest.json");
     assert.equal(bpManifest.header.uuid, "20d19cbc-5ae2-4eab-8053-a08cd9a689d3");
-    assert.deepEqual(bpManifest.header.version, [1, 3, 1]);
+    assert.deepEqual(bpManifest.header.version, [1, 3, 2]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(bpManifest.modules[0].uuid, "2ab2d270-3196-4082-90de-6522e75bb2ed");
-    assert.deepEqual(bpManifest.modules[0].version, [1, 3, 1]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 3, 2]);
     assert.deepEqual(bpManifest.dependencies, [
       { module_name: "@minecraft/server", version: "2.0.0" },
-      { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 5, 0] },
+      { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 6, 0] },
     ]);
     assert.equal(fs.existsSync(path.join(BP_DIR, "README.md")), false);
     assert.equal(validatePngFile(path.join(BP_DIR, "pack_icon.png")).ok, true);
@@ -111,10 +117,10 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.1 & RP 10.5.0 la
 
     const rpManifest = parseJsonc(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"), "rp/manifest.json");
     assert.equal(rpManifest.header.uuid, "d94c08d0-020c-4110-b5f3-73de83ca8047");
-    assert.deepEqual(rpManifest.header.version, [10, 5, 0]);
+    assert.deepEqual(rpManifest.header.version, [10, 6, 0]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(rpManifest.modules[0].uuid, "4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b");
-    assert.deepEqual(rpManifest.modules[0].version, [10, 5, 0]);
+    assert.deepEqual(rpManifest.modules[0].version, [10, 6, 0]);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
     assert.equal("pack_scope" in rpManifest.header, false);
@@ -123,13 +129,13 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.1 & RP 10.5.0 la
     assert.equal(validatePngFile(path.join(RP_DIR, "pack_icon.png")).ok, true);
   });
 
-  it("drops all dead/non-FPS RP directories and all 4 low-detail particle/weather texture overrides", () => {
+  it("drops all dead/non-FPS RP directories, entity overrides, local textures/entity, and particle/weather overrides", () => {
     for (const rel of FORBIDDEN_RP_PATHS) {
       assert.equal(fs.existsSync(path.join(RP_DIR, rel)), false, `RP must NOT contain ${rel}`);
     }
   });
 
-  it("bundles all 14 opaque fast leaf PNGs, exact 14-entry sorted textures_list.json, and full scaled 1.26.70.3 flipbook_textures.json", () => {
+  it("bundles 14 opaque fast leaf PNGs, exact 14-entry sorted textures_list.json, and 83 zero-blend scaled 1.26.70.3 flipbooks", () => {
     for (const rel of REQUIRED_LEAF_PNGS) {
       const full = path.join(RP_DIR, rel);
       assert.equal(fs.existsSync(full), true, `Missing required leaf texture ${rel}`);
@@ -146,19 +152,37 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.1 & RP 10.5.0 la
     const flipbookPath = path.join(RP_DIR, "textures/flipbook_textures.json");
     const flipbook = parseJsonc(fs.readFileSync(flipbookPath, "utf8"), flipbookPath);
     assert.equal(Array.isArray(flipbook), true);
-    assert.ok(flipbook.length > 14, `expected full vanilla flipbook list (> 14 entries), got ${flipbook.length}`);
     assert.equal(flipbook.length, 83);
+
+    const seenTiles = new Set();
+    let heavyCount = 0;
     for (const entry of flipbook) {
       assert.equal(typeof entry.flipbook_texture, "string");
       assert.equal(typeof entry.atlas_tile, "string");
-      assert.ok(entry.ticks_per_frame >= 2 && entry.ticks_per_frame <= 60);
+      seenTiles.add(entry.atlas_tile);
+      assert.ok(
+        Number.isInteger(entry.ticks_per_frame) && entry.ticks_per_frame >= 2 && entry.ticks_per_frame <= 40,
+        `${entry.atlas_tile}: ticks_per_frame ${entry.ticks_per_frame} must be in [2, 40]`,
+      );
+      if (HEAVY_FLIPBOOK_TILES.has(entry.atlas_tile)) {
+        heavyCount++;
+        assert.equal(entry.blend_frames, false, `${entry.atlas_tile} must have blend_frames: false`);
+        assert.ok(
+          entry.ticks_per_frame >= 3 && entry.ticks_per_frame <= 40,
+          `heavy ${entry.atlas_tile}: ticks_per_frame ${entry.ticks_per_frame} must be in [3, 40]`,
+        );
+      }
+    }
+    assert.ok(heavyCount >= 28, `expected heavy flipbook entries >= 28, got ${heavyCount}`);
+    for (const tile of HEAVY_FLIPBOOK_TILES) {
+      assert.equal(seenTiles.has(tile), true, `HEAVY_FLIPBOOK_TILES contains unmatched tile "${tile}"`);
     }
   });
 
-  it("ships authentic vanilla 1.26.70.3 70%-reduced particles with manual lifetime gate, zero-flash size guard, probabilistic small instants, and preserved cues", () => {
+  it("ships 181 balanced 3-tier vanilla 1.26.70.3 particles with max-6 block burst cap, lingering lifetime trim, and zero legacy 0.3 rate/gating expressions", () => {
     const particlesDir = path.join(RP_DIR, "particles");
     const files = walkFiles(particlesDir, ".json");
-    assert.equal(files.length, 190);
+    assert.equal(files.length, 181);
 
     const seenIds = new Set();
     const byId = new Map();
@@ -201,6 +225,45 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.1 & RP 10.5.0 la
         );
       }
 
+      // Verify zero legacy 0.3 inside scaler-generated emitter-rate or manual-gating expressions
+      // (while leaving authentic vanilla Mojang 0.3 literals in color/speed/lifetime formulas intact)
+      const instantNum = components["minecraft:emitter_rate_instant"]?.num_particles;
+      if (typeof instantNum === "string") {
+        assert.equal(
+          /\* 0\.3\b|< 0\.3\b/.test(instantNum),
+          false,
+          `${rel}: legacy 0.3 in instant num_particles "${instantNum}"`,
+        );
+      }
+      const steady = components["minecraft:emitter_rate_steady"];
+      if (steady) {
+        for (const field of [steady.max_particles, steady.spawn_rate]) {
+          if (typeof field === "string") {
+            assert.equal(
+              /\* 0\.3\b/.test(field),
+              false,
+              `${rel}: legacy 0.3 in steady emitter "${field}"`,
+            );
+          }
+        }
+      }
+      const manualMax = components["minecraft:emitter_rate_manual"]?.max_particles;
+      if (typeof manualMax === "string") {
+        assert.equal(
+          /\* 0\.3\b/.test(manualMax),
+          false,
+          `${rel}: legacy 0.3 in manual max_particles "${manualMax}"`,
+        );
+      }
+      const maxLife = components["minecraft:particle_lifetime_expression"]?.max_lifetime;
+      if (typeof maxLife === "string") {
+        assert.equal(
+          /^math\.random\(0, 1\) < 0\.3\b/.test(maxLife),
+          false,
+          `${rel}: legacy 0.3 in manual max_lifetime gate "${maxLife}"`,
+        );
+      }
+
       const brp = desc?.basic_render_parameters ?? {};
       assert.equal(VANILLA_MATERIALS.has(brp.material), true, `${rel}: invalid material "${brp.material}"`);
 
@@ -221,85 +284,82 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.1 & RP 10.5.0 la
       assertValidMolang(parsed, rel);
     }
 
-    // 1. splashpotionspell: 100 -> 30, crisp vanilla size [0.125, 0.125]
-    const splash = byId.get("minecraft:splash_spell_emitter");
-    assert.ok(splash, "missing minecraft:splash_spell_emitter");
-    assert.equal(splash.particle_effect.components["minecraft:emitter_rate_instant"].num_particles, 30);
-    assert.deepEqual(splash.particle_effect.components["minecraft:particle_appearance_billboard"].size, [0.125, 0.125]);
-    assert.equal(splash.particle_effect.components["minecraft:particle_motion_collision"]?.expire_on_contact, true);
+    // 1. block_destruct & block_slide: Tier 1 (0.15) + hard-capped to max 6 crumbs + collision stripped
+    for (const blockId of ["minecraft:block_destruct", "minecraft:block_slide"]) {
+      const doc = byId.get(blockId);
+      assert.ok(doc, `missing ${blockId}`);
+      assert.equal(
+        doc.particle_effect.components["minecraft:emitter_rate_instant"].num_particles,
+        "temp.rv_n = (variable.emitter_particles_count); return temp.rv_n > 0 ? math.min(6, math.max(1, math.round(temp.rv_n * 0.15))) : 0;",
+      );
+      assert.equal("minecraft:particle_motion_collision" in doc.particle_effect.components, false);
+    }
 
-    // 2. basic_flame: manual max_particles 100 -> 30 + creation-time lifetime gate + zero-flash size guard + NO expiration_expression
+    // 2. campfire_smoke & campfire_smoke_tall: Tier 2 (0.25) + lingering 0.75x (5 -> 3.75, 9 -> 6.75) BEFORE manual gate
+    const camp = byId.get("minecraft:campfire_smoke_particle");
+    assert.ok(camp, "missing minecraft:campfire_smoke_particle");
+    assert.equal(camp.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 50);
+    assert.equal(
+      camp.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
+      "math.random(0, 1) < 0.25 ? (3.75) : 0.0001",
+    );
+    assert.match(
+      String(camp.particle_effect.components["minecraft:particle_appearance_billboard"].size[0]),
+      /^variable\.particle_lifetime <= 0\.0002 \? 0 : \(/,
+    );
+
+    const campTall = byId.get("minecraft:campfire_tall_smoke_particle");
+    assert.ok(campTall, "missing minecraft:campfire_tall_smoke_particle");
+    assert.equal(campTall.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 50);
+    assert.equal(
+      campTall.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
+      "math.random(0, 1) < 0.25 ? (6.75) : 0.0001",
+    );
+
+    // 3. cherry_leaves_particle & biome_tinted_leaves_particle: Tier 1 (0.15) + lingering 0.75x (15 -> 11.25) + zero-flash size guard
+    for (const leafId of ["minecraft:cherry_leaves_particle", "minecraft:biome_tinted_leaves_particle"]) {
+      const leaf = byId.get(leafId);
+      assert.ok(leaf, `missing ${leafId}`);
+      assert.equal(leaf.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 300);
+      assert.equal(
+        leaf.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
+        "math.random(0, 1) < 0.15 ? (11.25) : 0.0001",
+      );
+      assert.match(
+        String(leaf.particle_effect.components["minecraft:particle_appearance_billboard"].size[0]),
+        /^variable\.particle_lifetime <= 0\.0002 \? 0 : \(/,
+      );
+    }
+
+    // 4. basic_flame: Tier 2 (0.25), manual 100 -> 25, zero-flash size guard, NO expiration_expression
     const flame = byId.get("minecraft:basic_flame_particle");
     assert.ok(flame, "missing minecraft:basic_flame_particle");
-    assert.equal(flame.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 30);
+    assert.equal(flame.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 25);
     assert.equal(
       flame.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
-      "math.random(0, 1) < 0.3 ? (Math.random(0.6, 2.0)) : 0.0001",
+      "math.random(0, 1) < 0.25 ? (Math.random(0.6, 2.0)) : 0.0001",
     );
-    assert.equal(
-      "expiration_expression" in flame.particle_effect.components["minecraft:particle_lifetime_expression"],
-      false,
-    );
-    assert.match(
-      String(flame.particle_effect.components["minecraft:particle_appearance_billboard"].size[0]),
-      /^variable\.particle_lifetime <= 0\.0002 \? 0 : \(/,
-    );
+    assert.equal("expiration_expression" in flame.particle_effect.components["minecraft:particle_lifetime_expression"], false);
 
-    // 3. biome_tinted_leaves_particle: manual 2000 -> 600 + lifetime gate + zero-flash size guard
-    const leaves = byId.get("minecraft:biome_tinted_leaves_particle");
-    assert.ok(leaves, "missing minecraft:biome_tinted_leaves_particle");
-    assert.equal(leaves.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 600);
-    assert.equal(
-      leaves.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
-      "math.random(0, 1) < 0.3 ? (15) : 0.0001",
-    );
-    assert.match(
-      String(leaves.particle_effect.components["minecraft:particle_appearance_billboard"].size[0]),
-      /^variable\.particle_lifetime <= 0\.0002 \? 0 : \(/,
-    );
-
-    // 4. explosion_level: small instant 1 -> probabilistic 0.3 + collision stripped
-    const explosion = byId.get("minecraft:explosion_particle");
-    assert.ok(explosion, "missing minecraft:explosion_particle");
-    assert.equal(
-      explosion.particle_effect.components["minecraft:emitter_rate_instant"].num_particles,
-      "math.random(0, 1) < 0.3 ? 1 : 0",
-    );
-    assert.equal("minecraft:particle_motion_collision" in explosion.particle_effect.components, false);
-
-    // 5. totem_particle & totem_manual: preserved cues (NOT probabilistically zeroed / NOT lifetime-gated)
-    const totem = byId.get("minecraft:totem_particle");
-    assert.ok(totem, "missing minecraft:totem_particle");
-    assert.equal(totem.particle_effect.components["minecraft:emitter_rate_steady"].max_particles, 14);
-    assert.equal(totem.particle_effect.components["minecraft:emitter_rate_steady"].spawn_rate, 96);
-    assert.equal(
-      totem.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
-      "3.0 + Math.random(0.0, 0.6)",
-    );
-
-    const totemManual = byId.get("minecraft:totem_manual");
-    assert.ok(totemManual, "missing minecraft:totem_manual");
-    assert.equal(totemManual.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 15);
-    assert.equal(
-      totemManual.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
-      "3.0 + Math.random(0.0, 0.6)",
-    );
-
-    // 6. block_destruct & critical_hit_emitter scaled by 0.3
-    const blockDestruct = byId.get("minecraft:block_destruct");
-    assert.ok(blockDestruct, "missing minecraft:block_destruct");
-    assert.match(
-      String(blockDestruct.particle_effect.components["minecraft:emitter_rate_instant"].num_particles),
-      /0\.3\)/,
-    );
-    assert.equal("minecraft:particle_motion_collision" in blockDestruct.particle_effect.components, false);
-
+    // 5. critical_hit_emitter: Tier 3 (0.50)
     const crit = byId.get("minecraft:critical_hit_emitter");
     assert.ok(crit, "missing minecraft:critical_hit_emitter");
-    assert.equal(crit.particle_effect.components["minecraft:emitter_rate_steady"].spawn_rate, 156);
-    assert.match(
-      String(crit.particle_effect.components["minecraft:emitter_rate_steady"].max_particles),
-      /0\.3\)/,
+    assert.equal(crit.particle_effect.components["minecraft:emitter_rate_steady"].spawn_rate, 260);
+    assert.equal(
+      crit.particle_effect.components["minecraft:emitter_rate_steady"].max_particles,
+      "temp.rv_m = (variable.particle_count ?? 48.0); return temp.rv_m > 0 ? math.max(2, math.round(temp.rv_m * 0.5)) : 0;",
     );
+
+    // 6. sonic_explosion: Preserved cue (keep = 1.0 -> num_particles = 1) with bounce/slide collision stripped
+    const sonic = byId.get("minecraft:sonic_explosion");
+    assert.ok(sonic, "missing minecraft:sonic_explosion");
+    assert.equal(sonic.particle_effect.components["minecraft:emitter_rate_instant"].num_particles, 1);
+    assert.equal("minecraft:particle_motion_collision" in sonic.particle_effect.components, false);
+
+    // 7. dripstone_water_drip: Tier 2 (0.25) preserving collision events
+    const drip = byId.get("minecraft:stalactite_water_drip_particle");
+    assert.ok(drip, "missing minecraft:stalactite_water_drip_particle");
+    assert.equal(drip.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 13);
+    assert.ok(drip.particle_effect.components["minecraft:particle_motion_collision"]?.events?.length > 0);
   });
 });

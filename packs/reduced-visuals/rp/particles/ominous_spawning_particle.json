@@ -13,8 +13,8 @@
         "active_time": "variable.lifetime"
       },
       "minecraft:emitter_rate_steady": {
-        "spawn_rate": 3,
-        "max_particles": 30
+        "spawn_rate": 2.5,
+        "max_particles": 25
       },
       "minecraft:emitter_shape_sphere": {
         "radius": 2,

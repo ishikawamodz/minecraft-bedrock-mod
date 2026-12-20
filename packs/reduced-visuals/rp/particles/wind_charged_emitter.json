@@ -13,7 +13,7 @@
         "active_time": 1
       },
       "minecraft:emitter_rate_instant": {
-        "num_particles": "math.random(0, 1) < 0.6 ? 1 : 0"
+        "num_particles": "math.random(0, 1) < 0.5 ? 1 : 0"
       },
       "minecraft:emitter_shape_point": {},
       "minecraft:particle_appearance_billboard": {

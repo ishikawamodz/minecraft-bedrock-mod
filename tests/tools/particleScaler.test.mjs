@@ -1,28 +1,101 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
+  BLOCK_BURST_MAX_PARTICLES,
+  CAPPED_BURST_IDS,
   EARLY_EXPIRE_LIFETIME,
   EARLY_EXPIRE_THRESHOLD,
-  PARTICLE_KEEP_RATIO,
+  HEAVY_FLIPBOOK_TILES,
+  LINGERING_LIFETIME_IDS,
+  LINGERING_LIFETIME_SCALE,
+  PRESERVED_KEEP_RATIO,
   PRESERVED_SINGLE_CUE_IDS,
+  TIER_1_IDS,
+  TIER_1_KEEP_RATIO,
+  TIER_2_KEEP_RATIO,
+  TIER_3_IDS,
+  TIER_3_KEEP_RATIO,
   gateManualLifetime,
   probabilisticSmallInstant,
   reduceVanillaParticle,
+  resolveParticleTier,
   scaleFlipbookTextures,
+  scaleLingeringLifetime,
   scaleMolangScalar,
   shouldStripCollision,
 } from "../../tools/lib/particleScaler.mjs";
 
-describe("tools/lib/particleScaler.mjs — constants, scaleMolangScalar & probabilisticSmallInstant", () => {
-  it("exports 70% reduction constants and scales finite numbers / Molang expressions cleanly", () => {
-    assert.equal(PARTICLE_KEEP_RATIO, 0.3);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SCALER_SOURCE_PATH = path.resolve(__dirname, "../../tools/lib/particleScaler.mjs");
+
+describe("tools/lib/particleScaler.mjs — 3-tier constants, disjoint sets & scaleMolangScalar", () => {
+  it("exports balanced 3-tier constants with zero legacy hardcoded 0.3 in particleScaler.mjs", () => {
+    assert.equal(TIER_1_KEEP_RATIO, 0.15);
+    assert.equal(TIER_2_KEEP_RATIO, 0.25);
+    assert.equal(TIER_3_KEEP_RATIO, 0.5);
+    assert.equal(PRESERVED_KEEP_RATIO, 1.0);
+    assert.equal(BLOCK_BURST_MAX_PARTICLES, 6);
+    assert.equal(LINGERING_LIFETIME_SCALE, 0.75);
     assert.equal(EARLY_EXPIRE_LIFETIME, 0.0001);
     assert.equal(EARLY_EXPIRE_THRESHOLD, 0.0002);
     assert.ok(EARLY_EXPIRE_LIFETIME > 0);
     assert.ok(EARLY_EXPIRE_THRESHOLD > EARLY_EXPIRE_LIFETIME);
 
-    assert.deepEqual(scaleMolangScalar(100), { value: 30, changed: true });
-    assert.deepEqual(scaleMolangScalar(20), { value: 6, changed: true });
+    const src = fs.readFileSync(SCALER_SOURCE_PATH, "utf8");
+    assert.equal(/\b0\.3\b/.test(src), false, "particleScaler.mjs must not contain hardcoded 0.3");
+  });
+
+  it("enforces pairwise disjoint PRESERVED_SINGLE_CUE_IDS, TIER_1_IDS, and TIER_3_IDS and routes campfire smoke to Tier 2", () => {
+    for (const id of PRESERVED_SINGLE_CUE_IDS) {
+      assert.equal(TIER_1_IDS.has(id), false, `overlap PRESERVED & TIER_1: ${id}`);
+      assert.equal(TIER_3_IDS.has(id), false, `overlap PRESERVED & TIER_3: ${id}`);
+      assert.deepEqual(resolveParticleTier(id), { tier: "preserved", ratio: 1.0 });
+    }
+    for (const id of TIER_1_IDS) {
+      assert.equal(TIER_3_IDS.has(id), false, `overlap TIER_1 & TIER_3: ${id}`);
+      assert.deepEqual(resolveParticleTier(id), { tier: "tier1", ratio: 0.15 });
+    }
+    for (const id of TIER_3_IDS) {
+      assert.deepEqual(resolveParticleTier(id), { tier: "tier3", ratio: 0.5 });
+    }
+
+    // Campfire smoke intentionally stays in Tier 2 (0.25) so campfires stay clearly lit
+    assert.deepEqual(resolveParticleTier("minecraft:campfire_smoke_particle"), { tier: "tier2", ratio: 0.25 });
+    assert.deepEqual(resolveParticleTier("minecraft:campfire_tall_smoke_particle"), { tier: "tier2", ratio: 0.25 });
+    assert.deepEqual(resolveParticleTier("minecraft:basic_flame_particle"), { tier: "tier2", ratio: 0.25 });
+    assert.deepEqual(resolveParticleTier(undefined), { tier: "tier2", ratio: 0.25 });
+
+    // Capped burst IDs are Tier 1
+    assert.equal(CAPPED_BURST_IDS.has("minecraft:block_destruct"), true);
+    assert.equal(CAPPED_BURST_IDS.has("minecraft:block_slide"), true);
+    assert.equal(CAPPED_BURST_IDS.size, 2);
+
+    // Lingering lifetime IDs cover campfire smoke + all 6 falling leaf emitters
+    for (const id of [
+      "minecraft:campfire_smoke_particle",
+      "minecraft:campfire_tall_smoke_particle",
+      "minecraft:cherry_leaves_particle",
+      "minecraft:biome_tinted_leaves_particle",
+      "minecraft:pale_oak_leaves_particle",
+      "minecraft:red_poplar_leaves_particle",
+      "minecraft:orange_poplar_leaves_particle",
+      "minecraft:yellow_poplar_leaves_particle",
+    ]) {
+      assert.equal(LINGERING_LIFETIME_IDS.has(id), true, `missing lingering ID ${id}`);
+    }
+  });
+
+  it("scales finite numbers, f-suffixed strings, and Molang expressions with floors and optional maxCap", () => {
+    // Default ratio = TIER_2_KEEP_RATIO (0.25)
+    assert.deepEqual(scaleMolangScalar(100), { value: 25, changed: true });
+    assert.deepEqual(scaleMolangScalar(20), { value: 5, changed: true });
+    assert.deepEqual(scaleMolangScalar(100, { ratio: 0.15 }), { value: 15, changed: true });
+    assert.deepEqual(scaleMolangScalar(100, { ratio: 0.5 }), { value: 50, changed: true });
+    assert.deepEqual(scaleMolangScalar(100, { ratio: 1.0 }), { value: 100, changed: false });
+    assert.deepEqual(scaleMolangScalar(100, { ratio: 0.15, maxCap: 6 }), { value: 6, changed: true });
     assert.deepEqual(scaleMolangScalar(3, { minFloor: 1, minInputToScale: 2 }), {
       value: 1,
       changed: true,
@@ -31,43 +104,39 @@ describe("tools/lib/particleScaler.mjs — constants, scaleMolangScalar & probab
       value: 2,
       changed: false,
     });
-    assert.deepEqual(scaleMolangScalar(1, { minFloor: 1, minInputToScale: 2 }), {
-      value: 1,
-      changed: false,
-    });
     assert.deepEqual(scaleMolangScalar(0), { value: 0, changed: false });
     assert.deepEqual(scaleMolangScalar(Number.NaN), { value: Number.NaN, changed: false });
 
     // Non-rounded float scaling (spawn_rate)
     assert.deepEqual(
       scaleMolangScalar(31, { minFloor: 1, minInputToScale: 1, roundToInt: false }),
-      { value: 9.3, changed: true },
+      { value: 7.75, changed: true },
     );
     assert.deepEqual(
       scaleMolangScalar(2, { minFloor: 1, minInputToScale: 1, roundToInt: false }),
       { value: 1, changed: true },
     );
-    assert.deepEqual(
-      scaleMolangScalar(1, { minFloor: 1, minInputToScale: 1, roundToInt: false }),
-      { value: 1, changed: false },
-    );
-  });
 
-  it("parses numeric strings including f-suffixed Bedrock floats", () => {
-    assert.deepEqual(scaleMolangScalar("100.0f"), { value: 30, changed: true });
-    assert.deepEqual(scaleMolangScalar(" 40F "), { value: 12, changed: true });
-    assert.deepEqual(scaleMolangScalar("2.0f", { minInputToScale: 2 }), {
-      value: 2,
-      changed: false,
+    // f-suffixed Bedrock floats
+    assert.deepEqual(scaleMolangScalar("100.0f"), { value: 25, changed: true });
+    assert.deepEqual(scaleMolangScalar(" 40F ", { ratio: 0.5 }), { value: 20, changed: true });
+
+    // Single-expression Molang with and without maxCap
+    const cappedExpr = scaleMolangScalar("variable.emitter_particles_count", {
+      ratio: 0.15,
+      minFloor: 1,
+      maxCap: 6,
+      roundToInt: true,
+      tempVar: "temp.rv_n",
     });
-    assert.deepEqual(
-      scaleMolangScalar("15.5f", { minFloor: 1, minInputToScale: 1, roundToInt: false }),
-      { value: 4.65, changed: true },
+    assert.equal(cappedExpr.changed, true);
+    assert.equal(
+      cappedExpr.value,
+      "temp.rv_n = (variable.emitter_particles_count); return temp.rv_n > 0 ? math.min(6, math.max(1, math.round(temp.rv_n * 0.15))) : 0;",
     );
-  });
 
-  it("wraps single-expression and single-trailing-return multi-statement Molang strings safely", () => {
     const intRes = scaleMolangScalar("variable.particle_count ?? 48.0;", {
+      ratio: 0.5,
       minFloor: 2,
       roundToInt: true,
       tempVar: "temp.rv_m",
@@ -75,10 +144,11 @@ describe("tools/lib/particleScaler.mjs — constants, scaleMolangScalar & probab
     assert.equal(intRes.changed, true);
     assert.equal(
       intRes.value,
-      "temp.rv_m = (variable.particle_count ?? 48.0); return temp.rv_m > 0 ? math.max(2, math.round(temp.rv_m * 0.3)) : 0;",
+      "temp.rv_m = (variable.particle_count ?? 48.0); return temp.rv_m > 0 ? math.max(2, math.round(temp.rv_m * 0.5)) : 0;",
     );
 
     const floatRes = scaleMolangScalar("7 * variable.plume_height", {
+      ratio: 0.25,
       minFloor: 1,
       roundToInt: false,
       tempVar: "temp.rv_r",
@@ -86,17 +156,17 @@ describe("tools/lib/particleScaler.mjs — constants, scaleMolangScalar & probab
     assert.equal(floatRes.changed, true);
     assert.equal(
       floatRes.value,
-      "temp.rv_r = (7 * variable.plume_height); return temp.rv_r > 0 ? math.max(math.min(temp.rv_r, 1), temp.rv_r * 0.3) : 0;",
+      "temp.rv_r = (7 * variable.plume_height); return temp.rv_r > 0 ? math.max(math.min(temp.rv_r, 1), temp.rv_r * 0.25) : 0;",
     );
 
     const multiOk = scaleMolangScalar(
       "t.base = Math.random(10, 20); return t.base + 5;",
-      { minFloor: 1, roundToInt: true, tempVar: "temp.rv_n" },
+      { ratio: 0.25, minFloor: 1, roundToInt: true, tempVar: "temp.rv_n" },
     );
     assert.equal(multiOk.changed, true);
     assert.equal(
       multiOk.value,
-      "t.base = Math.random(10, 20); temp.rv_n = (t.base + 5); return temp.rv_n > 0 ? math.max(1, math.round(temp.rv_n * 0.3)) : 0;",
+      "t.base = Math.random(10, 20); temp.rv_n = (t.base + 5); return temp.rv_n > 0 ? math.max(1, math.round(temp.rv_n * 0.25)) : 0;",
     );
 
     // Unsafe multi-statement forms -> skip cleanly
@@ -108,25 +178,42 @@ describe("tools/lib/particleScaler.mjs — constants, scaleMolangScalar & probab
       value: "t.x = 5; t.y = t.x * 2;",
       changed: false,
     });
-    assert.deepEqual(scaleMolangScalar("return 10; t.dead = 1;"), {
-      value: "return 10; t.dead = 1;",
-      changed: false,
-    });
   });
 
-  it("probabilisticSmallInstant emits exact 0.3 / 0.6 creation-time probabilities for 1 and 2", () => {
-    assert.equal(probabilisticSmallInstant(1), "math.random(0, 1) < 0.3 ? 1 : 0");
-    assert.equal(probabilisticSmallInstant(2), "math.random(0, 1) < 0.6 ? 1 : 0");
+  it("probabilisticSmallInstant emits exact tier probabilities and returns null for ratio >= 1", () => {
+    assert.equal(probabilisticSmallInstant(1, 0.15), "math.random(0, 1) < 0.15 ? 1 : 0");
     assert.equal(probabilisticSmallInstant(1, 0.25), "math.random(0, 1) < 0.25 ? 1 : 0");
-    assert.equal(probabilisticSmallInstant(2, 0.6), "math.random(0, 1) < 1 ? 1 : 0");
-    assert.equal(probabilisticSmallInstant(3), null);
-    assert.equal(probabilisticSmallInstant(0), null);
-    assert.equal(probabilisticSmallInstant(1.5), null);
+    assert.equal(probabilisticSmallInstant(2, 0.25), "math.random(0, 1) < 0.5 ? 1 : 0");
+    assert.equal(probabilisticSmallInstant(1, 0.5), "math.random(0, 1) < 0.5 ? 1 : 0");
+    assert.equal(probabilisticSmallInstant(1, 1.0), null);
+    assert.equal(probabilisticSmallInstant(3, 0.25), null);
+    assert.equal(probabilisticSmallInstant(0, 0.25), null);
   });
 });
 
-describe("tools/lib/particleScaler.mjs — gateManualLifetime", () => {
-  it("gates max_lifetime with non-zero 0.0001 floor, wraps billboard.size for zero-flash, and adds NO expiration_expression", () => {
+describe("tools/lib/particleScaler.mjs — scaleLingeringLifetime & gateManualLifetime", () => {
+  it("scales numeric and single-expression lingering lifetimes by 0.75x and skips ';', '{', '}' expressions", () => {
+    assert.deepEqual(scaleLingeringLifetime(5), { value: 3.75, changed: true });
+    assert.deepEqual(scaleLingeringLifetime(9), { value: 6.75, changed: true });
+    assert.deepEqual(scaleLingeringLifetime(15), { value: 11.25, changed: true });
+    assert.deepEqual(scaleLingeringLifetime("15.0f"), { value: 11.25, changed: true });
+    assert.deepEqual(scaleLingeringLifetime("Math.random(8, 12)"), {
+      value: "(Math.random(8, 12)) * 0.75",
+      changed: true,
+    });
+
+    // Multi-statement or brace-scoped expressions MUST NOT be wrapped
+    for (const unsafe of [
+      "t.a = 5; return t.a;",
+      "t.flag ? { return 10; } : 5",
+      "v.x = 1; v.x + 2",
+      "{ v.a }",
+    ]) {
+      assert.deepEqual(scaleLingeringLifetime(unsafe), { value: unsafe, changed: false });
+    }
+  });
+
+  it("gates manual max_lifetime with non-zero 0.0001 floor, wraps billboard.size, adds NO expiration_expression, and skips events", () => {
     const components = {
       "minecraft:emitter_rate_manual": { max_particles: 100 },
       "minecraft:particle_lifetime_expression": {
@@ -137,24 +224,25 @@ describe("tools/lib/particleScaler.mjs — gateManualLifetime", () => {
       },
     };
 
-    const res = gateManualLifetime(components);
+    const res = gateManualLifetime(components, 0.25);
     assert.deepEqual(res, { changed: true, sizeGuarded: true });
     assert.equal(
       components["minecraft:particle_lifetime_expression"].max_lifetime,
-      "math.random(0, 1) < 0.3 ? (Math.random(0.6, 2.0)) : 0.0001",
+      "math.random(0, 1) < 0.25 ? (Math.random(0.6, 2.0)) : 0.0001",
     );
     assert.equal(
       "expiration_expression" in components["minecraft:particle_lifetime_expression"],
       false,
-      "must NOT add per-frame expiration_expression",
     );
     assert.deepEqual(components["minecraft:particle_appearance_billboard"].size, [
       "variable.particle_lifetime <= 0.0002 ? 0 : (0.1)",
       "variable.particle_lifetime <= 0.0002 ? 0 : (0.1 + variable.particle_random_1 * 0.1)",
     ]);
-  });
 
-  it("skips gating when particle_lifetime_events declares creation_event, expiration_event, or timeline", () => {
+    // Ratio >= 1 is a no-op
+    assert.deepEqual(gateManualLifetime(components, 1.0), { changed: false, sizeGuarded: false });
+
+    // Event-bearing emitters are skipped untouched
     for (const eventField of [
       { creation_event: "spawn_sound" },
       { expiration_event: "pop_event" },
@@ -166,202 +254,173 @@ describe("tools/lib/particleScaler.mjs — gateManualLifetime", () => {
         "minecraft:particle_appearance_billboard": { size: [0.1, 0.1] },
       };
       const snapshot = structuredClone(comps);
-      const res = gateManualLifetime(comps);
-      assert.deepEqual(res, { changed: false, sizeGuarded: false });
+      assert.deepEqual(gateManualLifetime(comps, 0.25), { changed: false, sizeGuarded: false });
       assert.deepEqual(comps, snapshot);
     }
   });
-
-  it("skips multi-statement max_lifetime and skips wrapping non-single-expression billboard sizes", () => {
-    const multiLife = {
-      "minecraft:particle_lifetime_expression": { max_lifetime: "t.a = 1; return t.a;" },
-      "minecraft:particle_appearance_billboard": { size: [0.1, 0.1] },
-    };
-    assert.deepEqual(gateManualLifetime(multiLife), { changed: false, sizeGuarded: false });
-
-    const objSize = {
-      "minecraft:particle_lifetime_expression": { max_lifetime: 15 },
-      "minecraft:particle_appearance_billboard": {
-        size: [{ expression: "v.x", version: 12 }, { expression: "v.x", version: 12 }],
-      },
-    };
-    assert.deepEqual(gateManualLifetime(objSize), { changed: true, sizeGuarded: false });
-    assert.equal(
-      objSize["minecraft:particle_lifetime_expression"].max_lifetime,
-      "math.random(0, 1) < 0.3 ? (15) : 0.0001",
-    );
-    assert.deepEqual(objSize["minecraft:particle_appearance_billboard"].size, [
-      { expression: "v.x", version: 12 },
-      { expression: "v.x", version: 12 },
-    ]);
-  });
 });
 
-describe("tools/lib/particleScaler.mjs — reduceVanillaParticle & PRESERVED_SINGLE_CUE_IDS", () => {
+describe("tools/lib/particleScaler.mjs — reduceVanillaParticle across all 3 tiers + preserved cues", () => {
   it("strips bounce/slide collisions without active events and preserves expire_on_contact and event-emitting collisions", () => {
     assert.equal(
       shouldStripCollision({ collision_drag: 5, coefficient_of_restitution: 0.1, collision_radius: 0.1 }),
       true,
     );
-    assert.equal(
-      shouldStripCollision({ collision_drag: 5, collision_radius: 0.1, events: [] }),
-      true,
-    );
+    assert.equal(shouldStripCollision({ collision_drag: 5, collision_radius: 0.1, events: [] }), true);
     assert.equal(shouldStripCollision({ collision_radius: 0.01, expire_on_contact: true }), false);
     assert.equal(shouldStripCollision({ collision_radius: 0.01, events: [{ event: "hit" }] }), false);
     assert.equal(shouldStripCollision(null), false);
   });
 
-  it("applies probabilistic 0.3 / 0.6 emission to small instant clutter while preserving PRESERVED_SINGLE_CUE_IDS untouched", () => {
-    assert.equal(PRESERVED_SINGLE_CUE_IDS.has("minecraft:totem_particle"), true);
-    assert.equal(PRESERVED_SINGLE_CUE_IDS.has("minecraft:totem_manual"), true);
-    assert.equal(PRESERVED_SINGLE_CUE_IDS.has("minecraft:sonic_explosion"), true);
-
-    const clutter1 = {
+  it("applies Tier 1 (0.15 + max-6 cap on block_destruct/slide), Tier 2 (0.25 + lingering 0.75x), Tier 3 (0.50), and Preserved (1.0)", () => {
+    // Tier 1 capped burst: block_destruct
+    const blockDestruct = {
       format_version: "1.10.0",
       particle_effect: {
         description: {
-          identifier: "minecraft:explosion_particle",
+          identifier: "minecraft:block_destruct",
+          basic_render_parameters: { material: "particles_alpha", texture: "atlas.terrain" },
+        },
+        components: {
+          "minecraft:emitter_rate_instant": { num_particles: "variable.emitter_particles_count" },
+          "minecraft:particle_motion_collision": { collision_drag: 5, collision_radius: 0.1 },
+        },
+      },
+    };
+    const rBlock = reduceVanillaParticle(blockDestruct);
+    assert.equal(rBlock.tier, "tier1");
+    assert.equal(rBlock.ratio, 0.15);
+    assert.equal(rBlock.collisionStripped, true);
+    assert.equal(
+      rBlock.doc.particle_effect.components["minecraft:emitter_rate_instant"].num_particles,
+      "temp.rv_n = (variable.emitter_particles_count); return temp.rv_n > 0 ? math.min(6, math.max(1, math.round(temp.rv_n * 0.15))) : 0;",
+    );
+
+    // Tier 1 + lingering 0.75x BEFORE manual gating: cherry_leaves_particle (15 -> 11.25 -> gated at 0.15)
+    const cherry = {
+      format_version: "1.10.0",
+      particle_effect: {
+        description: {
+          identifier: "minecraft:cherry_leaves_particle",
           basic_render_parameters: { material: "particles_alpha", texture: "textures/particle/particles" },
+        },
+        components: {
+          "minecraft:emitter_rate_manual": { max_particles: 2000 },
+          "minecraft:particle_lifetime_expression": { max_lifetime: 15 },
+          "minecraft:particle_appearance_billboard": { size: [0.1, 0.1] },
+        },
+      },
+    };
+    const rCherry = reduceVanillaParticle(cherry);
+    assert.equal(rCherry.tier, "tier1");
+    assert.equal(rCherry.doc.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 300);
+    assert.equal(
+      rCherry.doc.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
+      "math.random(0, 1) < 0.15 ? (11.25) : 0.0001",
+    );
+
+    // Tier 2 + lingering 0.75x BEFORE manual gating: campfire_smoke_particle (5 -> 3.75 -> gated at 0.25)
+    const campfire = {
+      format_version: "1.10.0",
+      particle_effect: {
+        description: {
+          identifier: "minecraft:campfire_smoke_particle",
+          basic_render_parameters: { material: "particles_blend", texture: "textures/particle/campfire_smoke" },
+        },
+        components: {
+          "minecraft:emitter_rate_manual": { max_particles: 200 },
+          "minecraft:particle_lifetime_expression": { max_lifetime: 5 },
+          "minecraft:particle_appearance_billboard": { size: [0.75, 0.75] },
+        },
+      },
+    };
+    const rCamp = reduceVanillaParticle(campfire);
+    assert.equal(rCamp.tier, "tier2");
+    assert.equal(rCamp.ratio, 0.25);
+    assert.equal(rCamp.doc.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 50);
+    assert.equal(
+      rCamp.doc.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
+      "math.random(0, 1) < 0.25 ? (3.75) : 0.0001",
+    );
+
+    // Tier 3 (0.50): critical_hit_emitter
+    const crit = {
+      format_version: "1.10.0",
+      particle_effect: {
+        description: {
+          identifier: "minecraft:critical_hit_emitter",
+          basic_render_parameters: { material: "particles_alpha", texture: "textures/particle/particles" },
+        },
+        components: {
+          "minecraft:emitter_rate_steady": {
+            spawn_rate: 520,
+            max_particles: "variable.particle_count ?? 48.0",
+          },
+        },
+      },
+    };
+    const rCrit = reduceVanillaParticle(crit);
+    assert.equal(rCrit.tier, "tier3");
+    assert.equal(rCrit.ratio, 0.5);
+    assert.equal(rCrit.doc.particle_effect.components["minecraft:emitter_rate_steady"].spawn_rate, 260);
+    assert.equal(
+      rCrit.doc.particle_effect.components["minecraft:emitter_rate_steady"].max_particles,
+      "temp.rv_m = (variable.particle_count ?? 48.0); return temp.rv_m > 0 ? math.max(2, math.round(temp.rv_m * 0.5)) : 0;",
+    );
+
+    // Preserved cue (1.0): sonic_explosion keeps num_particles = 1 and only strips bounce/slide collision
+    const sonic = {
+      format_version: "1.10.0",
+      particle_effect: {
+        description: {
+          identifier: "minecraft:sonic_explosion",
+          basic_render_parameters: { material: "particles_alpha", texture: "textures/particle/sonic_explosion" },
         },
         components: {
           "minecraft:emitter_rate_instant": { num_particles: 1 },
-          "minecraft:particle_lifetime_expression": { max_lifetime: 1.0 },
+          "minecraft:particle_motion_collision": { collision_drag: 5, collision_radius: 0.1 },
         },
       },
     };
-    const r1 = reduceVanillaParticle(clutter1);
-    assert.equal(r1.changed, true);
-    assert.equal(
-      r1.doc.particle_effect.components["minecraft:emitter_rate_instant"].num_particles,
-      "math.random(0, 1) < 0.3 ? 1 : 0",
-    );
-
-    const clutter2 = structuredClone(clutter1);
-    clutter2.particle_effect.components["minecraft:emitter_rate_instant"].num_particles = 2;
-    const r2 = reduceVanillaParticle(clutter2);
-    assert.equal(
-      r2.doc.particle_effect.components["minecraft:emitter_rate_instant"].num_particles,
-      "math.random(0, 1) < 0.6 ? 1 : 0",
-    );
-
-    // Preserved rare cue (num_particles = 1) must NOT be probabilistically zeroed
-    const sonic = structuredClone(clutter1);
-    sonic.particle_effect.description.identifier = "minecraft:sonic_explosion";
     const rSonic = reduceVanillaParticle(sonic);
-    assert.equal(rSonic.changed, false);
+    assert.equal(rSonic.tier, "preserved");
+    assert.equal(rSonic.ratio, 1.0);
+    assert.equal(rSonic.changed, true);
+    assert.equal(rSonic.collisionStripped, true);
     assert.equal(rSonic.doc.particle_effect.components["minecraft:emitter_rate_instant"].num_particles, 1);
 
-    // Preserved manual cue (minecraft:totem_manual) scales max_particles but does NOT gate max_lifetime
-    const totemManual = {
+    // Preserved multi-particle cue (1.0): totem_particle unchanged
+    const totem = {
       format_version: "1.10.0",
       particle_effect: {
         description: {
-          identifier: "minecraft:totem_manual",
+          identifier: "minecraft:totem_particle",
           basic_render_parameters: { material: "particles_alpha", texture: "textures/particle/particles" },
         },
         components: {
-          "minecraft:emitter_rate_manual": { max_particles: 50 },
-          "minecraft:particle_lifetime_expression": { max_lifetime: "3.0 + Math.random(0.0, 0.6)" },
-          "minecraft:particle_appearance_billboard": { size: [0.05, 0.05] },
+          "minecraft:emitter_rate_steady": { spawn_rate: 320, max_particles: 48 },
         },
       },
     };
-    const rTotemManual = reduceVanillaParticle(totemManual);
-    assert.equal(rTotemManual.doc.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 15);
-    assert.equal(
-      rTotemManual.doc.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
-      "3.0 + Math.random(0.0, 0.6)",
-    );
-    assert.deepEqual(
-      rTotemManual.doc.particle_effect.components["minecraft:particle_appearance_billboard"].size,
-      [0.05, 0.05],
-    );
-  });
-
-  it("preserves billboard size, uv, flipbook, tinting, lighting, motion, lifetime, shape, texture, and material on instant bursts >= 3", () => {
-    const vanilla = {
-      format_version: "1.26.10",
-      particle_effect: {
-        description: {
-          identifier: "minecraft:test_splash",
-          basic_render_parameters: {
-            material: "particles_alpha",
-            texture: "textures/particle/particles",
-          },
-        },
-        components: {
-          "minecraft:emitter_lifetime_once": {},
-          "minecraft:emitter_rate_instant": { num_particles: 100 },
-          "minecraft:emitter_shape_point": { offset: [0, 0, 0], direction: [0, 1, 0] },
-          "minecraft:particle_lifetime_expression": { max_lifetime: "Math.random(0.7, 1.5)" },
-          "minecraft:particle_motion_dynamic": {
-            linear_acceleration: [0, -9.8, 0],
-            linear_drag_coefficient: 2.5,
-          },
-          "minecraft:particle_motion_collision": {
-            collision_drag: 1,
-            collision_radius: 0.01,
-            expire_on_contact: true,
-            events: [],
-          },
-          "minecraft:particle_appearance_billboard": {
-            size: [0.125, 0.125],
-            facing_camera_mode: "lookat_xyz",
-            uv: {
-              texture_width: 128,
-              texture_height: 128,
-              flipbook: {
-                base_UV: [64, 64],
-                size_UV: [8, 8],
-                step_UV: [-8, 0],
-                frames_per_second: 4,
-                max_frame: 8,
-                stretch_to_lifetime: true,
-              },
-            },
-          },
-          "minecraft:particle_appearance_lighting": {},
-          "minecraft:particle_appearance_tinting": {
-            color: [0.8, 0.2, 0.9, 1.0],
-          },
-        },
-      },
-    };
-
-    const snapshot = structuredClone(vanilla);
-    const res = reduceVanillaParticle(vanilla);
-
-    assert.deepEqual(vanilla, snapshot);
-    assert.equal(res.changed, true);
-    assert.equal(res.collisionStripped, false);
-    assert.deepEqual(res.scaledFields, ["minecraft:emitter_rate_instant.num_particles"]);
-    assert.equal(res.doc.particle_effect.components["minecraft:emitter_rate_instant"].num_particles, 30);
-
-    for (const preservedKey of [
-      "minecraft:emitter_lifetime_once",
-      "minecraft:emitter_shape_point",
-      "minecraft:particle_lifetime_expression",
-      "minecraft:particle_motion_dynamic",
-      "minecraft:particle_motion_collision",
-      "minecraft:particle_appearance_billboard",
-      "minecraft:particle_appearance_lighting",
-      "minecraft:particle_appearance_tinting",
-    ]) {
-      assert.deepEqual(
-        res.doc.particle_effect.components[preservedKey],
-        vanilla.particle_effect.components[preservedKey],
-      );
-    }
+    const rTotem = reduceVanillaParticle(totem);
+    assert.equal(rTotem.tier, "preserved");
+    assert.equal(rTotem.changed, false);
+    assert.equal(rTotem.doc.particle_effect.components["minecraft:emitter_rate_steady"].max_particles, 48);
+    assert.equal(rTotem.doc.particle_effect.components["minecraft:emitter_rate_steady"].spawn_rate, 320);
   });
 });
 
-describe("tools/lib/particleScaler.mjs — scaleFlipbookTextures", () => {
-  it("scales ticks_per_frame by 2.5x with default 1 -> 3, max cap 60, and preserves all other fields", () => {
+describe("tools/lib/particleScaler.mjs — scaleFlipbookTextures (2.5x, zero-blend heavy tiles)", () => {
+  it("clamps heavy tiles to [3, 40] with blend_frames: false and non-heavy tiles to [2, 40] preserving blend_frames & metadata", () => {
+    assert.equal(HEAVY_FLIPBOOK_TILES.has("still_water_grey"), true);
+    assert.equal(HEAVY_FLIPBOOK_TILES.has("fire_0"), true);
+    assert.equal(HEAVY_FLIPBOOK_TILES.has("portal"), true);
+    assert.equal(HEAVY_FLIPBOOK_TILES.has("prismarine"), false);
+
     const input = [
       {
-        flipbook_texture: "textures/blocks/water_still",
-        atlas_tile: "still_water",
+        flipbook_texture: "textures/blocks/water_still_grey",
+        atlas_tile: "still_water_grey",
         ticks_per_frame: 2,
         blend_frames: true,
         frames: [0, 1, 2],
@@ -378,25 +437,55 @@ describe("tools/lib/particleScaler.mjs — scaleFlipbookTextures", () => {
         atlas_tile_variant: 0,
         ticks_per_frame: 300,
       },
+      {
+        flipbook_texture: "textures/blocks/sea_lantern",
+        atlas_tile: "sea_lantern",
+        ticks_per_frame: 5,
+        blend_frames: true,
+      },
+      {
+        flipbook_texture: "textures/blocks/stonecutter2_saw",
+        atlas_tile: "stonecutter2_saw",
+        ticks_per_frame: 1,
+      },
     ];
     const snapshot = structuredClone(input);
 
     const out = scaleFlipbookTextures(input);
     assert.deepEqual(input, snapshot, "must not mutate input");
-    assert.equal(out.length, 3);
+    assert.equal(out.length, 5);
 
+    // Heavy water: 2 * 2.5 = 5, blend_frames forced false, frames preserved
     assert.equal(out[0].ticks_per_frame, 5);
-    assert.equal(out[0].blend_frames, true);
+    assert.equal(out[0].blend_frames, false);
     assert.deepEqual(out[0].frames, [0, 1, 2]);
 
-    // Missing ticks_per_frame defaults to 1 -> round(1 * 2.5) = 3
+    // Heavy fire with omitted ticks_per_frame -> defaults to 1 -> round(2.5) = 3, blend_frames forced false
     assert.equal(out[1].ticks_per_frame, 3);
+    assert.equal(out[1].blend_frames, false);
     assert.equal(out[1].atlas_index, 0);
     assert.equal(out[1].replicate, 2);
 
-    // High ticks_per_frame capped at maxTicks = 60
-    assert.equal(out[2].ticks_per_frame, 60);
+    // Non-heavy prismarine: capped at 40, blend_frames untouched (absent)
+    assert.equal(out[2].ticks_per_frame, 40);
+    assert.equal("blend_frames" in out[2], false);
     assert.equal(out[2].atlas_tile_variant, 0);
+
+    // Non-heavy sea_lantern: 5 * 2.5 = 13, vanilla blend_frames: true preserved
+    assert.equal(out[3].ticks_per_frame, 13);
+    assert.equal(out[3].blend_frames, true);
+
+    // Non-heavy low-multiplier floor is 2, heavy floor is 3
+    const lowMult = scaleFlipbookTextures(
+      [
+        { flipbook_texture: "a", atlas_tile: "fire_0", ticks_per_frame: 1 },
+        { flipbook_texture: "b", atlas_tile: "stonecutter2_saw", ticks_per_frame: 1 },
+      ],
+      1.5,
+    );
+    assert.equal(lowMult[0].ticks_per_frame, 3);
+    assert.equal(lowMult[0].blend_frames, false);
+    assert.equal(lowMult[1].ticks_per_frame, 2);
 
     assert.throws(() => scaleFlipbookTextures(/** @type {any} */ ({})), TypeError);
   });

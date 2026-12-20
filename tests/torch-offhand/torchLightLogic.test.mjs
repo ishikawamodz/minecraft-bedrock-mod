@@ -1,26 +1,39 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   ACTIVE_LIGHTS_PROPERTY,
+  CLEANUP_OUTCOME,
   LIGHT_LEVELS,
   LightRegistry,
   MAX_PERSISTED_COORDS,
   PERSIST_INTERVAL_TICKS,
   POLL_INTERVAL_TICKS,
+  PendingCleanupQueue,
   SELF_HEAL_INTERVAL_TICKS,
+  attemptLightBlockCleanup,
+  buildPersistedLightCoords,
   clampYToRange,
+  classifyGetBlockError,
   deserializeLightCoords,
   getItemLightLevel,
+  isCoordWithinHeightRange,
   isLightBlockTypeId,
   isSpectatorMode,
-  isValidEquippableItemId,
   lightBlockIdForLevel,
   resolveHeldLightLevel,
   serializeLightCoords,
+  serializePersistedLightCoords,
+  shouldRetainPendingCleanup,
 } from "../../packs/torch-offhand/bp/scripts/core/torchLightLogic.js";
 
-describe("torch-offhand torchLightLogic", () => {
-  it("exports locked constants and all 39 verified Bedrock 26.70 light item IDs", () => {
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const TORCH_BP_DIR = path.resolve(__dirname, "../../packs/torch-offhand/bp");
+
+describe("torch-offhand torchLightLogic (v1.2.0 pure Mainhand & Offhand dynamic lighting)", () => {
+  it("exports locked constants and all 39 verified Bedrock 26.70 light item IDs with zero dead sneak-equip code", () => {
     assert.equal(POLL_INTERVAL_TICKS, 2);
     assert.equal(SELF_HEAL_INTERVAL_TICKS, 40);
     assert.equal(PERSIST_INTERVAL_TICKS, 20);
@@ -54,23 +67,32 @@ describe("torch-offhand torchLightLogic", () => {
     // Prototype keys never leak
     assert.equal(getItemLightLevel("toString"), 0);
     assert.equal(getItemLightLevel(undefined), 0);
+
+    // Verify zero leftover sneak-equip dead code in controller/logic
+    const controllerSrc = fs.readFileSync(
+      path.join(TORCH_BP_DIR, "scripts/runtime/torchOffhandController.js"),
+      "utf8",
+    );
+    for (const deadToken of [
+      "scheduleOffhandEquip",
+      "hasProtectedMetadata",
+      "lastEquipAttemptTick",
+      "replaceitem",
+      "entityHitBlock",
+      "playerBreakBlock",
+      "isValidEquippableItemId",
+    ]) {
+      assert.equal(controllerSrc.includes(deadToken), false, `controller must not contain ${deadToken}`);
+    }
   });
 
-  it("validates equippable light item IDs and maps light levels to flattened light_block IDs", () => {
-    assert.equal(isValidEquippableItemId("minecraft:torch"), true);
-    assert.equal(isValidEquippableItemId("minecraft:waxed_copper_lantern"), true);
-    assert.equal(isValidEquippableItemId("minecraft:diamond_sword"), false);
-    assert.equal(isValidEquippableItemId("minecraft:torch 1; say hi"), false);
-    assert.equal(isValidEquippableItemId(""), false);
-
+  it("maps light levels to flattened light_block IDs and recognizes light_block_0..15 + legacy light_block", () => {
     assert.equal(lightBlockIdForLevel(1), "minecraft:light_block_1");
     assert.equal(lightBlockIdForLevel(14), "minecraft:light_block_14");
     assert.equal(lightBlockIdForLevel(15), "minecraft:light_block_15");
     assert.equal(lightBlockIdForLevel(0), "minecraft:light_block_1");
     assert.equal(lightBlockIdForLevel(99), "minecraft:light_block_15");
-  });
 
-  it("recognizes flattened 1.21.20+ light_block_0..15 and legacy light_block while rejecting others", () => {
     assert.equal(isLightBlockTypeId("minecraft:light_block"), true);
     for (let lvl = 0; lvl <= 15; lvl++) {
       assert.equal(isLightBlockTypeId(`minecraft:light_block_${lvl}`), true);
@@ -143,29 +165,24 @@ describe("torch-offhand torchLightLogic", () => {
     assert.equal(reg.hasHolder("p1"), false);
     assert.equal(reg.getHolder("p1"), null);
 
-    // Initial placement
     assert.deepEqual(reg.setHolderLight("p1", posA, 14), {
       oldOp: null,
       newOp: { action: "place", coord: posA, level: 14 },
     });
     assert.equal(reg.hasHolder("p1"), true);
 
-    // Stationary unchanged -> no-op
     assert.deepEqual(reg.setHolderLight("p1", posA, 14), { oldOp: null, newOp: null });
 
-    // Same cell brightness change -> place with new level, no oldOp
     assert.deepEqual(reg.setHolderLight("p1", posA, 15), {
       oldOp: null,
       newOp: { action: "place", coord: posA, level: 15 },
     });
 
-    // Move to posB -> clear posA + place posB
     assert.deepEqual(reg.setHolderLight("p1", posB, 15), {
       oldOp: { action: "clear", coord: posA },
       newOp: { action: "place", coord: posB, level: 15 },
     });
 
-    // Remove -> clear posB
     assert.deepEqual(reg.removeHolder("p1"), { action: "clear", coord: posB });
     assert.equal(reg.hasHolder("p1"), false);
     assert.equal(reg.removeHolder("p1"), null);
@@ -177,63 +194,268 @@ describe("torch-offhand torchLightLogic", () => {
     const shared = { dimId: "minecraft:overworld", x: 0, y: 70, z: 0 };
     const other = { dimId: "minecraft:overworld", x: 1, y: 70, z: 0 };
 
-    // Brighter holder (p1 = 14) enters shared cell
     assert.deepEqual(reg.setHolderLight("p1", shared, 14), {
       oldOp: null,
       newOp: { action: "place", coord: shared, level: 14 },
     });
-
-    // Dimmer holder (p2 = 10) joins same cell -> newOp MUST be null (no downgrade / redundant write)
     assert.deepEqual(reg.setHolderLight("p2", shared, 10), {
       oldOp: null,
       newOp: null,
     });
     assert.equal(reg.getAllActiveCoords().length, 1);
 
-    // Brightest holder (p3 = 15) joins same cell -> upgrades cell to 15
     assert.deepEqual(reg.setHolderLight("p3", shared, 15), {
       oldOp: null,
       newOp: { action: "place", coord: shared, level: 15 },
     });
 
-    // Brightest holder (p3) leaves -> updates shared cell down to 14 (p1)
     assert.deepEqual(reg.removeHolder("p3"), {
       action: "update",
       coord: shared,
       level: 14,
     });
 
-    // p1 moves away to other -> updates shared cell down to 10 (p2) and places at other (14)
     assert.deepEqual(reg.setHolderLight("p1", other, 14), {
       oldOp: { action: "update", coord: shared, level: 10 },
       newOp: { action: "place", coord: other, level: 14 },
     });
 
-    // Last holder (p2) leaves shared -> clears shared cell
     assert.deepEqual(reg.removeHolder("p2"), { action: "clear", coord: shared });
     assert.deepEqual(reg.getAllActiveCoords(), [other]);
   });
 
-  it("deduplicates, caps at MAX_PERSISTED_COORDS, and safely round-trips light coords", () => {
-    const a = { dimId: "minecraft:overworld", x: 1, y: 64, z: 2 };
-    const b = { dimId: "minecraft:nether", x: -3, y: 40, z: 8 };
+  it("classifies Bedrock 2.0.0 getBlock/setType outcomes strictly (unloaded retained, out-of-bounds evicted, non-light dropped)", () => {
+    const unloadedErr = Object.assign(new Error("chunk unloaded"), { name: "LocationInUnloadedChunkError" });
+    const oobErr = Object.assign(new Error("out of bounds"), { name: "LocationOutOfWorldBoundariesError" });
 
-    const encoded = serializeLightCoords([a, a, b, { bad: true }]);
-    assert.deepEqual(deserializeLightCoords(encoded), [a, b]);
+    assert.equal(classifyGetBlockError(unloadedErr), CLEANUP_OUTCOME.RETRY_UNLOADED);
+    assert.equal(classifyGetBlockError(oobErr), CLEANUP_OUTCOME.OUT_OF_BOUNDS);
+    assert.equal(shouldRetainPendingCleanup(CLEANUP_OUTCOME.RETRY_UNLOADED), true);
+    assert.equal(shouldRetainPendingCleanup(CLEANUP_OUTCOME.OUT_OF_BOUNDS), false);
+    assert.equal(shouldRetainPendingCleanup(CLEANUP_OUTCOME.CLEARED), false);
+    assert.equal(shouldRetainPendingCleanup(CLEANUP_OUTCOME.NOT_LIGHT), false);
 
-    // Malformed payloads safely return []
-    assert.deepEqual(deserializeLightCoords("not-json"), []);
-    assert.deepEqual(deserializeLightCoords("{}"), []);
-    assert.deepEqual(deserializeLightCoords(undefined), []);
+    assert.equal(isCoordWithinHeightRange(64, { min: -64, max: 320 }), true);
+    assert.equal(isCoordWithinHeightRange(-65, { min: -64, max: 320 }), false);
+    assert.equal(isCoordWithinHeightRange(321, { min: -64, max: 320 }), false);
 
-    // Cap at MAX_PERSISTED_COORDS (256)
-    const many = Array.from({ length: 300 }, (_, i) => ({
+    const coord = { dimId: "minecraft:overworld", x: 10, y: 64, z: 20 };
+
+    // 1. undefined block -> unloaded -> retain
+    assert.equal(
+      attemptLightBlockCleanup(coord, {
+        getDimension: () => ({ heightRange: { min: -64, max: 320 }, getBlock: () => undefined }),
+      }),
+      CLEANUP_OUTCOME.RETRY_UNLOADED,
+    );
+
+    // 2. LocationInUnloadedChunkError -> unloaded -> retain
+    assert.equal(
+      attemptLightBlockCleanup(coord, {
+        getDimension: () => ({
+          heightRange: { min: -64, max: 320 },
+          getBlock: () => {
+            throw unloadedErr;
+          },
+        }),
+      }),
+      CLEANUP_OUTCOME.RETRY_UNLOADED,
+    );
+
+    // 3. LocationOutOfWorldBoundariesError -> out_of_bounds -> evict immediately
+    assert.equal(
+      attemptLightBlockCleanup(coord, {
+        getDimension: () => ({
+          heightRange: { min: -64, max: 320 },
+          getBlock: () => {
+            throw oobErr;
+          },
+        }),
+      }),
+      CLEANUP_OUTCOME.OUT_OF_BOUNDS,
+    );
+
+    // 4. Invalid dimension or Y outside height bounds -> out_of_bounds -> evict immediately
+    assert.equal(
+      attemptLightBlockCleanup(coord, {
+        getDimension: () => {
+          throw new Error("unknown dim");
+        },
+      }),
+      CLEANUP_OUTCOME.OUT_OF_BOUNDS,
+    );
+    assert.equal(
+      attemptLightBlockCleanup({ dimId: "minecraft:overworld", x: 0, y: -100, z: 0 }, {
+        getDimension: () => ({ heightRange: { min: -64, max: 320 }, getBlock: () => undefined }),
+      }),
+      CLEANUP_OUTCOME.OUT_OF_BOUNDS,
+    );
+
+    // 5. Loaded light block -> setType("minecraft:air") succeeds -> CLEARED
+    let writtenType = null;
+    assert.equal(
+      attemptLightBlockCleanup(coord, {
+        getDimension: () => ({
+          heightRange: { min: -64, max: 320 },
+          getBlock: () => ({
+            isValid: true,
+            typeId: "minecraft:light_block_14",
+            setType(t) {
+              writtenType = t;
+            },
+          }),
+        }),
+      }),
+      CLEANUP_OUTCOME.CLEARED,
+    );
+    assert.equal(writtenType, "minecraft:air");
+
+    // 6. Loaded light block where setType throws unloaded -> RETRY_UNLOADED (must NOT drop!)
+    assert.equal(
+      attemptLightBlockCleanup(coord, {
+        getDimension: () => ({
+          heightRange: { min: -64, max: 320 },
+          getBlock: () => ({
+            isValid: true,
+            typeId: "minecraft:light_block",
+            setType() {
+              throw unloadedErr;
+            },
+          }),
+        }),
+      }),
+      CLEANUP_OUTCOME.RETRY_UNLOADED,
+    );
+
+    // 7. Loaded non-light block (e.g. stone or air) -> NOT_LIGHT (drop cleanly without calling setType)
+    let setCalled = false;
+    assert.equal(
+      attemptLightBlockCleanup(coord, {
+        getDimension: () => ({
+          heightRange: { min: -64, max: 320 },
+          getBlock: () => ({
+            isValid: true,
+            typeId: "minecraft:stone",
+            setType() {
+              setCalled = true;
+            },
+          }),
+        }),
+      }),
+      CLEANUP_OUTCOME.NOT_LIGHT,
+    );
+    assert.equal(setCalled, false);
+  });
+
+  it("retains unloaded coords across restarts, evicts OOB, and protects active LightRegistry coords during retryAll", () => {
+    const reg = new LightRegistry();
+    const queue = new PendingCleanupQueue();
+
+    const cUnloaded = { dimId: "minecraft:overworld", x: 1000, y: 70, z: 1000 };
+    const cOob = { dimId: "minecraft:overworld", x: 0, y: -999, z: 0 };
+    const cLoadedLight = { dimId: "minecraft:overworld", x: 5, y: 64, z: 5 };
+    const cActive = { dimId: "minecraft:overworld", x: 8, y: 64, z: 8 };
+
+    // Simulate worldLoad seeding from persisted ishito:active_lights
+    const persistedRaw = serializePersistedLightCoords([], [cUnloaded, cOob, cLoadedLight, cActive]);
+    queue.seed(deserializeLightCoords(persistedRaw));
+    assert.equal(queue.size, 4);
+
+    // Active player re-acquires cActive
+    reg.setHolderLight("p1", cActive, 15);
+    assert.equal(queue.delete(cActive), true);
+    assert.equal(queue.has(cActive), false);
+
+    // Even if an active coord is still present in queue, retryAll MUST skip it without clearing
+    queue.add(cActive);
+    const probed = [];
+    const pass1 = queue.retryAll(reg, (coord) => {
+      probed.push(`${coord.x},${coord.y},${coord.z}`);
+      if (coord.x === 1000) return CLEANUP_OUTCOME.RETRY_UNLOADED;
+      if (coord.y === -999) return CLEANUP_OUTCOME.OUT_OF_BOUNDS;
+      return CLEANUP_OUTCOME.CLEARED;
+    });
+
+    assert.equal(probed.includes("8,64,8"), false, "active LightRegistry coord must NEVER be cleared");
+    assert.equal(pass1.skippedActive, 1);
+    assert.equal(pass1.cleared, 1);
+    assert.equal(pass1.dropped, 1);
+    assert.equal(pass1.retained, 1);
+    assert.equal(queue.size, 1);
+    assert.equal(queue.has(cUnloaded), true, "unloaded coord must remain in pendingCleanups");
+
+    // Re-serialize after restart sweep -> still persists both active cActive AND unloaded cUnloaded
+    const afterSweep = deserializeLightCoords(
+      serializePersistedLightCoords(reg.getAllActiveCoords(), queue.values()),
+    );
+    assert.deepEqual(afterSweep, [cActive, cUnloaded]);
+
+    // Later, chunk loads -> retryAll clears cUnloaded and empties queue
+    const pass2 = queue.retryAll(reg, () => CLEANUP_OUTCOME.CLEARED);
+    assert.equal(pass2.cleared, 1);
+    assert.equal(queue.size, 0);
+
+    // Empty queue retryAll is strictly a no-op
+    let called = false;
+    const noop = queue.retryAll(reg, () => {
+      called = true;
+      return CLEANUP_OUTCOME.CLEARED;
+    });
+    assert.equal(called, false);
+    assert.deepEqual(noop, {
+      attempted: 0,
+      cleared: 0,
+      dropped: 0,
+      retained: 0,
+      skippedActive: 0,
+      changed: false,
+    });
+  });
+
+  it("enforces 256-coord active-first persistence priority and retains the most recent pendingCleanups", () => {
+    const active = Array.from({ length: 10 }, (_, i) => ({
       dimId: "minecraft:overworld",
       x: i,
       y: 64,
       z: 0,
     }));
-    const capped = deserializeLightCoords(serializeLightCoords(many));
-    assert.equal(capped.length, MAX_PERSISTED_COORDS);
+    const pending = Array.from({ length: 300 }, (_, i) => ({
+      dimId: "minecraft:nether",
+      x: i,
+      y: 50,
+      z: 0,
+    }));
+
+    const combined = buildPersistedLightCoords(active, pending);
+    assert.equal(combined.length, MAX_PERSISTED_COORDS);
+
+    // All 10 active coordinates appear first
+    assert.deepEqual(combined.slice(0, 10), active);
+    // Remaining 246 slots hold the MOST RECENT pending coordinates (indices 54..299)
+    assert.deepEqual(combined[10], pending[54]);
+    assert.deepEqual(combined[MAX_PERSISTED_COORDS - 1], pending[299]);
+
+    // PendingCleanupQueue bounds in-memory entries to maxEntries, keeping most recent
+    const bounded = new PendingCleanupQueue(3);
+    const p0 = { dimId: "minecraft:overworld", x: 0, y: 64, z: 0 };
+    const p1 = { dimId: "minecraft:overworld", x: 1, y: 64, z: 0 };
+    const p2 = { dimId: "minecraft:overworld", x: 2, y: 64, z: 0 };
+    const p3 = { dimId: "minecraft:overworld", x: 3, y: 64, z: 0 };
+    bounded.add(p0);
+    bounded.add(p1);
+    bounded.add(p2);
+    // Refresh p0 to most recent, then add p3 -> evicts oldest (p1), retains [p2, p0, p3]
+    bounded.add(p0);
+    bounded.add(p3);
+    assert.equal(bounded.size, 3);
+    assert.deepEqual(bounded.values(), [p2, p0, p3]);
+
+    // Round-trip safety on malformed inputs
+    const a = { dimId: "minecraft:overworld", x: 1, y: 64, z: 2 };
+    const b = { dimId: "minecraft:nether", x: -3, y: 40, z: 8 };
+    assert.deepEqual(deserializeLightCoords(serializeLightCoords([a, a, b, { bad: true }])), [a, b]);
+    assert.deepEqual(deserializeLightCoords("not-json"), []);
+    assert.deepEqual(deserializeLightCoords("{}"), []);
+    assert.deepEqual(deserializeLightCoords(undefined), []);
   });
 });

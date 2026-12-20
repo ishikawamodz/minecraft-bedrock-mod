@@ -12,6 +12,30 @@ export const MAX_ACTIVE_BILLBOARDS = 32;
 export const MAX_BILLBOARD_HP = 9999;
 export const TELEPORT_EPSILON_SQ = 0.0004;
 
+/**
+ * 16 verified Bedrock 1.26.70.3 runtime entity type IDs excluded at the C++ spatial
+ * query layer (`dimension.getEntities`). Intentionally excludes block-only IDs like
+ * `minecraft:frame` / `minecraft:glow_frame` which would throw in native `getEntities`.
+ */
+export const RANGE_SCAN_EXCLUDE_TYPES = Object.freeze([
+  "minecraft:player",
+  BILLBOARD_ENTITY_ID,
+  "minecraft:item",
+  "minecraft:xp_orb",
+  "minecraft:arrow",
+  "minecraft:thrown_trident",
+  "minecraft:armor_stand",
+  "minecraft:minecart",
+  "minecraft:chest_minecart",
+  "minecraft:hopper_minecart",
+  "minecraft:tnt_minecart",
+  "minecraft:command_block_minecart",
+  "minecraft:boat",
+  "minecraft:chest_boat",
+  "minecraft:painting",
+  "minecraft:leash_knot",
+]);
+
 export const BOSS_HEIGHT_OFFSETS = Object.freeze({
   "minecraft:ender_dragon": 4.5,
   "minecraft:ghast": 4.1,
