@@ -56,7 +56,7 @@
       ],
       "minecraft:particle_initial_speed": "Math.random(0, 0.8)",
       "minecraft:particle_lifetime_expression": {
-        "max_lifetime": "math.random(0, 1) < 0.15 ? (10) : 0.0001"
+        "max_lifetime": "math.random(0, 1) < 0.25 ? (10) : 0.0001"
       },
       "minecraft:particle_motion_dynamic": {
         "linear_acceleration": [

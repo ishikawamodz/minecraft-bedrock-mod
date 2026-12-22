@@ -83,17 +83,17 @@ function walkFiles(dir, ext) {
   return out;
 }
 
-describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.3 & RP 10.7.0 layout", () => {
-  it("preserves exact BP/RP UUIDs, versions (BP 1.3.3, RP 10.7.0), PBR capability, zero server-ui, and zero subpacks", () => {
+describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.4 & RP 10.7.1 layout", () => {
+  it("preserves exact BP/RP UUIDs, versions (BP 1.3.4, RP 10.7.1), PBR capability, zero server-ui, and zero subpacks", () => {
     const bpManifest = parseJsonc(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"), "bp/manifest.json");
     assert.equal(bpManifest.header.uuid, "20d19cbc-5ae2-4eab-8053-a08cd9a689d3");
-    assert.deepEqual(bpManifest.header.version, [1, 3, 3]);
+    assert.deepEqual(bpManifest.header.version, [1, 3, 4]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(bpManifest.modules[0].uuid, "2ab2d270-3196-4082-90de-6522e75bb2ed");
-    assert.deepEqual(bpManifest.modules[0].version, [1, 3, 3]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 3, 4]);
     assert.deepEqual(bpManifest.dependencies, [
       { module_name: "@minecraft/server", version: "2.0.0" },
-      { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 7, 0] },
+      { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 7, 1] },
     ]);
     assert.equal(fs.existsSync(path.join(BP_DIR, "README.md")), false);
     assert.equal(validatePngFile(path.join(BP_DIR, "pack_icon.png")).ok, true);
@@ -117,10 +117,10 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.3 & RP 10.7.0 la
 
     const rpManifest = parseJsonc(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"), "rp/manifest.json");
     assert.equal(rpManifest.header.uuid, "d94c08d0-020c-4110-b5f3-73de83ca8047");
-    assert.deepEqual(rpManifest.header.version, [10, 7, 0]);
+    assert.deepEqual(rpManifest.header.version, [10, 7, 1]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(rpManifest.modules[0].uuid, "4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b");
-    assert.deepEqual(rpManifest.modules[0].version, [10, 7, 0]);
+    assert.deepEqual(rpManifest.modules[0].version, [10, 7, 1]);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
     assert.equal("pack_scope" in rpManifest.header, false);
@@ -284,13 +284,13 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.3 & RP 10.7.0 la
       assertValidMolang(parsed, rel);
     }
 
-    // 1. block_destruct & block_slide: Tier 1 (0.15) + probabilistic fractional rounding + max-6 cap + collision stripped
+    // 1. block_destruct & block_slide: Tier 1 (0.25) + probabilistic fractional rounding + max-6 cap + collision stripped
     for (const blockId of ["minecraft:block_destruct", "minecraft:block_slide"]) {
       const doc = byId.get(blockId);
       assert.ok(doc, `missing ${blockId}`);
       assert.equal(
         doc.particle_effect.components["minecraft:emitter_rate_instant"].num_particles,
-        "temp.rv_s = (variable.emitter_particles_count) * 0.15; return temp.rv_s > 0 ? math.min(6, math.floor(temp.rv_s) + (math.random(0, 1) < (temp.rv_s - math.floor(temp.rv_s)) ? 1 : 0)) : 0;",
+        "temp.rv_s = (variable.emitter_particles_count) * 0.25; return temp.rv_s > 0 ? math.min(6, math.floor(temp.rv_s) + (math.random(0, 1) < (temp.rv_s - math.floor(temp.rv_s)) ? 1 : 0)) : 0;",
       );
       assert.equal("minecraft:particle_motion_collision" in doc.particle_effect.components, false);
     }
@@ -316,7 +316,7 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.3 & RP 10.7.0 la
       "math.random(0, 1) < 0.25 ? (6.75) : 0.0001",
     );
 
-    // 3. Falling leaves: Tier 1 (0.15) + lingering 0.75x + capped manual pool <= 60 + zero-flash size guard
+    // 3. Falling leaves: Tier 1 (0.25) + lingering 0.75x + capped manual pool <= 60 + zero-flash size guard
     for (const leafId of [
       "minecraft:cherry_leaves_particle",
       "minecraft:biome_tinted_leaves_particle",
@@ -330,7 +330,7 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.3 & RP 10.7.0 la
       assert.equal(leaf.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 60);
       assert.equal(
         leaf.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
-        "math.random(0, 1) < 0.15 ? (11.25) : 0.0001",
+        "math.random(0, 1) < 0.25 ? (11.25) : 0.0001",
       );
       const size0 = leaf.particle_effect.components["minecraft:particle_appearance_billboard"].size[0];
       const sizeExpr = typeof size0 === "object" && size0 !== null ? size0.expression : String(size0);
@@ -349,7 +349,7 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.3 & RP 10.7.0 la
       assert.equal(doc.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 40);
     }
 
-    // 5. Slow steady emitters have no 1.0 floor (nectar_drip dynamic + portal_reverse numeric 0.45)
+    // 5. Slow steady emitters have no 1.0 floor (nectar_drip dynamic + portal_reverse numeric 0.75)
     const nectar = byId.get("minecraft:nectar_drip_particle");
     assert.ok(nectar, "missing minecraft:nectar_drip_particle");
     assert.equal(
@@ -358,7 +358,7 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.3 & RP 10.7.0 la
     );
     const portalRev = byId.get("minecraft:portal_reverse_particle");
     assert.ok(portalRev, "missing minecraft:portal_reverse_particle");
-    assert.equal(portalRev.particle_effect.components["minecraft:emitter_rate_steady"].spawn_rate, 0.45);
+    assert.equal(portalRev.particle_effect.components["minecraft:emitter_rate_steady"].spawn_rate, 0.75);
 
     // 6. basic_flame: Tier 2 (0.25), manual 100 -> 25, zero-flash size guard, NO expiration_expression
     const flame = byId.get("minecraft:basic_flame_particle");

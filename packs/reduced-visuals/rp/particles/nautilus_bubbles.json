@@ -16,8 +16,8 @@
         "activation_expression": "query.is_in_water"
       },
       "minecraft:emitter_rate_steady": {
-        "spawn_rate": "temp.rv_r = (Math.random(1.579, 2.632) * Math.lerp(1.0f, variable.max_spawn_rate_speed_scalar, Math.clamp(Math.inverse_lerp(0.0f, variable.max_spawn_rate_speed, query.ground_speed), 0.0f, 1.0f))); return temp.rv_r > 0 ? temp.rv_r * 0.15 : 0;",
-        "max_particles": 8
+        "spawn_rate": "temp.rv_r = (Math.random(1.579, 2.632) * Math.lerp(1.0f, variable.max_spawn_rate_speed_scalar, Math.clamp(Math.inverse_lerp(0.0f, variable.max_spawn_rate_speed, query.ground_speed), 0.0f, 1.0f))); return temp.rv_r > 0 ? temp.rv_r * 0.25 : 0;",
+        "max_particles": 13
       },
       "minecraft:emitter_shape_point": {
         "offset": [

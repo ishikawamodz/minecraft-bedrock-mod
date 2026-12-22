@@ -25,7 +25,7 @@ const FORBIDDEN_UI_FILES = [
   "ui/_ui_defs.json",
 ];
 
-describe("fast-loading-screen standalone RP 1.0.0 manifest & JSON-UI hygiene", () => {
+describe("fast-loading-screen standalone RP 1.0.1 manifest & JSON-UI hygiene", () => {
   it("declares valid Vibrant Visuals PBR manifest, localization, and crisp pack_icon.png", () => {
     const manifestPath = path.join(RP_DIR, "manifest.json");
     const manifest = parseJsonc(fs.readFileSync(manifestPath, "utf8"), manifestPath);
@@ -34,13 +34,13 @@ describe("fast-loading-screen standalone RP 1.0.0 manifest & JSON-UI hygiene", (
     assert.equal(manifest.header.name, "pack.name");
     assert.equal(manifest.header.description, "pack.description");
     assert.equal(manifest.header.uuid, "4b9fe4ee-4cbd-4515-be3c-e28131d26028");
-    assert.deepEqual(manifest.header.version, [1, 0, 0]);
+    assert.deepEqual(manifest.header.version, [1, 0, 1]);
     assert.deepEqual(manifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(manifest.modules, [
       {
         type: "resources",
         uuid: "8fb4ec92-4b57-456f-a34e-6e4b57411267",
-        version: [1, 0, 0],
+        version: [1, 0, 1],
       },
     ]);
     assert.deepEqual(manifest.capabilities, ["pbr"]);
@@ -65,7 +65,7 @@ describe("fast-loading-screen standalone RP 1.0.0 manifest & JSON-UI hygiene", (
     assert.equal(pngCheck.height, 400);
   });
 
-  it("includes ONLY surgical ui/progress_screen.json targeting the 4 terrain/dimension loading screens while omitting buggy UI files and preserving world_saving_progress_screen", () => {
+  it("includes ONLY surgical ui/progress_screen.json targeting the 4 terrain/dimension loading screens with synced vanilla progress bar while omitting buggy UI files and preserving world_saving_progress_screen", () => {
     for (const rel of FORBIDDEN_UI_FILES) {
       assert.equal(fs.existsSync(path.join(RP_DIR, rel)), false, `must omit buggy/unneeded ${rel}`);
     }
@@ -89,18 +89,15 @@ describe("fast-loading-screen standalone RP 1.0.0 manifest & JSON-UI hygiene", (
       REQUIRED_LOADING_SCREENS,
     );
 
-    const expectedScreenProps = {
-      load_screen_immediately: true,
-      force_render_below: true,
-      is_showing_menu: false,
-      should_steal_mouse: true,
-      absorbs_input: false,
-      $screen_content: "common.empty_panel",
-      $screen_bg_content: "common.empty_panel",
-    };
-
     for (const screenName of REQUIRED_LOADING_SCREENS) {
-      assert.deepEqual(doc[screenName], expectedScreenProps, `screen ${screenName} mismatch`);
+      const screen = doc[screenName];
+      assert.deepEqual(screen, { load_screen_immediately: true }, `screen ${screenName} mismatch`);
+      assert.equal("$screen_content" in screen, false, `${screenName} must not blank $screen_content`);
+      assert.equal("$screen_bg_content" in screen, false, `${screenName} must not blank $screen_bg_content`);
+      assert.equal("force_render_below" in screen, false, `${screenName} must not set force_render_below`);
+      assert.equal("is_showing_menu" in screen, false, `${screenName} must not set is_showing_menu`);
+      assert.equal("should_steal_mouse" in screen, false, `${screenName} must not set should_steal_mouse`);
+      assert.equal("absorbs_input" in screen, false, `${screenName} must not set absorbs_input`);
     }
   });
 });

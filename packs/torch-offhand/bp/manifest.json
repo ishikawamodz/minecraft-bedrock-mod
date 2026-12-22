@@ -4,7 +4,7 @@
     "name": "pack.name",
     "description": "pack.description",
     "uuid": "3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a",
-    "version": [1, 2, 1],
+    "version": [1, 2, 2],
     "min_engine_version": [1, 21, 120]
   },
   "modules": [
@@ -14,7 +14,7 @@
       "type": "script",
       "uuid": "5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d",
       "entry": "scripts/main.js",
-      "version": [1, 2, 1]
+      "version": [1, 2, 2]
     }
   ],
   "dependencies": [

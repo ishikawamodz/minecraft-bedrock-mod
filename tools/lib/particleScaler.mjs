@@ -5,7 +5,7 @@
  * 3-Tier Particle Reduction:
  *   - `PRESERVED_SINGLE_CUE_IDS` (keep = 1.0 / 100%): rare one-shot gameplay, boss,
  *     and navigation telegraphs never coin-flip invisible.
- *   - `TIER_1_IDS` (keep = 0.15 / 85% cut): heavy spam & overdraw (block break/slide
+ *   - `TIER_1_IDS` (keep = 0.25 / 75% cut): heavy spam & overdraw (block break/slide
  *     also hard-capped at 6 crumbs per block, item debris, non-preserved explosions,
  *     bubble columns, basic bubbles, rain/water splashes, falling leaves, portals,
  *     end chest, spore blossom, mycelium dust, fireflies, snowflakes, dust plume,
@@ -29,7 +29,7 @@
  *   - Keeps 100% authentic vanilla visuals on surviving particles untouched.
  */
 
-export const TIER_1_KEEP_RATIO = 0.15;
+export const TIER_1_KEEP_RATIO = 0.25;
 export const TIER_2_KEEP_RATIO = 0.25;
 export const TIER_3_KEEP_RATIO = 0.5;
 export const PRESERVED_KEEP_RATIO = 1.0;
@@ -63,7 +63,7 @@ export const PRESERVED_SINGLE_CUE_IDS = new Set([
 ]);
 
 /**
- * Tier 1 — Heavy spam & overdraw emitters (`keep = 0.15` / 85% cut).
+ * Tier 1 — Heavy spam & overdraw emitters (`keep = 0.25` / 75% cut).
  */
 export const TIER_1_IDS = new Set([
   // Block break & slide (also hard-capped to max 6 crumbs via CAPPED_BURST_IDS)
@@ -171,7 +171,7 @@ export const LINGERING_LIFETIME_IDS = new Set([
 
 /**
  * Hard upper caps on oversized `minecraft:emitter_rate_manual` `max_particles` pools
- * so large vanilla pools (e.g., 2000 falling leaves -> 300, 1000 bubble columns -> 150)
+ * so large vanilla pools (e.g., 2000 falling leaves -> 500, 1000 bubble columns -> 250)
  * remain bounded while preserving authentic vanilla particle visuals.
  */
 export const MANUAL_POOL_CAPS = Object.freeze({

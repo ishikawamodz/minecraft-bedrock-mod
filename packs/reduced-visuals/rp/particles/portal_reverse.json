@@ -14,8 +14,8 @@
         "active_time": 10
       },
       "minecraft:emitter_rate_steady": {
-        "spawn_rate": 0.45,
-        "max_particles": 3
+        "spawn_rate": 0.75,
+        "max_particles": 5
       },
       "minecraft:emitter_shape_box": {
         "offset": [
