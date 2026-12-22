@@ -452,6 +452,9 @@ export class PendingCleanupQueue {
    * @returns {boolean}
    */
   delete(rawCoord) {
+    if (this.entries.size === 0) {
+      return false;
+    }
     const coord = normalizeCoord(rawCoord);
     if (!coord) {
       return false;
@@ -464,6 +467,9 @@ export class PendingCleanupQueue {
    * @returns {boolean}
    */
   has(rawCoord) {
+    if (this.entries.size === 0) {
+      return false;
+    }
     const coord = normalizeCoord(rawCoord);
     if (!coord) {
       return false;
@@ -629,21 +635,29 @@ export class LightRegistry {
    * }}
    */
   setHolderLight(holderId, pos, level) {
-    const coord = {
-      dimId: pos.dimId,
-      x: Math.floor(pos.x),
-      y: Math.floor(pos.y),
-      z: Math.floor(pos.z),
-    };
-    const newKey = makeCoordKey(coord);
+    const x = Math.floor(pos.x);
+    const y = Math.floor(pos.y);
+    const z = Math.floor(pos.z);
     const newLevel = Math.min(15, Math.max(1, Math.round(level)));
     const prev = this.holders.get(holderId);
 
-    // Same cell update
+    // Zero-allocation fast path when holder stays in the exact same cell at the same light level
+    if (
+      prev &&
+      prev.dimId === pos.dimId &&
+      prev.x === x &&
+      prev.y === y &&
+      prev.z === z &&
+      prev.level === newLevel
+    ) {
+      return { oldOp: null, newOp: null };
+    }
+
+    const coord = { dimId: pos.dimId, x, y, z };
+    const newKey = makeCoordKey(coord);
+
+    // Same cell update (different light level)
     if (prev && prev.key === newKey) {
-      if (prev.level === newLevel) {
-        return { oldOp: null, newOp: null };
-      }
       const prevCellMax = this._maxLevelAt(newKey);
       const cell = this.cells.get(newKey);
       prev.level = newLevel;

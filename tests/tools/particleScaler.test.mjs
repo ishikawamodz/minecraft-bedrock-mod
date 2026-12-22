@@ -11,6 +11,7 @@ import {
   HEAVY_FLIPBOOK_TILES,
   LINGERING_LIFETIME_IDS,
   LINGERING_LIFETIME_SCALE,
+  MANUAL_POOL_CAPS,
   PRESERVED_KEEP_RATIO,
   PRESERVED_SINGLE_CUE_IDS,
   TIER_1_IDS,
@@ -43,6 +44,12 @@ describe("tools/lib/particleScaler.mjs — 3-tier constants, disjoint sets & sca
     assert.equal(EARLY_EXPIRE_THRESHOLD, 0.0002);
     assert.ok(EARLY_EXPIRE_LIFETIME > 0);
     assert.ok(EARLY_EXPIRE_THRESHOLD > EARLY_EXPIRE_LIFETIME);
+    assert.equal(MANUAL_POOL_CAPS["minecraft:cherry_leaves_particle"], 60);
+    assert.equal(MANUAL_POOL_CAPS["minecraft:biome_tinted_leaves_particle"], 60);
+    assert.equal(MANUAL_POOL_CAPS["minecraft:bubble_column_up_particle"], 40);
+    assert.equal(MANUAL_POOL_CAPS["minecraft:bubble_column_down_particle"], 40);
+    assert.equal(MANUAL_POOL_CAPS["minecraft:mob_portal"], 40);
+    assert.equal(MANUAL_POOL_CAPS["minecraft:spore_blossom_ambient_particle"], 40);
 
     const src = fs.readFileSync(SCALER_SOURCE_PATH, "utf8");
     assert.equal(/\b0\.3\b/.test(src), false, "particleScaler.mjs must not contain hardcoded 0.3");
@@ -88,7 +95,7 @@ describe("tools/lib/particleScaler.mjs — 3-tier constants, disjoint sets & sca
     }
   });
 
-  it("scales finite numbers, f-suffixed strings, and Molang expressions with floors and optional maxCap", () => {
+  it("scales finite numbers, f-suffixed strings, and Molang expressions with floors, probabilistic rounding, and optional maxCap", () => {
     // Default ratio = TIER_2_KEEP_RATIO (0.25)
     assert.deepEqual(scaleMolangScalar(100), { value: 25, changed: true });
     assert.deepEqual(scaleMolangScalar(20), { value: 5, changed: true });
@@ -107,10 +114,14 @@ describe("tools/lib/particleScaler.mjs — 3-tier constants, disjoint sets & sca
     assert.deepEqual(scaleMolangScalar(0), { value: 0, changed: false });
     assert.deepEqual(scaleMolangScalar(Number.NaN), { value: Number.NaN, changed: false });
 
-    // Non-rounded float scaling (spawn_rate)
+    // Non-rounded float scaling (spawn_rate) with and without 1.0 floor
     assert.deepEqual(
-      scaleMolangScalar(31, { minFloor: 1, minInputToScale: 1, roundToInt: false }),
+      scaleMolangScalar(31, { minFloor: 0, minInputToScale: 0, roundToInt: false }),
       { value: 7.75, changed: true },
+    );
+    assert.deepEqual(
+      scaleMolangScalar(3, { ratio: 0.15, minFloor: 0, minInputToScale: 0, roundToInt: false }),
+      { value: 0.45, changed: true },
     );
     assert.deepEqual(
       scaleMolangScalar(2, { minFloor: 1, minInputToScale: 1, roundToInt: false }),
@@ -121,19 +132,42 @@ describe("tools/lib/particleScaler.mjs — 3-tier constants, disjoint sets & sca
     assert.deepEqual(scaleMolangScalar("100.0f"), { value: 25, changed: true });
     assert.deepEqual(scaleMolangScalar(" 40F ", { ratio: 0.5 }), { value: 20, changed: true });
 
-    // Single-expression Molang with and without maxCap
-    const cappedExpr = scaleMolangScalar("variable.emitter_particles_count", {
+    // Probabilistic fractional rounding with maxCap (block_destruct / block_slide)
+    const probCapped = scaleMolangScalar("variable.emitter_particles_count", {
       ratio: 0.15,
       minFloor: 1,
       maxCap: 6,
       roundToInt: true,
-      tempVar: "temp.rv_n",
+      probabilistic: true,
+      tempVar: "temp.rv_s",
     });
-    assert.equal(cappedExpr.changed, true);
+    assert.equal(probCapped.changed, true);
     assert.equal(
-      cappedExpr.value,
-      "temp.rv_n = (variable.emitter_particles_count); return temp.rv_n > 0 ? math.min(6, math.max(1, math.round(temp.rv_n * 0.15))) : 0;",
+      probCapped.value,
+      "temp.rv_s = (variable.emitter_particles_count) * 0.15; return temp.rv_s > 0 ? math.min(6, math.floor(temp.rv_s) + (math.random(0, 1) < (temp.rv_s - math.floor(temp.rv_s)) ? 1 : 0)) : 0;",
     );
+
+    // Evaluate generated probabilistic expression for n = 0, n = 1, and n = 64
+    const evalProb = (expr, count, randVal) => {
+      const temp = {};
+      const variable = { emitter_particles_count: count };
+      const math = {
+        min: Math.min,
+        floor: Math.floor,
+        random: () => randVal,
+      };
+      return new Function("temp", "variable", "math", expr)(temp, variable, math);
+    };
+    assert.equal(evalProb(probCapped.value, 0, 0.0), 0);
+    assert.equal(evalProb(probCapped.value, 0, 0.99), 0);
+    // n = 1 -> scaled 0.15 -> returns 1 only when random < 0.15 (85% cut!)
+    assert.equal(evalProb(probCapped.value, 1, 0.05), 1);
+    assert.equal(evalProb(probCapped.value, 1, 0.149), 1);
+    assert.equal(evalProb(probCapped.value, 1, 0.15), 0);
+    assert.equal(evalProb(probCapped.value, 1, 0.99), 0);
+    // n = 64 -> scaled 9.6 -> capped cleanly at 6
+    assert.equal(evalProb(probCapped.value, 64, 0.0), 6);
+    assert.equal(evalProb(probCapped.value, 64, 0.99), 6);
 
     const intRes = scaleMolangScalar("variable.particle_count ?? 48.0;", {
       ratio: 0.5,
@@ -147,16 +181,18 @@ describe("tools/lib/particleScaler.mjs — 3-tier constants, disjoint sets & sca
       "temp.rv_m = (variable.particle_count ?? 48.0); return temp.rv_m > 0 ? math.max(2, math.round(temp.rv_m * 0.5)) : 0;",
     );
 
-    const floatRes = scaleMolangScalar("7 * variable.plume_height", {
+    // Dynamic steady spawn_rate with minFloor = 0 has NO 1.0 floor
+    const floatNoFloor = scaleMolangScalar("Math.random(1, 4)", {
       ratio: 0.25,
-      minFloor: 1,
+      minFloor: 0,
+      minInputToScale: 0,
       roundToInt: false,
       tempVar: "temp.rv_r",
     });
-    assert.equal(floatRes.changed, true);
+    assert.equal(floatNoFloor.changed, true);
     assert.equal(
-      floatRes.value,
-      "temp.rv_r = (7 * variable.plume_height); return temp.rv_r > 0 ? math.max(math.min(temp.rv_r, 1), temp.rv_r * 0.25) : 0;",
+      floatNoFloor.value,
+      "temp.rv_r = (Math.random(1, 4)); return temp.rv_r > 0 ? temp.rv_r * 0.25 : 0;",
     );
 
     const multiOk = scaleMolangScalar(
@@ -213,7 +249,7 @@ describe("tools/lib/particleScaler.mjs — scaleLingeringLifetime & gateManualLi
     }
   });
 
-  it("gates manual max_lifetime with non-zero 0.0001 floor, wraps billboard.size, adds NO expiration_expression, and skips events", () => {
+  it("gates manual max_lifetime with non-zero 0.0001 floor, wraps string & versioned billboard.size, adds NO expiration_expression, and skips events", () => {
     const components = {
       "minecraft:emitter_rate_manual": { max_particles: 100 },
       "minecraft:particle_lifetime_expression": {
@@ -237,6 +273,29 @@ describe("tools/lib/particleScaler.mjs — scaleLingeringLifetime & gateManualLi
     assert.deepEqual(components["minecraft:particle_appearance_billboard"].size, [
       "variable.particle_lifetime <= 0.0002 ? 0 : (0.1)",
       "variable.particle_lifetime <= 0.0002 ? 0 : (0.1 + variable.particle_random_1 * 0.1)",
+    ]);
+
+    // Versioned { expression, version } billboard.size entries (e.g., poplar leaves) are guarded too
+    const versionedComps = {
+      "minecraft:emitter_rate_manual": { max_particles: 2000 },
+      "minecraft:particle_lifetime_expression": { max_lifetime: 11.25 },
+      "minecraft:particle_appearance_billboard": {
+        size: [
+          { expression: "v.particle_random_1 > 0.5 ? 0.1 : 0.15", version: 12 },
+          { expression: "v.particle_random_1 > 0.5 ? 0.1 : 0.15", version: 12 },
+        ],
+      },
+    };
+    assert.deepEqual(gateManualLifetime(versionedComps, 0.15), { changed: true, sizeGuarded: true });
+    assert.deepEqual(versionedComps["minecraft:particle_appearance_billboard"].size, [
+      {
+        expression: "variable.particle_lifetime <= 0.0002 ? 0 : (v.particle_random_1 > 0.5 ? 0.1 : 0.15)",
+        version: 12,
+      },
+      {
+        expression: "variable.particle_lifetime <= 0.0002 ? 0 : (v.particle_random_1 > 0.5 ? 0.1 : 0.15)",
+        version: 12,
+      },
     ]);
 
     // Ratio >= 1 is a no-op
@@ -272,8 +331,8 @@ describe("tools/lib/particleScaler.mjs — reduceVanillaParticle across all 3 ti
     assert.equal(shouldStripCollision(null), false);
   });
 
-  it("applies Tier 1 (0.15 + max-6 cap on block_destruct/slide), Tier 2 (0.25 + lingering 0.75x), Tier 3 (0.50), and Preserved (1.0)", () => {
-    // Tier 1 capped burst: block_destruct
+  it("applies probabilistic rounding on dynamic instant bursts, caps heavy manual pools, removes 1.0 steady spawn_rate floor, and preserves cues", () => {
+    // Tier 1 capped burst: block_destruct (probabilistic fractional rounding + max-6 cap)
     const blockDestruct = {
       format_version: "1.10.0",
       particle_effect: {
@@ -293,10 +352,10 @@ describe("tools/lib/particleScaler.mjs — reduceVanillaParticle across all 3 ti
     assert.equal(rBlock.collisionStripped, true);
     assert.equal(
       rBlock.doc.particle_effect.components["minecraft:emitter_rate_instant"].num_particles,
-      "temp.rv_n = (variable.emitter_particles_count); return temp.rv_n > 0 ? math.min(6, math.max(1, math.round(temp.rv_n * 0.15))) : 0;",
+      "temp.rv_s = (variable.emitter_particles_count) * 0.15; return temp.rv_s > 0 ? math.min(6, math.floor(temp.rv_s) + (math.random(0, 1) < (temp.rv_s - math.floor(temp.rv_s)) ? 1 : 0)) : 0;",
     );
 
-    // Tier 1 + lingering 0.75x BEFORE manual gating: cherry_leaves_particle (15 -> 11.25 -> gated at 0.15)
+    // Tier 1 + lingering 0.75x + MANUAL_POOL_CAPS (2000 * 0.15 = 300 -> capped at 60)
     const cherry = {
       format_version: "1.10.0",
       particle_effect: {
@@ -313,11 +372,52 @@ describe("tools/lib/particleScaler.mjs — reduceVanillaParticle across all 3 ti
     };
     const rCherry = reduceVanillaParticle(cherry);
     assert.equal(rCherry.tier, "tier1");
-    assert.equal(rCherry.doc.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 300);
+    assert.equal(rCherry.doc.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 60);
     assert.equal(
       rCherry.doc.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
       "math.random(0, 1) < 0.15 ? (11.25) : 0.0001",
     );
+
+    // Tier 1 bubble column manual pool cap (1000 * 0.15 = 150 -> capped at 40)
+    const bubbleUp = {
+      format_version: "1.10.0",
+      particle_effect: {
+        description: {
+          identifier: "minecraft:bubble_column_up_particle",
+          basic_render_parameters: { material: "particles_alpha", texture: "textures/particle/particles" },
+        },
+        components: {
+          "minecraft:emitter_rate_manual": { max_particles: 1000 },
+          "minecraft:particle_lifetime_expression": { max_lifetime: 1.5 },
+          "minecraft:particle_appearance_billboard": { size: [0.1, 0.1] },
+        },
+      },
+    };
+    const rBubble = reduceVanillaParticle(bubbleUp);
+    assert.equal(rBubble.doc.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 40);
+
+    // Dynamic steady spawn_rate has no 1.0 floor (nectar_drip_particle)
+    const nectar = {
+      format_version: "1.10.0",
+      particle_effect: {
+        description: {
+          identifier: "minecraft:nectar_drip_particle",
+          basic_render_parameters: { material: "particles_alpha", texture: "textures/particle/particles" },
+        },
+        components: {
+          "minecraft:emitter_rate_steady": {
+            spawn_rate: "Math.random(1, 4)",
+            max_particles: 20,
+          },
+        },
+      },
+    };
+    const rNectar = reduceVanillaParticle(nectar);
+    assert.equal(
+      rNectar.doc.particle_effect.components["minecraft:emitter_rate_steady"].spawn_rate,
+      "temp.rv_r = (Math.random(1, 4)); return temp.rv_r > 0 ? temp.rv_r * 0.25 : 0;",
+    );
+    assert.equal(rNectar.doc.particle_effect.components["minecraft:emitter_rate_steady"].max_particles, 5);
 
     // Tier 2 + lingering 0.75x BEFORE manual gating: campfire_smoke_particle (5 -> 3.75 -> gated at 0.25)
     const campfire = {

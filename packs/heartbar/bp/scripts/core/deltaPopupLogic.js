@@ -214,12 +214,14 @@ export function computePopupOrigin({
 /**
  * Determines whether a health-change delta popup may be emitted for an entity.
  * Strictly suppresses popups for crouching players, invisible players/mobs,
- * spectator players, excluded non-living entities, and entities beyond `maxDistance`.
+ * inanimate companion entities, spectator players, excluded non-living entities,
+ * and entities beyond `maxDistance`.
  *
  * @param {{
  *   typeId?: unknown,
  *   isSneaking?: boolean,
  *   isInvisible?: boolean,
+ *   isInanimate?: boolean,
  *   isSpectator?: boolean,
  *   nearestPlayerDistSq?: number,
  *   maxDistance?: number,
@@ -230,11 +232,12 @@ export function shouldEmitDeltaPopup({
   typeId = "",
   isSneaking = false,
   isInvisible = false,
+  isInanimate = false,
   isSpectator = false,
   nearestPlayerDistSq = Number.POSITIVE_INFINITY,
   maxDistance = POPUP_MAX_DISTANCE,
 } = {}) {
-  if (isInvisible) {
+  if (isInvisible || isInanimate) {
     return false;
   }
 

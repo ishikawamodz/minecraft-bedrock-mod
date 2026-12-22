@@ -8,9 +8,17 @@ export const CLOSE_SYNC_DIST_SQ = CLOSE_SYNC_DISTANCE * CLOSE_SYNC_DISTANCE;
 export const RANGE_SCAN_INTERVAL_TICKS = 10;
 export const CACHE_REFRESH_INTERVAL_TICKS = 20;
 export const HEARTBEAT_INTERVAL_TICKS = 20;
+export const RECONCILE_INTERVAL_TICKS = 40;
 export const MAX_ACTIVE_BILLBOARDS = 32;
 export const MAX_BILLBOARD_HP = 9999;
 export const TELEPORT_EPSILON_SQ = 0.0004;
+
+/**
+ * Entity type families excluded at the C++ spatial query layer (`dimension.getEntities`)
+ * and runtime guards so decorative/companion entities (e.g., Villager News 1.1 inanimate
+ * companion entities) never spawn duplicate health bars.
+ */
+export const RANGE_SCAN_EXCLUDE_FAMILIES = Object.freeze(["inanimate"]);
 
 /**
  * 16 verified Bedrock 1.26.70.3 runtime entity type IDs excluded at the C++ spatial
@@ -80,12 +88,13 @@ export function clampBillboardHealth(current, max) {
 
 /**
  * Determines whether a mob should have an active always-on billboard.
- * Enforces mob eligibility, visibility (no invisibility effect), living health state
- * (Full HP OR Damaged), and exact 32-block player proximity cutoff.
+ * Enforces mob eligibility, inanimate-family exclusion, visibility (no invisibility effect),
+ * living health state (Full HP OR Damaged), and exact 32-block player proximity cutoff.
  *
  * @param {{
  *   typeId?: unknown,
  *   isInvisible?: boolean,
+ *   isInanimate?: boolean,
  *   currentHealth?: number,
  *   maxHealth?: number,
  *   nearestPlayerDistSq?: number,
@@ -96,12 +105,13 @@ export function clampBillboardHealth(current, max) {
 export function shouldMobHaveBillboard({
   typeId = "",
   isInvisible = false,
+  isInanimate = false,
   currentHealth = 0,
   maxHealth = 0,
   nearestPlayerDistSq = Number.POSITIVE_INFINITY,
   maxDistance = MOB_BILLBOARD_MAX_DISTANCE,
 } = {}) {
-  if (!isEligibleMobType(typeId) || isInvisible) {
+  if (!isEligibleMobType(typeId) || isInvisible || isInanimate) {
     return false;
   }
   if (!Number.isFinite(maxDistance) || maxDistance < 0) {
@@ -155,6 +165,24 @@ export function resolveMobHeightOffset(typeId, location, headLocation) {
 }
 
 /**
+ * Computes only the vertical anchor Y coordinate without allocating a position object,
+ * allowing stationary-mob per-tick sync checks to run with zero heap allocations.
+ *
+ * @param {number} locationY
+ * @param {number} heightOffset
+ * @param {number} [maxY=Number.POSITIVE_INFINITY]
+ * @returns {number}
+ */
+export function computeAnchorY(locationY, heightOffset, maxY = Number.POSITIVE_INFINITY) {
+  const safeOffset = Number.isFinite(heightOffset) ? heightOffset : FALLBACK_HEAD_OFFSET;
+  let y = Math.max(locationY + MIN_ANCHOR_HEIGHT, locationY + safeOffset + BASE_CLEARANCE);
+  if (Number.isFinite(maxY)) {
+    y = Math.min(y, maxY - 0.1);
+  }
+  return y;
+}
+
+/**
  * Computes the world-space anchor position for a mob's floating billboard from a pre-resolved
  * vertical height offset, using uniform clearance so named mobs stay cleanly below vanilla
  * custom names and clamping inside the dimension's build height.
@@ -171,15 +199,9 @@ export function computeAnchorFromHeightOffset({
   heightOffset,
   maxY = Number.POSITIVE_INFINITY,
 }) {
-  const safeOffset = Number.isFinite(heightOffset) ? heightOffset : FALLBACK_HEAD_OFFSET;
-  let y = Math.max(location.y + MIN_ANCHOR_HEIGHT, location.y + safeOffset + BASE_CLEARANCE);
-  if (Number.isFinite(maxY)) {
-    y = Math.min(y, maxY - 0.1);
-  }
-
   return {
     x: location.x,
-    y,
+    y: computeAnchorY(location.y, heightOffset, maxY),
     z: location.z,
   };
 }

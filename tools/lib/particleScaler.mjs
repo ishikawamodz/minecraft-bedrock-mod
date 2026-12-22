@@ -170,6 +170,24 @@ export const LINGERING_LIFETIME_IDS = new Set([
 ]);
 
 /**
+ * Hard upper caps on oversized `minecraft:emitter_rate_manual` `max_particles` pools
+ * so large vanilla pools (e.g., 2000 falling leaves -> 300, 1000 bubble columns -> 150)
+ * remain bounded while preserving authentic vanilla particle visuals.
+ */
+export const MANUAL_POOL_CAPS = Object.freeze({
+  "minecraft:biome_tinted_leaves_particle": 60,
+  "minecraft:cherry_leaves_particle": 60,
+  "minecraft:pale_oak_leaves_particle": 60,
+  "minecraft:red_poplar_leaves_particle": 60,
+  "minecraft:orange_poplar_leaves_particle": 60,
+  "minecraft:yellow_poplar_leaves_particle": 60,
+  "minecraft:bubble_column_up_particle": 40,
+  "minecraft:bubble_column_down_particle": 40,
+  "minecraft:mob_portal": 40,
+  "minecraft:spore_blossom_ambient_particle": 40,
+});
+
+/**
  * Exact vanilla 1.26.70.3 `atlas_tile` names for heavy flipbooks that receive
  * `ticks_per_frame` clamped to `[3, 40]` AND explicit `"blend_frames": false`.
  */
@@ -414,13 +432,31 @@ export function gateManualLifetime(components, ratio = TIER_2_KEEP_RATIO) {
     Array.isArray(billboard.size) &&
     billboard.size.length === 2
   ) {
-    const sx = extractSingleExpr(billboard.size[0]);
-    const sy = extractSingleExpr(billboard.size[1]);
+    const guardSizeEntry = (entry) => {
+      const expr = extractSingleExpr(entry);
+      if (expr !== null) {
+        return `variable.particle_lifetime <= ${EARLY_EXPIRE_THRESHOLD} ? 0 : (${expr})`;
+      }
+      if (
+        entry &&
+        typeof entry === "object" &&
+        !Array.isArray(entry) &&
+        typeof entry.expression === "string"
+      ) {
+        const inner = extractSingleExpr(entry.expression);
+        if (inner !== null) {
+          return {
+            ...entry,
+            expression: `variable.particle_lifetime <= ${EARLY_EXPIRE_THRESHOLD} ? 0 : (${inner})`,
+          };
+        }
+      }
+      return null;
+    };
+    const sx = guardSizeEntry(billboard.size[0]);
+    const sy = guardSizeEntry(billboard.size[1]);
     if (sx !== null && sy !== null) {
-      billboard.size = [
-        `variable.particle_lifetime <= ${EARLY_EXPIRE_THRESHOLD} ? 0 : (${sx})`,
-        `variable.particle_lifetime <= ${EARLY_EXPIRE_THRESHOLD} ? 0 : (${sy})`,
-      ];
+      billboard.size = [sx, sy];
       sizeGuarded = true;
     }
   }
@@ -430,8 +466,8 @@ export function gateManualLifetime(components, ratio = TIER_2_KEEP_RATIO) {
 
 /**
  * Scales a Bedrock particle scalar (number, numeric string, or Molang expression)
- * by `ratio` while respecting minimum floors, optional `maxCap`, and safe multi-statement
- * Molang rewriting.
+ * by `ratio` while respecting minimum floors, optional `maxCap`, optional probabilistic
+ * fractional rounding for dynamic instant counts, and safe multi-statement Molang rewriting.
  *
  * @param {unknown} value
  * @param {{
@@ -439,6 +475,7 @@ export function gateManualLifetime(components, ratio = TIER_2_KEEP_RATIO) {
  *   minFloor?: number,
  *   maxCap?: number,
  *   roundToInt?: boolean,
+ *   probabilistic?: boolean,
  *   tempVar?: string,
  *   minInputToScale?: number,
  * }} [options]
@@ -451,6 +488,7 @@ export function scaleMolangScalar(
     minFloor = 1,
     maxCap = undefined,
     roundToInt = true,
+    probabilistic = false,
     tempVar = "temp.rv_n",
     minInputToScale = 2,
   } = {},
@@ -461,9 +499,15 @@ export function scaleMolangScalar(
   }
 
   const applyNumeric = (n) => {
-    let next = roundToInt
-      ? Math.max(minFloor, Math.round(n * ratio))
-      : Number(Math.max(minFloor, n * ratio).toFixed(2));
+    let next;
+    if (roundToInt) {
+      next = Math.max(minFloor, Math.round(n * ratio));
+    } else if (minFloor > 0) {
+      next = Number(Math.max(minFloor, n * ratio).toFixed(2));
+    } else {
+      const scaled = Number((n * ratio).toFixed(2));
+      next = n > 0 ? Math.max(0.01, scaled) : 0;
+    }
     if (hasCap) {
       next = Math.min(maxCap, next);
     }
@@ -498,13 +542,21 @@ export function scaleMolangScalar(
   }
 
   const wrapScaled = (rhs) => {
+    if (probabilistic && roundToInt) {
+      const rounded = `math.floor(${tempVar}) + (math.random(0, 1) < (${tempVar} - math.floor(${tempVar})) ? 1 : 0)`;
+      const bounded = hasCap ? `math.min(${maxCap}, ${rounded})` : rounded;
+      return `${tempVar} = (${rhs}) * ${ratio}; return ${tempVar} > 0 ? ${bounded} : 0;`;
+    }
     if (roundToInt) {
       const floored = `math.max(${minFloor}, math.round(${tempVar} * ${ratio}))`;
       const bounded = hasCap ? `math.min(${maxCap}, ${floored})` : floored;
       return `${tempVar} = (${rhs}); return ${tempVar} > 0 ? ${bounded} : 0;`;
     }
-    const floored = `math.max(math.min(${tempVar}, ${minFloor}), ${tempVar} * ${ratio})`;
-    const bounded = hasCap ? `math.min(${maxCap}, ${floored})` : floored;
+    const scaled =
+      minFloor > 0
+        ? `math.max(math.min(${tempVar}, ${minFloor}), ${tempVar} * ${ratio})`
+        : `${tempVar} * ${ratio}`;
+    const bounded = hasCap ? `math.min(${maxCap}, ${scaled})` : scaled;
     return `${tempVar} = (${rhs}); return ${tempVar} > 0 ? ${bounded} : 0;`;
   };
 
@@ -577,9 +629,11 @@ export function shouldStripCollision(collisionComp) {
 
 /**
  * Deep-clones a vanilla particle document and reduces emitted particle count using the
- * balanced 3-tier ratio (or an optional explicit `ratioOverride`), applies the 6-crumb cap
- * on `CAPPED_BURST_IDS`, trims lingering `max_lifetime` by 0.75x on `LINGERING_LIFETIME_IDS`
- * BEFORE manual-emitter gating, and strips non-contact-expiring bounce/slide collisions.
+ * balanced 3-tier ratio (or an optional explicit `ratioOverride`), applies probabilistic
+ * fractional rounding on dynamic instant bursts (plus the 6-crumb cap on `CAPPED_BURST_IDS`),
+ * trims lingering `max_lifetime` by 0.75x on `LINGERING_LIFETIME_IDS` BEFORE manual-emitter
+ * gating, enforces `MANUAL_POOL_CAPS` on oversized manual pools, removes the 1.0 floor on
+ * slow steady `spawn_rate` emitters, and strips non-contact-expiring bounce/slide collisions.
  * Never mutates UV, flipbook, tinting, lighting, motion, shape, material, or texture.
  *
  * @param {Record<string, any>} particleDoc
@@ -635,8 +689,13 @@ export function reduceVanillaParticle(particleDoc, ratioOverride = undefined) {
       typeof identifier === "string" && CAPPED_BURST_IDS.has(identifier)
         ? BLOCK_BURST_MAX_PARTICLES
         : undefined;
+    const manualPoolCap =
+      typeof identifier === "string" && identifier in MANUAL_POOL_CAPS
+        ? MANUAL_POOL_CAPS[identifier]
+        : undefined;
 
-    // 1. Instant emitter: probabilistic emission for 1/2-particle clutter, scale >= 3 / Molang
+    // 1. Instant emitter: probabilistic emission for 1/2-particle clutter, probabilistic
+    // fractional rounding for dynamic Molang expressions, and numeric scaling for >= 3
     const instant = comps["minecraft:emitter_rate_instant"];
     if (instant && typeof instant === "object" && !Array.isArray(instant) && "num_particles" in instant) {
       const rawNum = parseNumericLiteral(instant.num_particles);
@@ -654,7 +713,8 @@ export function reduceVanillaParticle(particleDoc, ratioOverride = undefined) {
           maxCap: burstCap,
           minInputToScale: 2,
           roundToInt: true,
-          tempVar: "temp.rv_n",
+          probabilistic: true,
+          tempVar: "temp.rv_s",
         });
         if (res.changed) {
           instant.num_particles = res.value;
@@ -664,7 +724,7 @@ export function reduceVanillaParticle(particleDoc, ratioOverride = undefined) {
       }
     }
 
-    // 2. Steady emitter: scale max_particles and spawn_rate (skip spawn_rate if numeric max_particles <= 2)
+    // 2. Steady emitter: scale max_particles and spawn_rate without a 1.0 floor on slow rates
     const steady = comps["minecraft:emitter_rate_steady"];
     if (steady && typeof steady === "object" && !Array.isArray(steady)) {
       const rawMaxNum = "max_particles" in steady ? parseNumericLiteral(steady.max_particles) : null;
@@ -688,8 +748,8 @@ export function reduceVanillaParticle(particleDoc, ratioOverride = undefined) {
       if ("spawn_rate" in steady && !skipSpawnRate) {
         const res = scaleMolangScalar(steady.spawn_rate, {
           ratio,
-          minFloor: 1,
-          minInputToScale: 1,
+          minFloor: 0,
+          minInputToScale: 0,
           roundToInt: false,
           tempVar: "temp.rv_r",
         });
@@ -701,13 +761,14 @@ export function reduceVanillaParticle(particleDoc, ratioOverride = undefined) {
       }
     }
 
-    // 3. Manual emitter: scale max_particles AND gate creation-time max_lifetime
+    // 3. Manual emitter: scale max_particles (respecting MANUAL_POOL_CAPS) AND gate creation-time max_lifetime
     const manual = comps["minecraft:emitter_rate_manual"];
     if (manual && typeof manual === "object" && !Array.isArray(manual)) {
       if ("max_particles" in manual) {
         const res = scaleMolangScalar(manual.max_particles, {
           ratio,
           minFloor: 2,
+          maxCap: manualPoolCap,
           minInputToScale: 2,
           roundToInt: true,
           tempVar: "temp.rv_m",

@@ -1,0 +1,39 @@
+{
+  "namespace": "progress",
+  "overworld_loading_progress_screen": {
+    "load_screen_immediately": true,
+    "force_render_below": true,
+    "is_showing_menu": false,
+    "should_steal_mouse": true,
+    "absorbs_input": false,
+    "$screen_content": "common.empty_panel",
+    "$screen_bg_content": "common.empty_panel"
+  },
+  "nether_loading_progress_screen": {
+    "load_screen_immediately": true,
+    "force_render_below": true,
+    "is_showing_menu": false,
+    "should_steal_mouse": true,
+    "absorbs_input": false,
+    "$screen_content": "common.empty_panel",
+    "$screen_bg_content": "common.empty_panel"
+  },
+  "theend_loading_progress_screen": {
+    "load_screen_immediately": true,
+    "force_render_below": true,
+    "is_showing_menu": false,
+    "should_steal_mouse": true,
+    "absorbs_input": false,
+    "$screen_content": "common.empty_panel",
+    "$screen_bg_content": "common.empty_panel"
+  },
+  "world_loading_progress_screen": {
+    "load_screen_immediately": true,
+    "force_render_below": true,
+    "is_showing_menu": false,
+    "should_steal_mouse": true,
+    "absorbs_input": false,
+    "$screen_content": "common.empty_panel",
+    "$screen_bg_content": "common.empty_panel"
+  }
+}

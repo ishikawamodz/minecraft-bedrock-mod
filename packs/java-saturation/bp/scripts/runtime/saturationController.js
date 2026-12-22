@@ -11,6 +11,8 @@ import {
 } from "../core/saturationLogic.js";
 
 const NATURAL_REGEN_WATCHDOG_TICKS = 100;
+const DIFFICULTY_REFRESH_INTERVAL_TICKS = 40;
+const GAMEMODE_RECONCILE_INTERVAL_TICKS = 40;
 const WRITE_EPSILON = 1e-6;
 
 let started = false;
@@ -61,27 +63,77 @@ export function startSaturationController() {
   }
   started = true;
 
-  /** @type {Map<string, { timer: { fast: number, slow: number, peace: number } | null, lastSentStep: number | null, lastSentTick: number | null, wasActive: boolean }>} */
+  /**
+   * @type {Map<string, {
+   *   timer: { fast: number, slow: number, peace: number } | null,
+   *   lastSentStep: number | null,
+   *   lastSentTick: number | null,
+   *   wasActive: boolean,
+   *   isRegenMode: boolean | null,
+   *   lastModeCheckTick: number,
+   * }>}
+   */
   const playerStates = new Map();
+
+  let cachedPeaceful = false;
+  let lastDifficultyTick = -1;
 
   ensureNaturalRegenDisabled();
   system.runInterval(ensureNaturalRegenDisabled, NATURAL_REGEN_WATCHDOG_TICKS);
 
-  system.runInterval(() => {
-    const tick = system.currentTick;
-    let peaceful = false;
-    try {
-      peaceful = isPeacefulDifficulty(world.getDifficulty());
-    } catch {
-      peaceful = false;
-    }
+  if (world.afterEvents.playerGameModeChange) {
+    world.afterEvents.playerGameModeChange.subscribe((event) => {
+      try {
+        const player = event.player;
+        if (!player) {
+          return;
+        }
+        const id = player.id;
+        const isRegenMode = isRegenGameMode(event.toGameMode);
+        const nowTick = system.currentTick;
+        let state = playerStates.get(id);
+        if (!state) {
+          state = {
+            timer: null,
+            lastSentStep: null,
+            lastSentTick: null,
+            wasActive: false,
+            isRegenMode,
+            lastModeCheckTick: nowTick,
+          };
+          playerStates.set(id, state);
+        } else {
+          state.isRegenMode = isRegenMode;
+          state.lastModeCheckTick = nowTick;
+        }
+      } catch {
+        // Ignore transient gameMode change errors
+      }
+    });
+  }
 
+  system.runInterval(() => {
     let players;
     try {
       players = world.getAllPlayers();
     } catch {
       return;
     }
+
+    if (players.length === 0) {
+      return;
+    }
+
+    const tick = system.currentTick;
+    if (lastDifficultyTick < 0 || tick - lastDifficultyTick >= DIFFICULTY_REFRESH_INTERVAL_TICKS) {
+      try {
+        cachedPeaceful = isPeacefulDifficulty(world.getDifficulty());
+      } catch {
+        cachedPeaceful = false;
+      }
+      lastDifficultyTick = tick;
+    }
+    const peaceful = cachedPeaceful;
 
     for (const player of players) {
       if (!player || !player.isValid) {
@@ -97,12 +149,21 @@ export function startSaturationController() {
             lastSentStep: null,
             lastSentTick: null,
             wasActive: false,
+            isRegenMode: null,
+            lastModeCheckTick: -1,
           };
           playerStates.set(id, state);
         }
 
-        const gameMode = player.getGameMode();
-        if (!isRegenGameMode(gameMode)) {
+        if (
+          state.isRegenMode === null ||
+          tick - state.lastModeCheckTick >= GAMEMODE_RECONCILE_INTERVAL_TICKS
+        ) {
+          state.isRegenMode = isRegenGameMode(player.getGameMode());
+          state.lastModeCheckTick = tick;
+        }
+
+        if (!state.isRegenMode) {
           state.timer = null;
           if (state.wasActive === true && state.lastSentStep !== null && state.lastSentStep > 0) {
             try {

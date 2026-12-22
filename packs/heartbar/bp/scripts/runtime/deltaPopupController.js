@@ -10,12 +10,19 @@ import {
   shouldEmitDeltaPopup,
 } from "../core/deltaPopupLogic.js";
 import { isEligibleMobType } from "../core/entityFilter.js";
-import { isEntityInvisible, isPlayerSpectator, readEntityHealth } from "./healthReader.js";
+import {
+  isEntityInanimate,
+  isEntityInvisible,
+  isPlayerSpectator,
+  readEntityHealth,
+} from "./healthReader.js";
+import { getPlayersByDimSnapshot } from "./playerSnapshot.js";
 
 const POPUP_MAX_DIST_SQ = POPUP_MAX_DISTANCE * POPUP_MAX_DISTANCE;
 
 /**
- * Fast zero-allocation early-exit proximity check for mob popups.
+ * Fast zero-allocation early-exit proximity check for mob popups using the shared
+ * per-tick `playersByDim` location snapshot.
  * Returns true as soon as any valid player in the same dimension is within `POPUP_MAX_DIST_SQ`.
  *
  * @param {{ x: number, y: number, z: number }} entityLoc
@@ -23,30 +30,22 @@ const POPUP_MAX_DIST_SQ = POPUP_MAX_DISTANCE * POPUP_MAX_DISTANCE;
  * @returns {boolean}
  */
 function hasAnyPlayerWithinPopupRange(entityLoc, dimId) {
-  let players;
-  try {
-    players = world.getAllPlayers();
-  } catch {
+  const playersByDim = getPlayersByDimSnapshot();
+  if (!playersByDim) {
     return false;
   }
-
-  for (const player of players) {
-    if (!player || !player.isValid) {
-      continue;
-    }
-    try {
-      if (player.dimension.id !== dimId) {
-        continue;
-      }
-      const pLoc = player.location;
-      const dx = entityLoc.x - pLoc.x;
-      const dy = entityLoc.y - pLoc.y;
-      const dz = entityLoc.z - pLoc.z;
-      if (dx * dx + dy * dy + dz * dz <= POPUP_MAX_DIST_SQ) {
-        return true;
-      }
-    } catch {
-      continue;
+  const group = playersByDim.get(dimId);
+  if (!group) {
+    return false;
+  }
+  const locations = group.locations;
+  for (let i = 0; i < locations.length; i++) {
+    const pLoc = locations[i];
+    const dx = entityLoc.x - pLoc.x;
+    const dy = entityLoc.y - pLoc.y;
+    const dz = entityLoc.z - pLoc.z;
+    if (dx * dx + dy * dy + dz * dz <= POPUP_MAX_DIST_SQ) {
+      return true;
     }
   }
   return false;
@@ -54,7 +53,7 @@ function hasAnyPlayerWithinPopupRange(entityLoc, dimId) {
 
 /**
  * Finds the nearest eligible other player squared distance and collects all other valid viewers
- * within `POPUP_MAX_DISTANCE` (32 blocks) in the same dimension.
+ * within `POPUP_MAX_DISTANCE` (32 blocks) in the same dimension from the per-tick snapshot.
  *
  * @param {{ x: number, y: number, z: number }} entityLoc
  * @param {string} dimId
@@ -62,36 +61,33 @@ function hasAnyPlayerWithinPopupRange(entityLoc, dimId) {
  * @returns {{ nearestPlayerDistSq: number, viewers: any[] }}
  */
 function findOtherNearbyPopupViewers(entityLoc, dimId, excludePlayerId) {
-  let players;
-  try {
-    players = world.getAllPlayers();
-  } catch {
+  const playersByDim = getPlayersByDimSnapshot();
+  if (!playersByDim) {
+    return { nearestPlayerDistSq: Number.POSITIVE_INFINITY, viewers: [] };
+  }
+  const group = playersByDim.get(dimId);
+  if (!group) {
     return { nearestPlayerDistSq: Number.POSITIVE_INFINITY, viewers: [] };
   }
 
   let best = Number.POSITIVE_INFINITY;
   const viewers = [];
-  for (const player of players) {
-    if (!player || !player.isValid || player.id === excludePlayerId) {
+  const entries = group.entries;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (entry.id === excludePlayerId || !entry.player.isValid) {
       continue;
     }
-    try {
-      if (player.dimension.id !== dimId) {
-        continue;
-      }
-      const pLoc = player.location;
-      const dx = entityLoc.x - pLoc.x;
-      const dy = entityLoc.y - pLoc.y;
-      const dz = entityLoc.z - pLoc.z;
-      const dSq = dx * dx + dy * dy + dz * dz;
-      if (dSq < best) {
-        best = dSq;
-      }
-      if (dSq <= POPUP_MAX_DIST_SQ) {
-        viewers.push(player);
-      }
-    } catch {
-      continue;
+    const pLoc = entry.location;
+    const dx = entityLoc.x - pLoc.x;
+    const dy = entityLoc.y - pLoc.y;
+    const dz = entityLoc.z - pLoc.z;
+    const dSq = dx * dx + dy * dy + dz * dz;
+    if (dSq < best) {
+      best = dSq;
+    }
+    if (dSq <= POPUP_MAX_DIST_SQ) {
+      viewers.push(entry.player);
     }
   }
   return { nearestPlayerDistSq: best, viewers };
@@ -99,11 +95,12 @@ function findOtherNearbyPopupViewers(entityLoc, dimId, excludePlayerId) {
 
 /**
  * Creates the zero-entity `-health` / `+health` floating particle popup controller.
- * Fast-rejects ineligible/crouching/invisible/spectator entities before reading health or
- * scanning players, clamps popups to effective `[0, maxHealth]` HP gained/lost, uses
- * zero-allocation early-exit proximity checks for mobs, hides a player's own popups from
- * their 1st-person camera via per-viewer `player.spawnParticle`, allocates a fresh
- * per-slot `MolangVariableMap`, and enforces `MAX_POPUPS_PER_TICK = 12`.
+ * Fast-rejects ineligible/inanimate/crouching/invisible/spectator entities before reading
+ * health or scanning players, clamps popups to effective `[0, maxHealth]` HP gained/lost,
+ * uses a shared per-tick `playersByDim` location snapshot with zero-allocation early-exit
+ * proximity checks for mobs, hides a player's own popups from their 1st-person camera via
+ * per-viewer `player.spawnParticle`, allocates a fresh per-slot `MolangVariableMap`, and
+ * enforces `MAX_POPUPS_PER_TICK = 12`.
  */
 export function createDeltaPopupController() {
   let started = false;
@@ -134,7 +131,7 @@ export function createDeltaPopupController() {
       const isPlayer = typeId === "minecraft:player";
 
       // Fast-reject before touching minecraft:health or world.getAllPlayers()
-      if (!isPlayer && !isEligibleMobType(typeId)) {
+      if (!isPlayer && (!isEligibleMobType(typeId) || isEntityInanimate(entity))) {
         return;
       }
 
@@ -205,6 +202,7 @@ export function createDeltaPopupController() {
           typeId,
           isSneaking,
           isInvisible,
+          isInanimate: false,
           isSpectator,
           nearestPlayerDistSq,
         })

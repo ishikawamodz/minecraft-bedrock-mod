@@ -10,11 +10,14 @@ import {
   MAX_ACTIVE_BILLBOARDS,
   MAX_BILLBOARD_HP,
   MOB_BILLBOARD_MAX_DISTANCE,
+  RANGE_SCAN_EXCLUDE_FAMILIES,
   RANGE_SCAN_EXCLUDE_TYPES,
   RANGE_SCAN_INTERVAL_TICKS,
+  RECONCILE_INTERVAL_TICKS,
   TELEPORT_EPSILON_SQ,
   clampBillboardHealth,
   computeAnchorFromHeightOffset,
+  computeAnchorY,
   computeBillboardAnchor,
   hasMovedEnough,
   nextHeartbeatEvent,
@@ -26,6 +29,7 @@ import {
   shouldSyncBillboardOnTick,
   sortBillboardCandidates,
 } from "../../packs/heartbar/bp/scripts/core/billboardLogic.js";
+import { isEntityInanimate } from "../../packs/heartbar/bp/scripts/runtime/healthReader.js";
 
 describe("billboardLogic", () => {
   it("exports expected M3.2 billboard constants and boss height offsets", () => {
@@ -36,6 +40,7 @@ describe("billboardLogic", () => {
     assert.equal(RANGE_SCAN_INTERVAL_TICKS, 10);
     assert.equal(CACHE_REFRESH_INTERVAL_TICKS, 20);
     assert.equal(HEARTBEAT_INTERVAL_TICKS, 20);
+    assert.equal(RECONCILE_INTERVAL_TICKS, 40);
     assert.equal(MAX_ACTIVE_BILLBOARDS, 32);
     assert.equal(MAX_BILLBOARD_HP, 9999);
     assert.equal(TELEPORT_EPSILON_SQ, 0.0004);
@@ -43,6 +48,83 @@ describe("billboardLogic", () => {
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:ghast"], 4.1);
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:wither"], 3.1);
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:warden"], 2.8);
+  });
+
+  it("exports frozen RANGE_SCAN_EXCLUDE_FAMILIES containing inanimate and detects inanimate entities safely via isEntityInanimate", () => {
+    assert.equal(Object.isFrozen(RANGE_SCAN_EXCLUDE_FAMILIES), true);
+    assert.deepEqual([...RANGE_SCAN_EXCLUDE_FAMILIES], ["inanimate"]);
+
+    // Villager News 1.1 companion entity carrying minecraft:type_family "inanimate"
+    const companion = {
+      isValid: true,
+      getComponent(id) {
+        assert.equal(id, "minecraft:type_family");
+        return { hasTypeFamily: (family) => family === "inanimate" };
+      },
+    };
+    const villager = {
+      isValid: true,
+      getComponent() {
+        return { hasTypeFamily: (family) => family === "villager" };
+      },
+    };
+    const invalidEntity = {
+      isValid: false,
+      getComponent() {
+        throw new Error("should not call getComponent on invalid entity");
+      },
+    };
+    const throwingEntity = {
+      isValid: true,
+      getComponent() {
+        throw new Error("transient bridge error");
+      },
+    };
+    const noTypeFamily = {
+      isValid: true,
+      getComponent() {
+        return undefined;
+      },
+    };
+
+    assert.equal(isEntityInanimate(companion), true);
+    assert.equal(isEntityInanimate(villager), false);
+    assert.equal(isEntityInanimate(invalidEntity), false);
+    assert.equal(isEntityInanimate(throwingEntity), false);
+    assert.equal(isEntityInanimate(noTypeFamily), false);
+    assert.equal(isEntityInanimate(null), false);
+    assert.equal(isEntityInanimate(undefined), false);
+
+    // shouldMobHaveBillboard rejects inanimate entities even when alive and close
+    assert.equal(
+      shouldMobHaveBillboard({
+        typeId: "villagernews:companion",
+        isInvisible: false,
+        isInanimate: true,
+        currentHealth: 20,
+        maxHealth: 20,
+        nearestPlayerDistSq: 4,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldMobHaveBillboard({
+        typeId: "minecraft:villager_v2",
+        isInvisible: false,
+        isInanimate: false,
+        currentHealth: 20,
+        maxHealth: 20,
+        nearestPlayerDistSq: 4,
+      }),
+      true,
+    );
+
+    // computeAnchorY matches computeAnchorFromHeightOffset.y identically
+    assert.equal(
+      computeAnchorY(64, 1.3, 320),
+      computeAnchorFromHeightOffset({ location: { x: 0, y: 64, z: 0 }, heightOffset: 1.3, maxY: 320 }).y,
+    );
+    assert.equal(computeAnchorY(319, 4.5, 320), 319.9);
   });
 
   it("exports frozen 16-ID RANGE_SCAN_EXCLUDE_TYPES with verified Bedrock 1.26.70.3 entities and zero block-only frame IDs", () => {

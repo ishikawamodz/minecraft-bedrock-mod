@@ -108,8 +108,8 @@ jobs:
           shopt -s nullglob
           assets=(dist/*.mcpack dist/*.mcaddon dist/SHA256SUMS.txt)
           expected_assets=$(( $(wc -l < dist/SHA256SUMS.txt) + 1 ))
-          if (( ${#assets[@]} != expected_assets || ${#assets[@]} < 6 )); then
-            echo "::error::Expected ${expected_assets} release assets (>= 6) in dist/, found ${#assets[@]}."
+          if (( ${#assets[@]} != expected_assets || ${#assets[@]} < 7 )); then
+            echo "::error::Expected ${expected_assets} release assets (>= 7) in dist/, found ${#assets[@]}."
             exit 1
           fi
           echo "Verified ${#assets[@]} release assets."
@@ -123,8 +123,8 @@ jobs:
           shopt -s nullglob
           assets=(dist/*.mcpack dist/*.mcaddon dist/SHA256SUMS.txt)
           expected_assets=$(( $(wc -l < dist/SHA256SUMS.txt) + 1 ))
-          if (( ${#assets[@]} != expected_assets || ${#assets[@]} < 6 )); then
-            echo "::error::Expected ${expected_assets} release assets (>= 6) to publish, found ${#assets[@]}."
+          if (( ${#assets[@]} != expected_assets || ${#assets[@]} < 7 )); then
+            echo "::error::Expected ${expected_assets} release assets (>= 7) to publish, found ${#assets[@]}."
             exit 1
           fi
 

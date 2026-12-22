@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **`fast-loading-screen` (`1.0.0`) — Standalone Vibrant Visuals PBR Instant Loading Screen RP:**
+  - Added clean, bug-fixed standalone Resource Pack (`packs/fast-loading-screen/rp/`, Header UUID `4b9fe4ee-4cbd-4515-be3c-e28131d26028`) packaged as `fast-loading-screen-v1.0.0.mcpack`.
+  - Ships ONLY surgical `ui/progress_screen.json` targeting strictly the 4 terrain/dimension loading screens (`overworld_loading_progress_screen`, `nether_loading_progress_screen`, `theend_loading_progress_screen`, `world_loading_progress_screen`) while leaving `world_saving_progress_screen` untouched and omitting all buggy legacy UI overrides (`ui_common.json`, `popup_dialog.json`, `hud_screen.json`, `credits_screen.json`).
+  - Extended `tools/checks/xref.mjs`, `tools/package.mjs`, `tools/release-notes.mjs`, and `.github/workflows/release.yml` for standalone RP-only packs with direct vanilla `ui/*.json` overrides (without requiring `ui/_ui_defs.json`).
+
+### Changed
+- **`heartbar` (BP `0.6.4` / RP `0.6.1`) — Hot-Path Runtime Optimizations:**
+  - Inlined `anchorY`, `dx`, `dy`, `dz` against `entry.lastPos` in `billboardController.js` (`tickSync()`) so stationary mobs allocate zero `{ x, y, z }` objects per tick.
+  - Added 40-tick tracked reconciliation (`RECONCILE_INTERVAL_TICKS`) in `tickRangeScan()` so already-tracked mobs skip redundant `isEntityInvisible` / `readEntityHealth` reads between event updates.
+  - Added shared per-tick `playersByDim` location snapshot cache (`runtime/playerSnapshot.js`) across `billboardController.js` and `deltaPopupController.js` so AoE combat calls `world.getAllPlayers()` at most once per tick.
+- **`reduced-visuals` (BP `1.3.3` / RP `10.7.0`) — Particle Pool Caps & BP Loop Optimizations:**
+  - Capped oversized manual particle pools via `MANUAL_POOL_CAPS` (all 6 falling leaf emitters `300 -> 60`; `bubble_column_up`/`down`, `mob_portal`, `spore_blossom_ambient` `<= 40`) and added zero-1-frame-flash size guards for versioned `{ expression, version }` poplar leaf billboard sizes.
+  - Replaced `anchors.some(...)` and `[...].join("|")` bucket keys in `itemManager.js` and `xpClumper.js` with zero-allocation `for` loops and template literals.
+- **`java-saturation` (BP `1.1.3` / RP `1.1.1`):**
+  - Early-exits on `0` online players before calling `world.getDifficulty()`, caches `peaceful` difficulty on a 40-tick refresh, and caches per-player `isRegenMode` via `world.afterEvents.playerGameModeChange` (+ 40-tick reconcile).
+- **`torch-offhand` (`1.2.1`):**
+  - Reuses the already-fetched `targetBlock` on light placement (halving block lookups per step), caches dimension `heightRange` and per-player spectator mode (`playerGameModeChange` + 40-tick reconcile), and adds zero-allocation stationary/empty fast paths in `LightRegistry.setHolderLight` and `PendingCleanupQueue.delete`/`has`.
+
+### Fixed
+- **`heartbar` (BP `0.6.4`) — Villager News 1.1 Duplicate Bar Fix:**
+  - Exported frozen `RANGE_SCAN_EXCLUDE_FAMILIES = ["inanimate"]`, added `isInanimate` guards to `shouldMobHaveBillboard` and `shouldEmitDeltaPopup`, added safe `isEntityInanimate(entity)` (`minecraft:type_family`), passed `excludeFamilies` into C++ `dimension.getEntities(...)`, and guarded `entitySpawn`, untracked `entityHealthChanged`, `tickRangeScan()`, and `deltaPopupController.js`.
+- **`reduced-visuals` (`10.7.0`) & `tools/lib/particleScaler.mjs` — Dynamic Particle Floor Fixes:**
+  - Replaced `math.max(1, math.round(temp.rv_n * factor))` on all 19 dynamic `emitter_rate_instant` particles (`block_destruct`, `block_slide`, portals, etc.) with probabilistic fractional rounding (`temp.rv_s`) while keeping the `math.min(6, ...)` block burst cap so `n = 1` mining bursts cut by 85% instead of 0%.
+  - Removed the `1.0` floor on slow `emitter_rate_steady` `spawn_rate` emitters (5 dynamic steady emitters + `portal_reverse_particle` `0.45`).
+
 ## [v1.2.0]
 
 ### Changed

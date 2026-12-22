@@ -286,15 +286,16 @@ export function createItemManager(mc, config = ITEM_PACK_CONFIG, deps = {}) {
         if (stack && stack.maxAmount > 1 && stack.amount > 0 && stack.amount < stack.maxAmount) {
           const loc = attempt(() => (entry.entity.isValid ? entry.entity.location : undefined));
           if (loc) {
-            const nearPlayer = anchors.some((a) => a.dim.id === entry.dim.id && distSq(a.loc, loc) <= safeSq);
+            let nearPlayer = false;
+            for (let i = 0; i < anchors.length; i++) {
+              const a = anchors[i];
+              if (a.dim.id === entry.dim.id && distSq(a.loc, loc) <= safeSq) {
+                nearPlayer = true;
+                break;
+              }
+            }
             if (!nearPlayer) {
-              const key = [
-                entry.dim.id,
-                stack.typeId,
-                Math.floor((loc.x + offset) / cell),
-                Math.floor((loc.y + offset) / cell),
-                Math.floor((loc.z + offset) / cell),
-              ].join("|");
+              const key = `${entry.dim.id}|${stack.typeId}|${Math.floor((loc.x + offset) / cell)}|${Math.floor((loc.y + offset) / cell)}|${Math.floor((loc.z + offset) / cell)}`;
               const drop = {
                 entity: entry.entity,
                 dim: entry.dim,

@@ -46,6 +46,10 @@ export function startTorchOffhandController() {
   const pendingCleanups = new PendingCleanupQueue();
   /** @type {Map<string, number>} */
   const lastHealCheckTick = new Map();
+  /** @type {Map<string, { min: number, max: number }>} */
+  const heightRangeCache = new Map();
+  /** @type {Map<string, { spectator: boolean, lastCheckTick: number }>} */
+  const spectatorCache = new Map();
 
   let dirty = false;
 
@@ -81,17 +85,21 @@ export function startTorchOffhandController() {
   }
 
   /**
-   * Attempts to place a light block at coord with the given level.
+   * Attempts to place a light block at coord with the given level, reusing an already-fetched
+   * `existingBlock` when available to avoid redundant `getDimension` + `getBlock` lookups.
    * Returns true only if the block was safely set (or already held the exact target light block).
    *
    * @param {{ dimId: string, x: number, y: number, z: number }} coord
    * @param {number} level
+   * @param {any} [existingBlock]
    * @returns {boolean}
    */
-  function tryPlaceLightBlock(coord, level) {
+  function tryPlaceLightBlock(coord, level, existingBlock = undefined) {
     try {
-      const dim = world.getDimension(coord.dimId);
-      const block = dim.getBlock({ x: coord.x, y: coord.y, z: coord.z });
+      const block =
+        existingBlock && existingBlock.isValid
+          ? existingBlock
+          : world.getDimension(coord.dimId).getBlock({ x: coord.x, y: coord.y, z: coord.z });
       if (!isReplaceableForLight(block)) {
         return false;
       }
@@ -153,20 +161,32 @@ export function startTorchOffhandController() {
     }
   }
 
-  function findReplaceableTargetCoord(player) {
-    const dim = player.dimension;
-    const dimId = dim.id;
-    let minY = FALLBACK_MIN_Y;
-    let maxY = FALLBACK_MAX_Y;
+  function getCachedHeightRange(dim, dimId) {
+    const cached = heightRangeCache.get(dimId);
+    if (cached) {
+      return cached;
+    }
+    let min = FALLBACK_MIN_Y;
+    let max = FALLBACK_MAX_Y;
     try {
       const range = dim.heightRange;
       if (range && Number.isFinite(range.min) && Number.isFinite(range.max)) {
-        minY = range.min;
-        maxY = range.max;
+        min = range.min;
+        max = range.max;
+        const entry = { min, max };
+        heightRangeCache.set(dimId, entry);
+        return entry;
       }
     } catch {
-      // Use fallback height range
+      // Use fallback height range without caching transient errors
     }
+    return { min, max };
+  }
+
+  function findReplaceableTargetCoord(player) {
+    const dim = player.dimension;
+    const dimId = dim.id;
+    const { min: minY, max: maxY } = getCachedHeightRange(dim, dimId);
 
     const loc = player.location;
     const head = player.getHeadLocation();
@@ -198,6 +218,26 @@ export function startTorchOffhandController() {
     return null;
   }
 
+  function isPlayerSpectatorCached(player, tick) {
+    let entry = spectatorCache.get(player.id);
+    if (!entry || tick - entry.lastCheckTick >= SELF_HEAL_INTERVAL_TICKS) {
+      let spectator = false;
+      try {
+        spectator = isSpectatorMode(player.getGameMode());
+      } catch {
+        spectator = false;
+      }
+      if (!entry) {
+        entry = { spectator, lastCheckTick: tick };
+        spectatorCache.set(player.id, entry);
+      } else {
+        entry.spectator = spectator;
+        entry.lastCheckTick = tick;
+      }
+    }
+    return entry.spectator;
+  }
+
   function tickPlayer(player, tick) {
     const equip = player.getComponent("minecraft:equippable");
     if (!equip) {
@@ -218,12 +258,7 @@ export function startTorchOffhandController() {
       return;
     }
 
-    let spectator = false;
-    try {
-      spectator = isSpectatorMode(player.getGameMode());
-    } catch {
-      spectator = false;
-    }
+    const spectator = isPlayerSpectatorCached(player, tick);
 
     let alive = true;
     try {
@@ -263,7 +298,7 @@ export function startTorchOffhandController() {
     const { oldOp, newOp } = registry.setHolderLight(player.id, targetCoord, level);
 
     if (!oldOp && !newOp) {
-      if (pendingCleanups.delete(targetCoord)) {
+      if (pendingCleanups.size > 0 && pendingCleanups.delete(targetCoord)) {
         dirty = true;
       }
       const prevCheck = lastHealCheckTick.get(player.id) ?? 0;
@@ -284,7 +319,7 @@ export function startTorchOffhandController() {
 
     // Place-before-clear: write new light block first to eliminate cave flicker
     if (newOp) {
-      const placed = tryPlaceLightBlock(newOp.coord, newOp.level);
+      const placed = tryPlaceLightBlock(newOp.coord, newOp.level, targetBlock);
       if (!placed) {
         // Roll back registry so state never drifts from the world, and clean up previous light
         const rollbackOp = registry.removeHolder(player.id);
@@ -298,7 +333,7 @@ export function startTorchOffhandController() {
       }
       pendingCleanups.delete(newOp.coord);
       dirty = true;
-    } else if (pendingCleanups.delete(targetCoord)) {
+    } else if (pendingCleanups.size > 0 && pendingCleanups.delete(targetCoord)) {
       dirty = true;
     }
 
@@ -358,6 +393,7 @@ export function startTorchOffhandController() {
 
   // Lifecycle cleanup hooks
   world.afterEvents.playerLeave.subscribe((event) => {
+    spectatorCache.delete(event.playerId);
     clearPlayerLight(event.playerId);
     flushPersistedLights(false);
   });
@@ -393,8 +429,12 @@ export function startTorchOffhandController() {
   if (world.afterEvents.playerGameModeChange) {
     world.afterEvents.playerGameModeChange.subscribe((event) => {
       try {
-        if (event.player && isSpectatorMode(event.toGameMode)) {
-          clearPlayerLight(event.player.id);
+        if (event.player) {
+          const spectator = isSpectatorMode(event.toGameMode);
+          spectatorCache.set(event.player.id, { spectator, lastCheckTick: system.currentTick });
+          if (spectator) {
+            clearPlayerLight(event.player.id);
+          }
         }
       } catch {
         // Ignore transient gameMode change errors
