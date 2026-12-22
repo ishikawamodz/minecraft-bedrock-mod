@@ -34,7 +34,7 @@ const SCALER_SOURCE_PATH = path.resolve(__dirname, "../../tools/lib/particleScal
 
 describe("tools/lib/particleScaler.mjs — 3-tier constants, disjoint sets & scaleMolangScalar", () => {
   it("exports balanced 3-tier constants with zero legacy hardcoded 0.3 in particleScaler.mjs", () => {
-    assert.equal(TIER_1_KEEP_RATIO, 0.15);
+    assert.equal(TIER_1_KEEP_RATIO, 0.25);
     assert.equal(TIER_2_KEEP_RATIO, 0.25);
     assert.equal(TIER_3_KEEP_RATIO, 0.5);
     assert.equal(PRESERVED_KEEP_RATIO, 1.0);
@@ -63,7 +63,7 @@ describe("tools/lib/particleScaler.mjs — 3-tier constants, disjoint sets & sca
     }
     for (const id of TIER_1_IDS) {
       assert.equal(TIER_3_IDS.has(id), false, `overlap TIER_1 & TIER_3: ${id}`);
-      assert.deepEqual(resolveParticleTier(id), { tier: "tier1", ratio: 0.15 });
+      assert.deepEqual(resolveParticleTier(id), { tier: "tier1", ratio: 0.25 });
     }
     for (const id of TIER_3_IDS) {
       assert.deepEqual(resolveParticleTier(id), { tier: "tier3", ratio: 0.5 });
@@ -348,14 +348,14 @@ describe("tools/lib/particleScaler.mjs — reduceVanillaParticle across all 3 ti
     };
     const rBlock = reduceVanillaParticle(blockDestruct);
     assert.equal(rBlock.tier, "tier1");
-    assert.equal(rBlock.ratio, 0.15);
+    assert.equal(rBlock.ratio, 0.25);
     assert.equal(rBlock.collisionStripped, true);
     assert.equal(
       rBlock.doc.particle_effect.components["minecraft:emitter_rate_instant"].num_particles,
-      "temp.rv_s = (variable.emitter_particles_count) * 0.15; return temp.rv_s > 0 ? math.min(6, math.floor(temp.rv_s) + (math.random(0, 1) < (temp.rv_s - math.floor(temp.rv_s)) ? 1 : 0)) : 0;",
+      "temp.rv_s = (variable.emitter_particles_count) * 0.25; return temp.rv_s > 0 ? math.min(6, math.floor(temp.rv_s) + (math.random(0, 1) < (temp.rv_s - math.floor(temp.rv_s)) ? 1 : 0)) : 0;",
     );
 
-    // Tier 1 + lingering 0.75x + MANUAL_POOL_CAPS (2000 * 0.15 = 300 -> capped at 60)
+    // Tier 1 + lingering 0.75x + MANUAL_POOL_CAPS (2000 * 0.25 = 500 -> capped at 60)
     const cherry = {
       format_version: "1.10.0",
       particle_effect: {
@@ -375,10 +375,10 @@ describe("tools/lib/particleScaler.mjs — reduceVanillaParticle across all 3 ti
     assert.equal(rCherry.doc.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 60);
     assert.equal(
       rCherry.doc.particle_effect.components["minecraft:particle_lifetime_expression"].max_lifetime,
-      "math.random(0, 1) < 0.15 ? (11.25) : 0.0001",
+      "math.random(0, 1) < 0.25 ? (11.25) : 0.0001",
     );
 
-    // Tier 1 bubble column manual pool cap (1000 * 0.15 = 150 -> capped at 40)
+    // Tier 1 bubble column manual pool cap (1000 * 0.25 = 250 -> capped at 40)
     const bubbleUp = {
       format_version: "1.10.0",
       particle_effect: {

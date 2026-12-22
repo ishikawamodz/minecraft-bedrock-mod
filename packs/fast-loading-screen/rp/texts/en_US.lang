@@ -1,2 +1,2 @@
 pack.name=Fast Loading Screen
-pack.description=Clean, bug-free instant dimension and world terrain loading screen pack for Bedrock 26.70 with Vibrant Visuals PBR support. Leaves world saving screens, modal dialogs, HUD input, and End Credits completely untouched.
+pack.description=Instant synced dimension and world terrain loading pack for Bedrock 26.70 with Vibrant Visuals PBR support. Keeps the real vanilla progress bar visible and synced (no blank overlay) while removing screen-load transition delay. Leaves world saving screens, modal dialogs, HUD input, and End Credits untouched.

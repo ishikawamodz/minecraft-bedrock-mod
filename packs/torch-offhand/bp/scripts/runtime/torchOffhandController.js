@@ -14,7 +14,6 @@ import {
   isLightBlockTypeId,
   isSpectatorMode,
   lightBlockIdForLevel,
-  resolveHeldLightLevel,
   shouldRetainPendingCleanup,
 } from "../core/torchLightLogic.js";
 
@@ -198,7 +197,7 @@ export function startTorchOffhandController() {
     try {
       const headBlock = dim.getBlock({ x, y: headY, z });
       if (isReplaceableForLight(headBlock)) {
-        return { dimId, x, y: headY, z, block: headBlock };
+        return { coord: { dimId, x, y: headY, z }, block: headBlock };
       }
     } catch {
       // Fall through to feet candidate
@@ -208,7 +207,7 @@ export function startTorchOffhandController() {
       try {
         const feetBlock = dim.getBlock({ x, y: feetY, z });
         if (isReplaceableForLight(feetBlock)) {
-          return { dimId, x, y: feetY, z, block: feetBlock };
+          return { coord: { dimId, x, y: feetY, z }, block: feetBlock };
         }
       } catch {
         // Neither head nor feet block is replaceable
@@ -259,6 +258,12 @@ export function startTorchOffhandController() {
     }
 
     const spectator = isPlayerSpectatorCached(player, tick);
+    if (spectator) {
+      if (registry.hasHolder(player.id)) {
+        clearPlayerLight(player.id);
+      }
+      return;
+    }
 
     let alive = true;
     try {
@@ -270,19 +275,14 @@ export function startTorchOffhandController() {
       alive = true;
     }
 
-    const level = resolveHeldLightLevel({
-      mainhandTypeId: main?.typeId,
-      offhandTypeId: off?.typeId,
-      isSpectator: spectator,
-      isAlive: alive,
-    });
-
-    if (level <= 0) {
+    if (!alive) {
       if (registry.hasHolder(player.id)) {
         clearPlayerLight(player.id);
       }
       return;
     }
+
+    const level = rawLevel;
 
     const target = findReplaceableTargetCoord(player);
     if (!target) {
@@ -293,7 +293,7 @@ export function startTorchOffhandController() {
       return;
     }
 
-    const { block: targetBlock, ...targetCoord } = target;
+    const { coord: targetCoord, block: targetBlock } = target;
     const hadPrevHolder = registry.hasHolder(player.id);
     const { oldOp, newOp } = registry.setHolderLight(player.id, targetCoord, level);
 

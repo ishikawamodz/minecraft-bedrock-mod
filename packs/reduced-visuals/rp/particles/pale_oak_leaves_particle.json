@@ -81,7 +81,7 @@
         "rotation_rate": "math.random(-30, 30)"
       },
       "minecraft:particle_lifetime_expression": {
-        "max_lifetime": "math.random(0, 1) < 0.15 ? (11.25) : 0.0001"
+        "max_lifetime": "math.random(0, 1) < 0.25 ? (11.25) : 0.0001"
       },
       "minecraft:particle_motion_collision": {
         "collision_drag": 10,

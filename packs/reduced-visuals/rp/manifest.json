@@ -4,14 +4,14 @@
     "name": "pack.name",
     "description": "pack.description",
     "uuid": "d94c08d0-020c-4110-b5f3-73de83ca8047",
-    "version": [10, 7, 0],
+    "version": [10, 7, 1],
     "min_engine_version": [1, 21, 120]
   },
   "modules": [
     {
       "type": "resources",
       "uuid": "4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b",
-      "version": [10, 7, 0]
+      "version": [10, 7, 1]
     }
   ],
   "capabilities": ["pbr"],
