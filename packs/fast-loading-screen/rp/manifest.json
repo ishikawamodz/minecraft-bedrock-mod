@@ -1,0 +1,22 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "pack.name",
+    "description": "pack.description",
+    "uuid": "4b9fe4ee-4cbd-4515-be3c-e28131d26028",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 120]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "8fb4ec92-4b57-456f-a34e-6e4b57411267",
+      "version": [1, 0, 0]
+    }
+  ],
+  "capabilities": ["pbr"],
+  "metadata": {
+    "authors": ["ishikawamodz"],
+    "product_type": "addon"
+  }
+}

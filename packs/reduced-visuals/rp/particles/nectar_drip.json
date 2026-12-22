@@ -11,7 +11,7 @@
     "components": {
       "minecraft:emitter_lifetime_expression": {},
       "minecraft:emitter_rate_steady": {
-        "spawn_rate": "temp.rv_r = (Math.random(1, 4)); return temp.rv_r > 0 ? math.max(math.min(temp.rv_r, 1), temp.rv_r * 0.25) : 0;",
+        "spawn_rate": "temp.rv_r = (Math.random(1, 4)); return temp.rv_r > 0 ? temp.rv_r * 0.25 : 0;",
         "max_particles": 5
       },
       "minecraft:emitter_shape_point": {

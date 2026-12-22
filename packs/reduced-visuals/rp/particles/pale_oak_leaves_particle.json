@@ -14,7 +14,7 @@
       },
       "minecraft:emitter_lifetime_expression": {},
       "minecraft:emitter_rate_manual": {
-        "max_particles": 300
+        "max_particles": 60
       },
       "minecraft:emitter_shape_box": {
         "offset": [

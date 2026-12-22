@@ -277,7 +277,7 @@ export function buildReleaseNotes({ tag, packRecords, artifacts, changelogSectio
     "",
     "First-party Minecraft: Bedrock Edition `26.70` / Bedrock Dedicated Server (BDS) `1.26.70.3` add-ons by `ishikawamodz`.",
     "",
-    "- **One unified versioned file per pack:** Paired Behavior + Resource packs ship as `<pack>-vX.Y.Z.mcaddon`; standalone Behavior packs ship as `<pack>-vX.Y.Z.mcpack`.",
+    "- **One unified versioned file per pack:** Paired Behavior + Resource packs ship as `<pack>-vX.Y.Z.mcaddon`; standalone Behavior or Resource packs ship as `<pack>-vX.Y.Z.mcpack`.",
     "- **Zero experimental toggles required** on BDS or client worlds.",
     "- **Stable Script APIs only:** `@minecraft/server` `2.0.0`/`2.1.0` (zero `@minecraft/server-ui`, zero `-beta` dependencies, zero legacy `script_eval`).",
     '- **Vibrant Visuals PBR compatible:** Every Resource Pack declares `"capabilities": ["pbr"]` with `min_engine_version >= 1.21.120`.',

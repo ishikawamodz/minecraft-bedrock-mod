@@ -13,7 +13,7 @@
         "expiration_expression": 1
       },
       "minecraft:emitter_rate_instant": {
-        "num_particles": "temp.rv_n = (variable.num_particles); return temp.rv_n > 0 ? math.max(1, math.round(temp.rv_n * 0.15)) : 0;"
+        "num_particles": "temp.rv_s = (variable.num_particles) * 0.15; return temp.rv_s > 0 ? math.floor(temp.rv_s) + (math.random(0, 1) < (temp.rv_s - math.floor(temp.rv_s)) ? 1 : 0) : 0;"
       },
       "minecraft:emitter_shape_point": {
         "offset": [

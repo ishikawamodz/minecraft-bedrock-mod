@@ -67,6 +67,15 @@ const PACK_POLICIES = new Map([
   ["no-grief-creeper", DEFAULT_PACK_POLICY],
   ["torch-offhand", DEFAULT_PACK_POLICY],
   [
+    "fast-loading-screen",
+    Object.freeze({
+      allowUiOverrides: true,
+      allowVanillaParticles: false,
+      allowVanillaBlockTextures: false,
+      strictAnimations: true,
+    }),
+  ],
+  [
     "java-saturation",
     Object.freeze({
       allowUiOverrides: true,
@@ -693,10 +702,12 @@ export function checkXref(packsDir) {
       }
     }
 
-    // Validate ui/_ui_defs.json if present
+    // Validate ui/_ui_defs.json if present, plus direct vanilla ui/*.json overrides when allowed
+    const validatedUiFiles = new Set();
     const uiDefsPath = path.join(packDir, "ui", "_ui_defs.json");
     if (fs.existsSync(uiDefsPath)) {
       filesChecked += 1;
+      validatedUiFiles.add(path.resolve(uiDefsPath));
       try {
         const parsedUiDefs = parseJsonc(fs.readFileSync(uiDefsPath, "utf8"), uiDefsPath);
         if (!Array.isArray(parsedUiDefs?.ui_defs)) {
@@ -726,6 +737,7 @@ export function checkXref(packsDir) {
               continue;
             }
             filesChecked += 1;
+            validatedUiFiles.add(uiFullPath);
             try {
               parseJsonc(fs.readFileSync(uiFullPath, "utf8"), uiFullPath);
             } catch (err) {
@@ -735,6 +747,22 @@ export function checkXref(packsDir) {
         }
       } catch (err) {
         errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    if (policy.allowUiOverrides) {
+      const uiFiles = walkFiles(path.join(packDir, "ui"), (_f, n) => n.endsWith(".json"));
+      for (const uiFile of uiFiles) {
+        const resolvedUi = path.resolve(uiFile);
+        if (validatedUiFiles.has(resolvedUi)) {
+          continue;
+        }
+        filesChecked += 1;
+        try {
+          parseJsonc(fs.readFileSync(uiFile, "utf8"), uiFile);
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : String(err));
+        }
       }
     }
 

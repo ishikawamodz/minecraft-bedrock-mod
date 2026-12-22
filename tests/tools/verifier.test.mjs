@@ -1573,5 +1573,82 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
       }
     }
   });
+
+  it("verifies and packages standalone RP-only fast-loading-screen with direct vanilla ui/progress_screen.json (no _ui_defs.json) into versioned .mcpack with manifest.json at ZIP root", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      const distDir = path.join(tmp, "dist");
+
+      writeFile(
+        packsDir,
+        "fast-loading-screen/rp/manifest.json",
+        JSON.stringify(
+          {
+            format_version: 2,
+            header: {
+              name: "pack.name",
+              description: "pack.description",
+              uuid: crypto.randomUUID(),
+              version: [1, 0, 0],
+              min_engine_version: [1, 21, 120],
+            },
+            modules: [
+              {
+                type: "resources",
+                uuid: crypto.randomUUID(),
+                version: [1, 0, 0],
+              },
+            ],
+            capabilities: ["pbr"],
+          },
+          null,
+          2,
+        ),
+      );
+      writeFile(packsDir, "fast-loading-screen/rp/texts/languages.json", '["en_US"]\n');
+      writeFile(
+        packsDir,
+        "fast-loading-screen/rp/texts/en_US.lang",
+        "pack.name=Fast Loading Screen\npack.description=Test RP\n",
+      );
+      writeFile(packsDir, "fast-loading-screen/rp/pack_icon.png", createValidPng(64, 64));
+      writeFile(
+        packsDir,
+        "fast-loading-screen/rp/ui/progress_screen.json",
+        JSON.stringify({
+          namespace: "progress",
+          overworld_loading_progress_screen: {
+            load_screen_immediately: true,
+            $screen_content: "common.empty_panel",
+          },
+        }),
+      );
+
+      const mRes = checkManifests(packsDir);
+      assert.equal(mRes.ok, true, mRes.errors.join("\n"));
+
+      const xRes = checkXref(packsDir);
+      assert.equal(xRes.ok, true, xRes.errors.join("\n"));
+      assert.equal(xRes.filesChecked, 1, "direct ui/progress_screen.json must be checked without _ui_defs.json");
+
+      const pkgRes = packagePacks(packsDir, distDir);
+      assert.equal(pkgRes.ok, true, pkgRes.errors.join("\n"));
+      assert.equal(pkgRes.artifacts.length, 1);
+      assert.equal(path.basename(pkgRes.artifacts[0].file), "fast-loading-screen-v1.0.0.mcpack");
+      assert.equal(pkgRes.artifacts[0].kind, "mcpack");
+
+      const entries = listZipEntries(fs.readFileSync(pkgRes.artifacts[0].file)).map((e) => e.name).sort();
+      assert.deepEqual(entries, [
+        "manifest.json",
+        "pack_icon.png",
+        "texts/en_US.lang",
+        "texts/languages.json",
+        "ui/progress_screen.json",
+      ]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 

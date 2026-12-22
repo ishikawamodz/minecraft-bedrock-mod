@@ -11,7 +11,7 @@
     "components": {
       "minecraft:emitter_lifetime_once": {},
       "minecraft:emitter_rate_instant": {
-        "num_particles": "temp.rv_n = (variable.emitter_particles_count); return temp.rv_n > 0 ? math.min(6, math.max(1, math.round(temp.rv_n * 0.15))) : 0;"
+        "num_particles": "temp.rv_s = (variable.emitter_particles_count) * 0.15; return temp.rv_s > 0 ? math.min(6, math.floor(temp.rv_s) + (math.random(0, 1) < (temp.rv_s - math.floor(temp.rv_s)) ? 1 : 0)) : 0;"
       },
       "minecraft:emitter_shape_point": {
         "offset": [

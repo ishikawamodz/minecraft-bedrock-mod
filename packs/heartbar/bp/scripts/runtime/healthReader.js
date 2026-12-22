@@ -67,3 +67,22 @@ export function isPlayerSpectator(player) {
     return false;
   }
 }
+
+/**
+ * Safely checks whether an entity carries the `inanimate` type family
+ * (e.g., Villager News 1.1 companion entities attached to villagers).
+ *
+ * @param {any} entity
+ * @returns {boolean}
+ */
+export function isEntityInanimate(entity) {
+  if (!entity || !entity.isValid) {
+    return false;
+  }
+
+  try {
+    return Boolean(entity.getComponent("minecraft:type_family")?.hasTypeFamily("inanimate"));
+  } catch {
+    return false;
+  }
+}

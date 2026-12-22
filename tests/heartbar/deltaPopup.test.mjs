@@ -313,15 +313,35 @@ describe("deltaPopupLogic", () => {
       "minecraft:arrow",
       "ishihb:health_billboard",
     ]) {
+        assert.equal(
+          shouldEmitDeltaPopup({
+            typeId,
+            isInvisible: false,
+            nearestPlayerDistSq: 4,
+          }),
+          false,
+          `expected ${typeId} to never emit delta popups`,
+        );
+      }
+
+      // Inanimate companion entities (e.g., Villager News 1.1) must never emit delta popups
       assert.equal(
         shouldEmitDeltaPopup({
-          typeId,
+          typeId: "villagernews:companion",
           isInvisible: false,
+          isInanimate: true,
           nearestPlayerDistSq: 4,
         }),
         false,
-        `expected ${typeId} to never emit delta popups`,
       );
-    }
+      assert.equal(
+        shouldEmitDeltaPopup({
+          typeId: "minecraft:villager_v2",
+          isInvisible: false,
+          isInanimate: false,
+          nearestPlayerDistSq: 4,
+        }),
+        true,
+      );
+    });
   });
-});

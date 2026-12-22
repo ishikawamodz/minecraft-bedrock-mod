@@ -17,7 +17,7 @@
       },
       "minecraft:emitter_lifetime_expression": {},
       "minecraft:emitter_rate_manual": {
-        "max_particles": 300
+        "max_particles": 60
       },
       "minecraft:emitter_shape_box": {
         "offset": [
@@ -35,11 +35,11 @@
       "minecraft:particle_appearance_billboard": {
         "size": [
           {
-            "expression": "v.particle_random_1 > 0.5 ? 0.1 : 0.15",
+            "expression": "variable.particle_lifetime <= 0.0002 ? 0 : (v.particle_random_1 > 0.5 ? 0.1 : 0.15)",
             "version": 12
           },
           {
-            "expression": "v.particle_random_1 > 0.5 ? 0.1 : 0.15",
+            "expression": "variable.particle_lifetime <= 0.0002 ? 0 : (v.particle_random_1 > 0.5 ? 0.1 : 0.15)",
             "version": 12
           }
         ],
