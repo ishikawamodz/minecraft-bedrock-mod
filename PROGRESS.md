@@ -261,7 +261,7 @@
 - **Stage 3 — Script ESM & Imports:** PASS (25 scripts checked, 0 errors)
 - **Stage 4 — XRef, PNG & Molang:** PASS (38 PNGs, 207 asset files checked, 0 errors)
 - **Stage 5 — Unit Test Suite:** PASS (163/163 tests passed, 0 failed, 0 skipped)
-- **Stage 6 — Packaging & ZIP Readback:** PASS (6 versioned artifacts verified: `dist/fast-loading-screen-v1.0.0.mcpack` [5 entries, 1955 bytes], `dist/heartbar-v0.6.4.mcaddon` [53 entries, 39193 bytes], `dist/java-saturation-v1.1.3.mcaddon` [16 entries, 30854 bytes], `dist/no-grief-creeper-v1.1.1.mcpack` [6 entries, 4341 bytes], `dist/reduced-visuals-v1.3.3.mcaddon` [211 entries, 189252 bytes], `dist/torch-offhand-v1.2.1.mcpack` [7 entries, 11160 bytes])
+- **Stage 6 — Packaging & ZIP Readback:** PASS (6 versioned artifacts verified: `dist/fast-loading-screen-v1.0.0.mcpack` [5 entries, 4632 bytes], `dist/heartbar-v0.6.4.mcaddon` [53 entries, 39193 bytes], `dist/java-saturation-v1.1.3.mcaddon` [16 entries, 30854 bytes], `dist/no-grief-creeper-v1.1.1.mcpack` [6 entries, 4341 bytes], `dist/reduced-visuals-v1.3.3.mcaddon` [211 entries, 189252 bytes], `dist/torch-offhand-v1.2.1.mcpack` [7 entries, 11160 bytes])
 - **Release Generator (`npm run release:prepare -- --tag unreleased`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [Unreleased]`; 6/6 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
 
 ---

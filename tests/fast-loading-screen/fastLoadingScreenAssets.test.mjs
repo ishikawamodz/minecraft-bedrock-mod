@@ -61,8 +61,8 @@ describe("fast-loading-screen standalone RP 1.0.0 manifest & JSON-UI hygiene", (
 
     const pngCheck = validatePngFile(path.join(RP_DIR, "pack_icon.png"));
     assert.equal(pngCheck.ok, true, pngCheck.error);
-    assert.equal(pngCheck.width, 64);
-    assert.equal(pngCheck.height, 64);
+    assert.equal(pngCheck.width, 400);
+    assert.equal(pngCheck.height, 400);
   });
 
   it("includes ONLY surgical ui/progress_screen.json targeting the 4 terrain/dimension loading screens while omitting buggy UI files and preserving world_saving_progress_screen", () => {
