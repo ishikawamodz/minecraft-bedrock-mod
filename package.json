@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "6-pack first-party Bedrock 26.70 / BDS 1.26.70.3 add-on monorepo with zero-dependency verification and packaging.",
+  "description": "7-pack first-party Bedrock 26.70 / BDS 1.26.70.3 add-on monorepo with zero-dependency verification and packaging.",
   "author": "ishikawamodz",
   "engines": {
     "node": ">=20"

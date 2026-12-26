@@ -1,0 +1,401 @@
+/**
+ * Stable `world.beforeEvents.*` protection handlers.
+ *
+ * Restricted-execution discipline:
+ * Inside every beforeEvent callback, ONLY set `event.cancel = true` or
+ * `event.setImpactedBlocks(...)` synchronously. All player feedback is deferred
+ * via `system.run(...)` with rate limiting.
+ */
+
+import { EntityDamageCause, Player, system, world } from "@minecraft/server";
+import {
+  decideExplosionAction,
+  isBlockedBlockInteraction,
+  isBlockedEntityInteraction,
+  isNegativeEffect,
+  isOuterBufferBlockedItem,
+  isProtectedEntityFromDamage,
+  isProtectedZoneBlockedItemUse,
+} from "../core/protectionRules.js";
+import {
+  deferDenyFeedback,
+  evaluateWorldPosition,
+  isPlayerExempt,
+} from "./stateStore.js";
+
+/**
+ * Safely checks whether an entity is tamed via `minecraft:tameable`.
+ *
+ * @param {import("@minecraft/server").Entity} entity
+ * @returns {boolean}
+ */
+function isEntityTamed(entity) {
+  try {
+    return entity.getComponent("minecraft:tameable")?.isTamed === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Safely checks entity type families via `minecraft:type_family`.
+ *
+ * @param {import("@minecraft/server").Entity} entity
+ * @returns {{ isMonster: boolean, isPassiveFamily: boolean }}
+ */
+function inspectEntityFamilies(entity) {
+  try {
+    const tf = entity.getComponent("minecraft:type_family");
+    if (!tf || typeof tf.hasTypeFamily !== "function") {
+      return { isMonster: false, isPassiveFamily: false };
+    }
+    const isMonster = tf.hasTypeFamily("monster") === true;
+    const isPassiveFamily =
+      !isMonster &&
+      (tf.hasTypeFamily("villager") === true ||
+        tf.hasTypeFamily("wandering_trader") === true ||
+        tf.hasTypeFamily("animal") === true ||
+        tf.hasTypeFamily("passive") === true ||
+        tf.hasTypeFamily("fish") === true);
+    return { isMonster, isPassiveFamily };
+  } catch {
+    return { isMonster: false, isPassiveFamily: false };
+  }
+}
+
+/**
+ * Checks whether a non-player entity is protected from damage inside a spawn zone.
+ *
+ * @param {import("@minecraft/server").Entity} entity
+ * @returns {boolean}
+ */
+function isProtectedTargetEntity(entity) {
+  if (!entity || !entity.isValid) {
+    return false;
+  }
+  const isTamed = isEntityTamed(entity);
+  const { isMonster, isPassiveFamily } = inspectEntityFamilies(entity);
+  return isProtectedEntityFromDamage({
+    targetTypeId: entity.typeId,
+    isTamed,
+    isPassiveFamily,
+    isMonster,
+  });
+}
+
+/**
+ * Registers all stable `world.beforeEvents.*` protection handlers.
+ *
+ * @param {import("./stateStore.js").SpawnProtectionStateStore} stateStore
+ * @param {any} config
+ */
+export function registerProtectionHandlers(stateStore, config) {
+  // 1. Block breaking (including Bedrock block-based item frames & glow frames)
+  world.beforeEvents.playerBreakBlock.subscribe((event) => {
+    try {
+      const player = event.player;
+      if (!player || isPlayerExempt(player)) {
+        return;
+      }
+      const block = event.block;
+      if (!block) {
+        return;
+      }
+      const blockZone = evaluateWorldPosition(block.dimension.id, block.location, config);
+      if (blockZone.inside) {
+        event.cancel = true;
+        deferDenyFeedback(
+          player,
+          stateStore,
+          config,
+          "[Spawn Protection] You cannot break blocks inside the protected spawn zone.",
+        );
+      }
+    } catch {
+      // Never throw out of a beforeEvent handler
+    }
+  });
+
+  // 2. Block interaction (containers, frames, signs, beds, anchors, TNT, switches,
+  //    tool mutations, hazardous items inside zone; fluids/fire/pistons in outer buffer).
+  //    Harmless food/potion consumption while facing terrain blocks is NOT blocked.
+  world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
+    try {
+      const player = event.player;
+      if (!player || isPlayerExempt(player)) {
+        return;
+      }
+      const block = event.block;
+      if (!block) {
+        return;
+      }
+      const itemTypeId = event.itemStack?.typeId ?? "";
+      const blockZone = evaluateWorldPosition(block.dimension.id, block.location, config);
+
+      if (blockZone.inside) {
+        if (isBlockedBlockInteraction(block.typeId, itemTypeId)) {
+          event.cancel = true;
+          if (event.isFirstEvent) {
+            deferDenyFeedback(
+              player,
+              stateStore,
+              config,
+              "[Spawn Protection] That interaction is disabled inside the protected spawn zone.",
+            );
+          }
+        }
+        return;
+      }
+
+      if (blockZone.inOuterBuffer && isOuterBufferBlockedItem(itemTypeId)) {
+        event.cancel = true;
+        if (event.isFirstEvent) {
+          deferDenyFeedback(
+            player,
+            stateStore,
+            config,
+            "[Spawn Protection] Fluids, fire, and pistons are blocked along the spawn border.",
+          );
+        }
+      }
+    } catch {
+      // Never throw out of a beforeEvent handler
+    }
+  });
+
+  // 3. Entity interaction (villagers, passive/tamed mobs, armor stands, minecarts, boats,
+  //    and leash/shear/feed mutations).
+  world.beforeEvents.playerInteractWithEntity.subscribe((event) => {
+    try {
+      const player = event.player;
+      const target = event.target;
+      if (!player || !target || isPlayerExempt(player)) {
+        return;
+      }
+      const targetZone = evaluateWorldPosition(target.dimension.id, target.location, config);
+      const playerZone = evaluateWorldPosition(player.dimension.id, player.location, config);
+      if (!targetZone.inside && !playerZone.inside) {
+        return;
+      }
+      const isTamed = isEntityTamed(target);
+      const { isPassiveFamily } = inspectEntityFamilies(target);
+      const itemTypeId = event.itemStack?.typeId ?? "";
+
+      if (
+        isBlockedEntityInteraction({
+          targetTypeId: target.typeId,
+          itemTypeId,
+          isTamed,
+          isPassiveFamily,
+        })
+      ) {
+        event.cancel = true;
+        deferDenyFeedback(
+          player,
+          stateStore,
+          config,
+          "[Spawn Protection] You cannot interact with protected entities inside spawn.",
+        );
+      }
+    } catch {
+      // Never throw out of a beforeEvent handler
+    }
+  });
+
+  // 4. Item use (hazardous/entity-spawning/projectile items inside zone; fluids/fire/pistons
+  //    in outer buffer). Ender Pearls, food, and drinkable potions remain allowed.
+  world.beforeEvents.itemUse.subscribe((event) => {
+    try {
+      const source = event.source;
+      if (!(source instanceof Player) || isPlayerExempt(source)) {
+        return;
+      }
+      const itemTypeId = event.itemStack?.typeId ?? "";
+      if (!itemTypeId) {
+        return;
+      }
+      const zone = evaluateWorldPosition(source.dimension.id, source.location, config);
+
+      if (zone.inside && isProtectedZoneBlockedItemUse(itemTypeId)) {
+        event.cancel = true;
+        deferDenyFeedback(
+          source,
+          stateStore,
+          config,
+          "[Spawn Protection] That item cannot be used inside the protected spawn zone.",
+        );
+        return;
+      }
+
+      if (zone.inOuterBuffer && isOuterBufferBlockedItem(itemTypeId)) {
+        event.cancel = true;
+        deferDenyFeedback(
+          source,
+          stateStore,
+          config,
+          "[Spawn Protection] Fluids, fire, and pistons are blocked along the spawn border.",
+        );
+      }
+    } catch {
+      // Never throw out of a beforeEvent handler
+    }
+  });
+
+  // 5. Explosions (composes cleanly with `no-grief-creeper`):
+  //    - Cancel if source is inside zone OR sourceless (bed/anchor) with all impacted blocks inside.
+  //    - Otherwise filter impacted blocks with `setImpactedBlocks(filtered)` when partial overlap occurs.
+  world.beforeEvents.explosion.subscribe((event) => {
+    try {
+      const dimension = event.dimension;
+      if (!dimension) {
+        return;
+      }
+      const dimId = dimension.id;
+      const impacted = event.getImpactedBlocks();
+      const filtered = [];
+      for (let i = 0; i < impacted.length; i++) {
+        const block = impacted[i];
+        if (!evaluateWorldPosition(dimId, block.location, config).inside) {
+          filtered.push(block);
+        }
+      }
+
+      const hasSource = Boolean(event.source);
+      let sourceInZone = false;
+      if (hasSource) {
+        try {
+          sourceInZone = evaluateWorldPosition(dimId, event.source.location, config).inside;
+        } catch {
+          sourceInZone = false;
+        }
+      }
+
+      const action = decideExplosionAction({
+        sourceInZone,
+        hasSource,
+        impactedCount: impacted.length,
+        filteredCount: filtered.length,
+      });
+
+      if (action === "cancel") {
+        event.cancel = true;
+      } else if (action === "filter") {
+        event.setImpactedBlocks(filtered);
+      }
+    } catch {
+      // Never throw out of a beforeEvent handler
+    }
+  });
+
+  // 6. Damage & bidirectional PvP protection (stable in @minecraft/server >= 2.6.0).
+  world.beforeEvents.entityHurt.subscribe((event) => {
+    try {
+      const hurtEntity = event.hurtEntity;
+      if (!hurtEntity || !hurtEntity.isValid) {
+        return;
+      }
+
+      const damageSource = event.damageSource;
+      const cause = damageSource?.cause;
+      const isUnstoppableCause =
+        cause === EntityDamageCause.void || cause === EntityDamageCause.selfDestruct;
+
+      // Protect players during transfer / fall grace or inside any enabled protected zone
+      if (hurtEntity instanceof Player) {
+        if (!isUnstoppableCause) {
+          if (
+            stateStore.isTransferPending(hurtEntity) ||
+            stateStore.hasFallGrace(hurtEntity.id, system.currentTick)
+          ) {
+            event.cancel = true;
+            return;
+          }
+
+          const victimZone = evaluateWorldPosition(
+            hurtEntity.dimension.id,
+            hurtEntity.location,
+            config,
+          );
+          if (victimZone.inside) {
+            event.cancel = true;
+            return;
+          }
+        }
+      }
+
+      // Bidirectional guard: block non-exempt attackers standing inside spawn from hurting
+      // any player or protected entity even if the target stands outside (499 -> 501).
+      const attacker = damageSource?.damagingEntity;
+      const attackerIsNonExemptPlayer = attacker instanceof Player && !isPlayerExempt(attacker);
+
+      if (attackerIsNonExemptPlayer) {
+        const attackerZone = evaluateWorldPosition(
+          attacker.dimension.id,
+          attacker.location,
+          config,
+        );
+        if (attackerZone.inside) {
+          if (hurtEntity instanceof Player || isProtectedTargetEntity(hurtEntity)) {
+            event.cancel = true;
+            deferDenyFeedback(
+              attacker,
+              stateStore,
+              config,
+              "[Spawn Protection] Combat is disabled inside the protected spawn zone.",
+            );
+            return;
+          }
+        }
+      }
+
+      // Protect villagers, passive mobs, tamed pets, armor stands, and paintings inside spawn
+      if (!(hurtEntity instanceof Player) && !isUnstoppableCause) {
+        const targetZone = evaluateWorldPosition(
+          hurtEntity.dimension.id,
+          hurtEntity.location,
+          config,
+        );
+        if (targetZone.inside && isProtectedTargetEntity(hurtEntity)) {
+          if (attackerIsNonExemptPlayer) {
+            event.cancel = true;
+            deferDenyFeedback(
+              attacker,
+              stateStore,
+              config,
+              "[Spawn Protection] Protected entities cannot be harmed inside spawn.",
+            );
+            return;
+          }
+          if (
+            !(attacker instanceof Player) &&
+            (cause === EntityDamageCause.blockExplosion ||
+              cause === EntityDamageCause.entityExplosion)
+          ) {
+            event.cancel = true;
+          }
+        }
+      }
+    } catch {
+      // Never throw out of a beforeEvent handler
+    }
+  });
+
+  // 7. Debuff protection on players inside enabled protected zones.
+  world.beforeEvents.effectAdd.subscribe((event) => {
+    try {
+      const entity = event.entity;
+      if (!(entity instanceof Player) || !entity.isValid) {
+        return;
+      }
+      if (!isNegativeEffect(event.effectType)) {
+        return;
+      }
+      const zone = evaluateWorldPosition(entity.dimension.id, entity.location, config);
+      if (zone.inside) {
+        event.cancel = true;
+      }
+    } catch {
+      // Never throw out of a beforeEvent handler
+    }
+  });
+}
