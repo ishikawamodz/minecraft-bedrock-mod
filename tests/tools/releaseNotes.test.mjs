@@ -64,9 +64,9 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     assert.equal(buildSha256Sums([]), "");
   });
 
-  it("collectPackMetadata and expectedArtifactNames match all 6 live first-party packs with versioned filenames", () => {
+  it("collectPackMetadata and expectedArtifactNames match all 7 live first-party packs with versioned filenames", () => {
     const records = collectPackMetadata(LIVE_PACKS_DIR);
-    assert.equal(records.length, 6);
+    assert.equal(records.length, 7);
     assert.deepEqual(
       records.map((r) => r.slug),
       [
@@ -75,6 +75,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
         "java-saturation",
         "no-grief-creeper",
         "reduced-visuals",
+        "spawn-protection",
         "torch-offhand",
       ],
     );
@@ -128,6 +129,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       versionString: "10.7.1",
     });
 
+    assert.deepEqual(bySlug.get("spawn-protection").bp, {
+      uuid: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
+      version: [1, 0, 0],
+      versionString: "1.0.0",
+    });
+    assert.equal(bySlug.get("spawn-protection").rp, null);
+
     assert.deepEqual(bySlug.get("torch-offhand").bp, {
       uuid: "3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a",
       version: [1, 2, 2],
@@ -142,6 +150,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "java-saturation-v1.1.3.mcaddon",
       "no-grief-creeper-v1.1.1.mcpack",
       "reduced-visuals-v1.3.4.mcaddon",
+      "spawn-protection-v1.0.0.mcpack",
       "torch-offhand-v1.2.2.mcpack",
     ]);
   });
@@ -223,7 +232,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     const records = collectPackMetadata(LIVE_PACKS_DIR);
     const { worldBehaviorPacks, worldResourcePacks } = buildBdsWorldPackConfigs(records);
 
-    assert.equal(worldBehaviorPacks.length, 5);
+    assert.equal(worldBehaviorPacks.length, 6);
     assert.equal(worldResourcePacks.length, 4);
 
     for (const entry of [...worldBehaviorPacks, ...worldResourcePacks]) {
@@ -266,13 +275,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 });
 
 describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration", () => {
-  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md with injected changelog for exact 6 versioned archives and rejects missing or stale archives", () => {
+  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md with injected changelog for exact 7 versioned archives and rejects missing or stale archives", () => {
     const tmp = makeTempDir();
     try {
       const distDir = path.join(tmp, "dist");
       const pkg = packagePacks(LIVE_PACKS_DIR, distDir);
       assert.equal(pkg.ok, true, pkg.errors.join("\n"));
-      assert.equal(pkg.artifacts.length, 6);
+      assert.equal(pkg.artifacts.length, 7);
 
       const res = generateReleaseArtifacts({
         packsDir: LIVE_PACKS_DIR,
@@ -281,7 +290,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       });
 
       assert.equal(res.tag, "v1.1.0");
-      assert.equal(res.artifactCount, 6);
+      assert.equal(res.artifactCount, 7);
       assert.equal(fs.existsSync(res.sumsPath), true);
       assert.equal(fs.existsSync(res.notesPath), true);
       assert.ok(
@@ -300,7 +309,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
 
       // Verify every line in SHA256SUMS.txt matches actual file digest
       const sumLines = sumsText.trim().split("\n");
-      assert.equal(sumLines.length, 6);
+      assert.equal(sumLines.length, 7);
       for (const line of sumLines) {
         const match = line.match(/^([0-9a-f]{64})  (.+)$/);
         assert.ok(match, `Invalid SHA256SUMS line: ${line}`);
@@ -321,6 +330,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       assert.ok(notesText.includes("world_resource_packs.json"));
       assert.ok(notesText.includes('"pack_id": "983ebe03-b935-4911-ad9d-ca1b8222ea68"'));
       assert.ok(notesText.includes('"pack_id": "4b9fe4ee-4cbd-4515-be3c-e28131d26028"'));
+      assert.ok(notesText.includes('"pack_id": "81ad2f86-e04e-4c50-8e14-399d48144ab9"'));
 
       // Also verify pure buildReleaseNotes matches generated output
       assert.equal(
@@ -386,7 +396,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       assert.equal(fs.existsSync(staleSums), false, "stale SHA256SUMS.txt must be deleted");
       assert.equal(fs.existsSync(staleNotes), false, "stale RELEASE_NOTES.md must be deleted");
       assert.equal(fs.existsSync(staleArchive), false, "stale .mcpack must be deleted");
-      assert.equal(pkg.artifacts.length, 6);
+      assert.equal(pkg.artifacts.length, 7);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
