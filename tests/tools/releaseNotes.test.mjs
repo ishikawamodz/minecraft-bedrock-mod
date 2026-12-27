@@ -131,13 +131,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("spawn-protection").bp, {
       uuid: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
-      version: [1, 1, 0],
-      versionString: "1.1.0",
+      version: [1, 1, 1],
+      versionString: "1.1.1",
     });
     assert.deepEqual(bySlug.get("spawn-protection").rp, {
       uuid: "8c2ac0b2-aaff-4967-be8f-90746662df37",
-      version: [1, 0, 0],
-      versionString: "1.0.0",
+      version: [1, 0, 1],
+      versionString: "1.0.1",
     });
 
     assert.deepEqual(bySlug.get("torch-offhand").bp, {
@@ -154,7 +154,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "java-saturation-v1.1.3.mcaddon",
       "no-grief-creeper-v1.1.1.mcpack",
       "reduced-visuals-v1.3.4.mcaddon",
-      "spawn-protection-v1.1.0.mcaddon",
+      "spawn-protection-v1.1.1.mcaddon",
       "torch-offhand-v1.2.2.mcpack",
     ]);
   });
@@ -265,7 +265,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldResourcePacks[4], {
       pack_id: "8c2ac0b2-aaff-4967-be8f-90746662df37",
-      version: [1, 0, 0],
+      version: [1, 0, 1],
     });
   });
 

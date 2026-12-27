@@ -337,13 +337,14 @@ export function generateExpandingYWindow(startY, minY, maxY) {
 /**
  * Computes structured, corner-deduplicated, strictly bounded grid points along the
  * nearest border face(s) (`center +/- (radius + 0.5)`) when a player is within
- * `activationDistance` of an enabled protected zone perimeter.
+ * `viewDistance` (or legacy `activationDistance`) of an enabled protected zone perimeter.
  *
  * @param {{
  *   location: { x: number, y: number, z: number },
  *   center: { x: number, z: number },
  *   radius: number,
- *   activationDistance: number,
+ *   viewDistance?: number,
+ *   activationDistance?: number,
  *   maxParticles: number,
  *   spacing?: number,
  *   halfSpan?: number,
@@ -357,25 +358,28 @@ export function computeBorderParticlePoints({
   location,
   center,
   radius,
+  viewDistance,
   activationDistance,
   maxParticles,
-  spacing = 2.0,
-  halfSpan = 8,
-  rowOffsets = [1.0, 2.6],
+  spacing = 3.0,
+  halfSpan = 14,
+  rowOffsets = [0.5, 2.8, 5.1],
   minY = -64,
   maxY = 320,
 }) {
+  const triggerDistance =
+    typeof viewDistance === "number" ? viewDistance : (activationDistance ?? 28);
   const cap = Math.max(0, Math.floor(maxParticles));
-  if (cap === 0 || radius <= 0 || activationDistance <= 0) {
+  if (cap === 0 || radius <= 0 || triggerDistance <= 0) {
     return [];
   }
 
   const dist = chebyshevDistance(location, center);
-  if (Math.abs(dist - radius) > activationDistance) {
+  if (Math.abs(dist - radius) > triggerDistance) {
     return [];
   }
 
-  const step = Math.max(0.5, Number(spacing) || 2.0);
+  const step = Math.max(0.5, Number(spacing) || 3.0);
   const span = Math.max(0, Number(halfSpan) || 0);
   const edgeOffset = radius + 0.5;
   const minBoundX = center.x - edgeOffset;
@@ -384,16 +388,16 @@ export function computeBorderParticlePoints({
   const maxBoundZ = center.z + edgeOffset;
 
   const edges = [];
-  if (Math.abs(location.x - maxBoundX) <= activationDistance + 0.5) {
+  if (Math.abs(location.x - maxBoundX) <= triggerDistance + 0.5) {
     edges.push({ axis: "x", fixed: maxBoundX, along: location.z, clampMin: minBoundZ, clampMax: maxBoundZ });
   }
-  if (Math.abs(location.x - minBoundX) <= activationDistance + 0.5) {
+  if (Math.abs(location.x - minBoundX) <= triggerDistance + 0.5) {
     edges.push({ axis: "x", fixed: minBoundX, along: location.z, clampMin: minBoundZ, clampMax: maxBoundZ });
   }
-  if (Math.abs(location.z - maxBoundZ) <= activationDistance + 0.5) {
+  if (Math.abs(location.z - maxBoundZ) <= triggerDistance + 0.5) {
     edges.push({ axis: "z", fixed: maxBoundZ, along: location.x, clampMin: minBoundX, clampMax: maxBoundX });
   }
-  if (Math.abs(location.z - minBoundZ) <= activationDistance + 0.5) {
+  if (Math.abs(location.z - minBoundZ) <= triggerDistance + 0.5) {
     edges.push({ axis: "z", fixed: minBoundZ, along: location.x, clampMin: minBoundX, clampMax: maxBoundX });
   }
 
@@ -401,7 +405,7 @@ export function computeBorderParticlePoints({
     return [];
   }
 
-  const rows = Array.isArray(rowOffsets) && rowOffsets.length > 0 ? rowOffsets : [1.0, 2.6];
+  const rows = Array.isArray(rowOffsets) && rowOffsets.length > 0 ? rowOffsets : [0.5, 2.8, 5.1];
   const yValues = [];
   const seenY = new Set();
   for (let i = 0; i < rows.length; i++) {

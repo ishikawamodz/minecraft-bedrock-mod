@@ -285,10 +285,10 @@
 | `packs/reduced-visuals/bp` | BP `script` Module | `1.3.4` (`[1, 3, 4]`) | `2ab2d270-3196-4082-90de-6522e75bb2ed` |
 | `packs/reduced-visuals/rp` | RP Header | `10.7.1` (`[10, 7, 1]`) | `d94c08d0-020c-4110-b5f3-73de83ca8047` |
 | `packs/reduced-visuals/rp` | RP `resources` Module | `10.7.1` (`[10, 7, 1]`) | `4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b` |
-| `packs/spawn-protection/bp` | BP Header | `1.1.0` (`[1, 1, 0]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
-| `packs/spawn-protection/bp` | BP `script` Module | `1.1.0` (`[1, 1, 0]`) | `78793453-598a-4835-80a4-5df089828a30` |
-| `packs/spawn-protection/rp` | RP Header | `1.0.0` (`[1, 0, 0]`) | `8c2ac0b2-aaff-4967-be8f-90746662df37` |
-| `packs/spawn-protection/rp` | RP `resources` Module | `1.0.0` (`[1, 0, 0]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
+| `packs/spawn-protection/bp` | BP Header | `1.1.1` (`[1, 1, 1]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
+| `packs/spawn-protection/bp` | BP `script` Module | `1.1.1` (`[1, 1, 1]`) | `78793453-598a-4835-80a4-5df089828a30` |
+| `packs/spawn-protection/rp` | RP Header | `1.0.1` (`[1, 0, 1]`) | `8c2ac0b2-aaff-4967-be8f-90746662df37` |
+| `packs/spawn-protection/rp` | RP `resources` Module | `1.0.1` (`[1, 0, 1]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
 | `packs/torch-offhand/bp` | BP Header | `1.2.2` (`[1, 2, 2]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
 | `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.2.2` (`[1, 2, 2]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
 
@@ -301,7 +301,7 @@
 - **Stage 3 — Script ESM & Imports:** PASS (34 scripts checked, 0 errors)
 - **Stage 4 — XRef, PNG & Molang:** PASS (41 PNGs, 210 asset files checked, 0 errors)
 - **Stage 5 — Unit Test Suite:** PASS (183/183 tests passed, 0 failed, 0 skipped)
-- **Stage 6 — Packaging & ZIP Readback:** PASS (7 versioned artifacts verified: `dist/fast-loading-screen-v1.0.1.mcpack` [5 entries, 4588 bytes], `dist/heartbar-v0.6.4.mcaddon` [53 entries, 39193 bytes], `dist/java-saturation-v1.1.3.mcaddon` [16 entries, 30854 bytes], `dist/no-grief-creeper-v1.1.1.mcpack` [6 entries, 4341 bytes], `dist/reduced-visuals-v1.3.4.mcaddon` [211 entries, 189253 bytes], `dist/spawn-protection-v1.1.0.mcaddon` [21 entries, 38753 bytes], `dist/torch-offhand-v1.2.2.mcpack` [7 entries, 11108 bytes])
+- **Stage 6 — Packaging & ZIP Readback:** PASS (7 versioned artifacts verified: `dist/fast-loading-screen-v1.0.1.mcpack`, `dist/heartbar-v0.6.4.mcaddon`, `dist/java-saturation-v1.1.3.mcaddon`, `dist/no-grief-creeper-v1.1.1.mcpack`, `dist/reduced-visuals-v1.3.4.mcaddon`, `dist/spawn-protection-v1.1.1.mcaddon`, `dist/torch-offhand-v1.2.2.mcpack`)
 - **Release Generator (`npm run release:prepare -- --tag v1.3.0`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [Unreleased]`; 7/7 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
 
 ---

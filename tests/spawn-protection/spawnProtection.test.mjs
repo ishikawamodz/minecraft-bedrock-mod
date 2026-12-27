@@ -55,6 +55,8 @@ import {
   normalizeGameMode,
   shouldApplyRollingBuff,
   shouldCancelBlockInteraction,
+  shouldGrantEntryBuffs,
+  shouldRefreshSpawnBuff,
 } from "../../packs/spawn-protection/bp/scripts/core/protectionRules.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -98,6 +100,8 @@ describe("spawn-protection config.js defaults", () => {
 
     assert.equal(CONFIG.buffs.enabled, true);
     assert.equal(CONFIG.buffs.refreshIntervalTicks, 400);
+    assert.equal(CONFIG.buffs.entryCooldownTicks, 400);
+    assert.equal(CONFIG.buffs.refreshThresholdTicks, 420);
     assert.equal(CONFIG.buffs.durationTicks, 600);
     assert.equal(CONFIG.buffs.showParticles, false);
     assert.deepEqual(CONFIG.buffs.effects, [
@@ -111,24 +115,24 @@ describe("spawn-protection config.js defaults", () => {
     assert.equal(CONFIG.hud.keepaliveTicks, 20);
 
     assert.equal(CONFIG.joinGuide.enabled, true);
-    assert.equal(CONFIG.joinGuide.firstDelayTicks, 30);
-    assert.equal(CONFIG.joinGuide.secondDelayTicks, 70);
+    assert.equal(CONFIG.joinGuide.firstDelayTicks, 80);
+    assert.equal(CONFIG.joinGuide.secondDelayTicks, 120);
 
     assert.equal(CONFIG.visualBorder.enabled, true);
-    assert.equal(CONFIG.visualBorder.activationDistance, 16);
+    assert.equal(CONFIG.visualBorder.viewDistance, 28);
     assert.equal(CONFIG.visualBorder.particleId, "ishisp:border_marker");
-    assert.equal(CONFIG.visualBorder.primaryIntervalTicks, 8);
-    assert.equal(CONFIG.visualBorder.primaryMaxParticles, 24);
-    assert.equal(CONFIG.visualBorder.primarySpacing, 2.0);
-    assert.equal(CONFIG.visualBorder.primaryHalfSpan, 8);
-    assert.deepEqual(CONFIG.visualBorder.primaryRowOffsets, [1.0, 2.6]);
+    assert.equal(CONFIG.visualBorder.intervalTicks, 10);
+    assert.equal(CONFIG.visualBorder.primaryMaxParticles, 36);
+    assert.equal(CONFIG.visualBorder.primarySpacing, 3.0);
+    assert.equal(CONFIG.visualBorder.primaryHalfSpan, 14);
+    assert.deepEqual(CONFIG.visualBorder.primaryRowOffsets, [0.5, 2.8, 5.1]);
     assert.equal(CONFIG.visualBorder.dualFallbackEnabled, true);
     assert.equal(CONFIG.visualBorder.fallbackParticleId, "minecraft:rising_border_dust_particle");
-    assert.equal(CONFIG.visualBorder.fallbackIntervalTicks, 12);
-    assert.equal(CONFIG.visualBorder.fallbackMaxParticles, 8);
+    assert.equal(CONFIG.visualBorder.fallbackIntervalTicks, 14);
+    assert.equal(CONFIG.visualBorder.fallbackMaxParticles, 16);
     assert.equal(CONFIG.visualBorder.fallbackSpacing, 4.0);
-    assert.equal(CONFIG.visualBorder.fallbackHalfSpan, 8);
-    assert.deepEqual(CONFIG.visualBorder.fallbackRowOffsets, [1.6]);
+    assert.equal(CONFIG.visualBorder.fallbackHalfSpan, 12);
+    assert.deepEqual(CONFIG.visualBorder.fallbackRowOffsets, [1.0, 3.5]);
 
     assert.equal(CONFIG.guidance.denyMessageCooldownTicks, 40);
 
@@ -297,68 +301,69 @@ describe("spawn-protection core/zoneMath.js", () => {
     assert.deepEqual(midWindow.slice(0, 5), [64, 65, 63, 66, 62]);
   });
 
-  it("builds structured, corner-deduplicated border wall grids strictly capped for primary RP and vanilla fallback", () => {
+  it("builds structured, corner-deduplicated border wall grids strictly capped for primary RP (3 rows, <=36) and vanilla fallback (2 rows, <=16)", () => {
     const farPoints = computeBorderParticlePoints({
       location: { x: 100, y: 70, z: 100 },
       center: { x: 0, z: 0 },
       radius: 500,
-      activationDistance: 16,
-      maxParticles: 24,
-      spacing: 2.0,
-      halfSpan: 8,
-      rowOffsets: [1.0, 2.6],
+      viewDistance: 28,
+      maxParticles: 36,
+      spacing: 3.0,
+      halfSpan: 14,
+      rowOffsets: [0.5, 2.8, 5.1],
     });
     assert.equal(farPoints.length, 0);
 
-    // Straight wall near x = 500 -> grid points sit on x = 500.5 across 2 eye-level rows (71.0, 72.6)
+    // Triggers at 26 blocks from border (within 28-block viewDistance) with 3 vertical rows (70.5, 72.8, 75.1)
     const wallPoints = computeBorderParticlePoints({
-      location: { x: 495, y: 70, z: 10 },
+      location: { x: 474, y: 70, z: 10 },
       center: { x: 0, z: 0 },
       radius: 500,
-      activationDistance: 16,
-      maxParticles: 24,
-      spacing: 2.0,
-      halfSpan: 8,
-      rowOffsets: [1.0, 2.6],
+      viewDistance: 28,
+      maxParticles: 36,
+      spacing: 3.0,
+      halfSpan: 14,
+      rowOffsets: [0.5, 2.8, 5.1],
     });
-    assert.ok(wallPoints.length > 0 && wallPoints.length <= 24);
+    assert.ok(wallPoints.length > 0 && wallPoints.length <= 36);
+    const distinctRows = new Set(wallPoints.map((pt) => pt.y));
+    assert.deepEqual([...distinctRows].sort((a, b) => a - b), [70.5, 72.8, 75.1]);
     for (const pt of wallPoints) {
       assert.equal(pt.x, 500.5);
-      assert.ok(pt.y === 71 || pt.y === 72.6);
-      assert.ok(pt.z >= 2 && pt.z <= 18);
+      assert.ok(pt.z >= -4 && pt.z <= 24);
     }
 
-    // Corner near (500, 500): deduplicated at corner and strictly <= 24 for primary
+    // Corner near (500, 500): deduplicated at corner and strictly <= 36 for primary
     const cornerPrimary = computeBorderParticlePoints({
       location: { x: 498, y: 70, z: 498 },
       center: { x: 0, z: 0 },
       radius: 500,
-      activationDistance: 16,
-      maxParticles: 24,
-      spacing: 2.0,
-      halfSpan: 8,
-      rowOffsets: [1.0, 2.6],
+      viewDistance: 28,
+      maxParticles: 36,
+      spacing: 3.0,
+      halfSpan: 14,
+      rowOffsets: [0.5, 2.8, 5.1],
     });
-    assert.ok(cornerPrimary.length > 0 && cornerPrimary.length <= 24);
+    assert.ok(cornerPrimary.length > 0 && cornerPrimary.length <= 36);
     const keys = new Set(cornerPrimary.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)}`));
     assert.equal(keys.size, cornerPrimary.length, "corner points must be deduplicated");
     assert.ok(cornerPrimary.some((p) => p.x === 500.5), "should include +X face");
     assert.ok(cornerPrimary.some((p) => p.z === 500.5), "should include +Z face");
 
-    // Vanilla fallback: sparse 4.0 spacing, single row (71.6), capped <= 8
+    // Vanilla fallback: sparse 4.0 spacing, +/-12 span, 2 rows (71.0, 73.5), capped <= 16
     const cornerFallback = computeBorderParticlePoints({
       location: { x: 498, y: 70, z: 498 },
       center: { x: 0, z: 0 },
       radius: 500,
-      activationDistance: 16,
-      maxParticles: 8,
+      viewDistance: 28,
+      maxParticles: 16,
       spacing: 4.0,
-      halfSpan: 8,
-      rowOffsets: [1.6],
+      halfSpan: 12,
+      rowOffsets: [1.0, 3.5],
     });
-    assert.ok(cornerFallback.length > 0 && cornerFallback.length <= 8);
+    assert.ok(cornerFallback.length > 0 && cornerFallback.length <= 16);
     for (const pt of cornerFallback) {
-      assert.equal(pt.y, 71.6);
+      assert.ok(pt.y === 71 || pt.y === 73.5);
     }
   });
 });
@@ -742,12 +747,100 @@ describe("spawn-protection core/protectionRules.js", () => {
     );
   });
 
-  it("preserves stronger or > 600-tick buffs and composes explosion filtering cleanly", () => {
+  it("preserves stronger or > 600-tick buffs, enforces entry bounce/milk rules and 420-tick refresh threshold, and composes explosion filtering cleanly", () => {
     assert.equal(shouldApplyRollingBuff(null, 1, 600), true);
     assert.equal(shouldApplyRollingBuff({ amplifier: 1, duration: 200 }, 1, 600), true);
     assert.equal(shouldApplyRollingBuff({ amplifier: 1, duration: 600 }, 1, 600), true);
     assert.equal(shouldApplyRollingBuff({ amplifier: 1, duration: 601 }, 1, 600), false);
     assert.equal(shouldApplyRollingBuff({ amplifier: 2, duration: 100 }, 1, 600), false);
+
+    // Entry buff decision: first entry allowed
+    assert.equal(
+      shouldGrantEntryBuffs({
+        currentTick: 100,
+        lastEntryBuffTick: null,
+        cooldownTicks: 400,
+        hasAllSpawnBuffs: false,
+      }),
+      true,
+    );
+    // Border bounce < 20s (400 ticks) while still holding all buffs -> blocked
+    assert.equal(
+      shouldGrantEntryBuffs({
+        currentTick: 499,
+        lastEntryBuffTick: 100,
+        cooldownTicks: 400,
+        hasAllSpawnBuffs: true,
+      }),
+      false,
+    );
+    // Border bounce >= 20s (400 ticks) -> allowed
+    assert.equal(
+      shouldGrantEntryBuffs({
+        currentTick: 500,
+        lastEntryBuffTick: 100,
+        cooldownTicks: 400,
+        hasAllSpawnBuffs: true,
+      }),
+      true,
+    );
+    // Milk-cleared re-entry (< 20s) -> allowed immediately, then subsequent bounce throttled
+    assert.equal(
+      shouldGrantEntryBuffs({
+        currentTick: 150,
+        lastEntryBuffTick: 100,
+        cooldownTicks: 400,
+        hasAllSpawnBuffs: false,
+      }),
+      true,
+    );
+    assert.equal(
+      shouldGrantEntryBuffs({
+        currentTick: 200,
+        lastEntryBuffTick: 150,
+        cooldownTicks: 400,
+        hasAllSpawnBuffs: true,
+      }),
+      false,
+    );
+
+    // Global 400-tick refresh threshold (<= 420 refreshed, > 420 skipped, stronger preserved, missing refreshed)
+    assert.equal(
+      shouldRefreshSpawnBuff({
+        existingAmplifier: null,
+        existingDuration: null,
+        desiredAmplifier: 1,
+        refreshThresholdTicks: 420,
+      }),
+      true,
+    );
+    assert.equal(
+      shouldRefreshSpawnBuff({
+        existingAmplifier: 1,
+        existingDuration: 420,
+        desiredAmplifier: 1,
+        refreshThresholdTicks: 420,
+      }),
+      true,
+    );
+    assert.equal(
+      shouldRefreshSpawnBuff({
+        existingAmplifier: 1,
+        existingDuration: 421,
+        desiredAmplifier: 1,
+        refreshThresholdTicks: 420,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldRefreshSpawnBuff({
+        existingAmplifier: 2,
+        existingDuration: 100,
+        desiredAmplifier: 1,
+        refreshThresholdTicks: 420,
+      }),
+      false,
+    );
 
     assert.equal(
       decideExplosionAction({ sourceInZone: true, hasSource: true, impactedCount: 5, filteredCount: 5 }),
@@ -930,15 +1023,15 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     const [major, minor] = serverDep.version.split(".").map(Number);
     assert.ok(major > 2 || (major === 2 && minor >= 6), `Expected >= 2.6.0, got ${serverDep.version}`);
 
-    assert.deepEqual(bpManifest.header.version, [1, 1, 0]);
-    assert.deepEqual(bpManifest.modules[0].version, [1, 1, 0]);
+    assert.deepEqual(bpManifest.header.version, [1, 1, 1]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 1, 1]);
 
     const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
     assert.ok(rpDep, "BP must depend on paired RP header UUID");
-    assert.deepEqual(rpDep.version, [1, 0, 0]);
+    assert.deepEqual(rpDep.version, [1, 0, 1]);
 
     assert.equal(rpManifest.format_version, 2);
-    assert.deepEqual(rpManifest.header.version, [1, 0, 0]);
+    assert.deepEqual(rpManifest.header.version, [1, 0, 1]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest.header, false);
@@ -954,13 +1047,16 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     assert.ok(commandsSrc.includes("executeLocalUnstuck"));
     assert.ok(commandsSrc.includes("safeReturnToOverworldSpawn"));
 
-    // Confirm buffs are never forcibly stripped on exit and Nether unstuck never uses getTopmostBlock
+    // Confirm buffs are never forcibly stripped on exit, demand-driven loop & empty-zone early-exits exist, and Nether unstuck never uses getTopmostBlock
     const loopsSrc = fs.readFileSync(
       path.join(PACK_BP_DIR, "scripts/runtime/worldLoops.js"),
       "utf8",
     );
     assert.equal(loopsSrc.includes("removeEffect"), false, "buffs must fade naturally on exit");
     assert.ok(loopsSrc.includes("event.initialSpawn === true"), "join guide must gate strictly on initialSpawn");
+    assert.ok(loopsSrc.includes("let buffIntervalId = null;"), "buff loop must be demand-driven");
+    assert.ok(loopsSrc.includes("stateStore.insideSpawnPlayerIds.size === 0"), "must early-exit when spawn is empty");
+    assert.ok(loopsSrc.includes("stateStore.nearBorderPlayerIds.size === 0"), "must early-exit border pulse when no player is near border");
 
     const safeTpSrc = fs.readFileSync(
       path.join(PACK_BP_DIR, "scripts/runtime/safeTeleport.js"),
@@ -1021,8 +1117,9 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     assert.equal("minecraft:particle_appearance_lighting" in comps, false, "must omit lighting for full-bright visibility");
     assert.equal(comps["minecraft:emitter_rate_instant"].num_particles, 1);
     assert.equal(comps["minecraft:emitter_lifetime_once"].active_time, 0.1);
-    assert.equal(comps["minecraft:particle_lifetime_expression"].max_lifetime, 0.55);
+    assert.equal(comps["minecraft:particle_lifetime_expression"].max_lifetime, 0.7);
     assert.equal(comps["minecraft:particle_appearance_billboard"].facing_camera_mode, "rotate_xyz");
+    assert.equal(comps["minecraft:particle_appearance_billboard"].size.every((s) => String(s).startsWith("0.85 *")), true);
     const rawParticleText = JSON.stringify(particle);
     assert.equal(
       /variable\.(?!particle_age\b|particle_lifetime\b)/.test(rawParticleText),
