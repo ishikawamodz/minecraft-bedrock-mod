@@ -8,6 +8,8 @@ import { CONFIG } from "../../packs/spawn-protection/bp/scripts/config.js";
 import {
   DEFAULT_SPAWN_Y_SENTINEL,
   NETHER_ID,
+  NETHER_UNSTUCK_MAX_BLOCK_READS,
+  NETHER_UNSTUCK_PRIORITY_Y_RADIUS,
   OVERWORLD_ID,
   THE_END_ID,
   chebyshevDistance,
@@ -21,6 +23,7 @@ import {
   offsetLocationByBlockFace,
   resolveDimensionCenter,
   sampleRtpCoordinate,
+  scanNetherRescueColumns,
 } from "../../packs/spawn-protection/bp/scripts/core/zoneMath.js";
 import {
   ACTIONBAR_ENTER_NETHER,
@@ -146,7 +149,7 @@ describe("spawn-protection config.js defaults", () => {
     assert.equal(CONFIG.unstuck.unstuckCooldownSeconds, 15);
     assert.equal(CONFIG.unstuck.protectedZoneOnly, true);
     assert.equal(CONFIG.unstuck.overworldSearchRadius, 16);
-    assert.equal(CONFIG.unstuck.netherSearchRadius, 12);
+    assert.equal(CONFIG.unstuck.netherSearchRadius, 8);
     assert.equal(CONFIG.unstuck.netherMinY, 32);
     assert.equal(CONFIG.unstuck.netherMaxY, 120);
 
@@ -365,6 +368,130 @@ describe("spawn-protection core/zoneMath.js", () => {
     for (const pt of cornerFallback) {
       assert.ok(pt.y === 71 || pt.y === 73.5);
     }
+
+    // Outside-approach visibility: players at 501..528 see the border wall; 529 does not
+    for (const outsideX of [501, 515, 528]) {
+      const zInfo = evaluateZonePosition({
+        dimensionId: OVERWORLD_ID,
+        location: { x: outsideX, z: 0 },
+        config: CONFIG,
+        defaultSpawn: { x: 0, y: 32767, z: 0 },
+      });
+      assert.equal(zInfo.inside, false);
+      assert.ok(zInfo.distanceToEdge <= 28, `Expected x=${outsideX} within 28 blocks of border`);
+      const pts = computeBorderParticlePoints({
+        location: { x: outsideX, y: 70, z: 0 },
+        center: { x: 0, z: 0 },
+        radius: 500,
+        viewDistance: 28,
+        maxParticles: 36,
+        spacing: 3.0,
+        halfSpan: 14,
+        rowOffsets: [0.5, 2.8, 5.1],
+      });
+      assert.ok(pts.length > 0 && pts.length <= 36, `Expected border wall points for outside x=${outsideX}`);
+    }
+    const farOutsideZone = evaluateZonePosition({
+      dimensionId: OVERWORLD_ID,
+      location: { x: 529, z: 0 },
+      config: CONFIG,
+      defaultSpawn: { x: 0, y: 32767, z: 0 },
+    });
+    assert.equal(farOutsideZone.distanceToEdge, 29);
+    assert.equal(
+      computeBorderParticlePoints({
+        location: { x: 529, y: 70, z: 0 },
+        center: { x: 0, z: 0 },
+        radius: 500,
+        viewDistance: 28,
+        maxParticles: 36,
+      }).length,
+      0,
+    );
+  });
+
+  it("caps Nether /sp:unstuck getBlock reads at <= 400 with 3-slot sliding cache, zero duplicate reads, and +/-16 Y priority", () => {
+    assert.equal(NETHER_UNSTUCK_MAX_BLOCK_READS, 400);
+    assert.equal(NETHER_UNSTUCK_PRIORITY_Y_RADIUS, 16);
+
+    // Worst-case all-lava Nether: must cap strictly at <= 400 reads and read each (x, y, z) at most once
+    const visitedWorst = new Set();
+    const worst = scanNetherRescueColumns({
+      origin: { x: 0, y: 70, z: 0 },
+      zoneCenter: { x: 0, z: 0 },
+      zoneRadius: 64,
+      searchRadius: CONFIG.unstuck.netherSearchRadius,
+      minY: CONFIG.unstuck.netherMinY,
+      maxY: CONFIG.unstuck.netherMaxY,
+      isChunkLoaded: () => true,
+      readBlock: (x, y, z) => {
+        const key = `${x},${y},${z}`;
+        assert.equal(visitedWorst.has(key), false, `Duplicate getBlock read at ${key}`);
+        visitedWorst.add(key);
+        return { typeId: "minecraft:lava", isAir: false, isLiquid: true };
+      },
+      isSafeFloor: isSafeNetherFloorColumn,
+    });
+    assert.equal(worst.spot, null);
+    assert.equal(worst.exhausted, true);
+    assert.equal(worst.blockReads, 400);
+    assert.equal(visitedWorst.size, 400);
+
+    // Priority +/-16 Y window: safe platform at (1, 72, 0) found in Pass 1 before scanning y=32
+    const visitedPrio = new Set();
+    const prio = scanNetherRescueColumns({
+      origin: { x: 0, y: 70, z: 0 },
+      zoneCenter: { x: 0, z: 0 },
+      zoneRadius: 64,
+      searchRadius: CONFIG.unstuck.netherSearchRadius,
+      minY: 32,
+      maxY: 120,
+      isChunkLoaded: () => true,
+      readBlock: (x, y, z) => {
+        const key = `${x},${y},${z}`;
+        assert.equal(visitedPrio.has(key), false, `Duplicate getBlock read at ${key}`);
+        visitedPrio.add(key);
+        if (x === 1 && z === 0 && y === 72) {
+          return { typeId: "minecraft:netherrack", isAir: false, isLiquid: false };
+        }
+        if (x === 1 && z === 0 && (y === 73 || y === 74)) {
+          return { typeId: "minecraft:air", isAir: true, isLiquid: false };
+        }
+        return { typeId: "minecraft:netherrack", isAir: false, isLiquid: false };
+      },
+      isSafeFloor: isSafeNetherFloorColumn,
+    });
+    assert.deepEqual(prio.spot, { x: 1, y: 73, z: 0 });
+    assert.equal(prio.exhausted, false);
+    assert.ok(prio.blockReads <= 400);
+
+    // Pass 2 fallback outside +/-16 Y (searchRadius=0 so Pass 2 is reached cleanly within cap) with zero duplicate reads
+    const visitedPass2 = new Set();
+    const pass2 = scanNetherRescueColumns({
+      origin: { x: 0, y: 80, z: 0 },
+      zoneCenter: { x: 0, z: 0 },
+      zoneRadius: 64,
+      searchRadius: 0,
+      minY: 32,
+      maxY: 120,
+      isChunkLoaded: () => true,
+      readBlock: (x, y, z) => {
+        const key = `${x},${y},${z}`;
+        assert.equal(visitedPass2.has(key), false, `Duplicate getBlock read at ${key}`);
+        visitedPass2.add(key);
+        if (x === 0 && z === 0 && y === 40) {
+          return { typeId: "minecraft:netherrack", isAir: false, isLiquid: false };
+        }
+        if (x === 0 && z === 0 && (y === 41 || y === 42)) {
+          return { typeId: "minecraft:air", isAir: true, isLiquid: false };
+        }
+        return { typeId: "minecraft:netherrack", isAir: false, isLiquid: false };
+      },
+      isSafeFloor: isSafeNetherFloorColumn,
+    });
+    assert.deepEqual(pass2.spot, { x: 0, y: 41, z: 0 });
+    assert.equal(pass2.exhausted, false);
+    assert.ok(pass2.blockReads <= 120);
   });
 });
 
@@ -534,7 +661,21 @@ describe("spawn-protection core/protectionRules.js", () => {
       { cancel: false, reason: null },
     );
 
-    // Griefable blocks inside spawn are blocked even when holding safe food
+    // Empty-hand terrain taps inside spawn are allowed (no false-positive deny spam)
+    for (const terrainBlock of ["minecraft:grass_block", "minecraft:stone", "minecraft:dirt", "minecraft:oak_planks"]) {
+      assert.equal(
+        isBlockedBlockInteraction(terrainBlock, ""),
+        false,
+        `Empty-hand tap on non-griefable ${terrainBlock} inside spawn must not cancel`,
+      );
+      assert.equal(
+        isBlockedBlockInteraction(terrainBlock, undefined),
+        false,
+        `Undefined-item empty-hand tap on ${terrainBlock} inside spawn must not cancel`,
+      );
+    }
+
+    // Griefable blocks inside spawn are blocked even when holding safe food or empty-handed
     for (const block of [
       "minecraft:chest",
       "minecraft:frame",
@@ -1023,8 +1164,8 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     const [major, minor] = serverDep.version.split(".").map(Number);
     assert.ok(major > 2 || (major === 2 && minor >= 6), `Expected >= 2.6.0, got ${serverDep.version}`);
 
-    assert.deepEqual(bpManifest.header.version, [1, 1, 1]);
-    assert.deepEqual(bpManifest.modules[0].version, [1, 1, 1]);
+    assert.deepEqual(bpManifest.header.version, [1, 1, 2]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 1, 2]);
 
     const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
     assert.ok(rpDep, "BP must depend on paired RP header UUID");
@@ -1055,7 +1196,9 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     assert.equal(loopsSrc.includes("removeEffect"), false, "buffs must fade naturally on exit");
     assert.ok(loopsSrc.includes("event.initialSpawn === true"), "join guide must gate strictly on initialSpawn");
     assert.ok(loopsSrc.includes("let buffIntervalId = null;"), "buff loop must be demand-driven");
-    assert.ok(loopsSrc.includes("stateStore.insideSpawnPlayerIds.size === 0"), "must early-exit when spawn is empty");
+    assert.ok(loopsSrc.includes("stateStore.insideSpawnPlayerIds.size === 0"), "must early-exit buff loop when no non-exempt player is inside spawn");
+    assert.ok(loopsSrc.includes("stateStore.activeZonePlayerIds.size === 0"), "must early-exit hostile sweep only when zero players (including Operators) are inside spawn");
+    assert.ok(loopsSrc.includes("stateStore.onPlayerZoneSync"), "must wire landing sync hook for /sp:spawn");
     assert.ok(loopsSrc.includes("stateStore.nearBorderPlayerIds.size === 0"), "must early-exit border pulse when no player is near border");
 
     const safeTpSrc = fs.readFileSync(
@@ -1069,6 +1212,12 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
       false,
       "Nether rescue must NEVER call getTopmostBlock",
     );
+    assert.ok(
+      netherFnMatch[0].includes("NETHER_UNSTUCK_MAX_BLOCK_READS"),
+      "Nether rescue must enforce NETHER_UNSTUCK_MAX_BLOCK_READS cap",
+    );
+    assert.ok(safeTpSrc.includes("stateStore.syncPlayerZone"), "safeTeleport must sync zone membership & entry buffs on landing");
+    assert.ok(safeTpSrc.includes("isUnderwater"), "findLoadedSpawnLanding must guard against underwater ocean-floor fallback");
 
     // Enforce strict 7-bit ASCII LF (no literal section sign, no CRLF, no non-ASCII bytes)
     const allFiles = walkFiles(PACK_ROOT_DIR);

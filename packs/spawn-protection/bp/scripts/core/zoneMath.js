@@ -334,6 +334,234 @@ export function generateExpandingYWindow(startY, minY, maxY) {
   return ys;
 }
 
+export const NETHER_UNSTUCK_MAX_BLOCK_READS = 400;
+export const NETHER_UNSTUCK_PRIORITY_Y_RADIUS = 16;
+
+/**
+ * Pure bounded sequential Nether rescue scanner used by `findLocalNetherRescueSpot`.
+ *
+ * Scans each loaded column sequentially across Y using a 3-slot sliding cache
+ * (`floor`, `above1`, `above2`) so every `(x, y, z)` coordinate is read at most ONCE
+ * instead of 3x. Prioritizes `+/-priorityYRadius` (`16`) around `origin.y - 1` across
+ * candidate columns before scanning the remaining `[minY, maxY]` window, and enforces
+ * a strict synchronous `maxBlockReads` (`<= 400`) cap.
+ *
+ * @param {{
+ *   origin: { x: number, y: number, z: number },
+ *   zoneCenter: { x: number, z: number },
+ *   zoneRadius: number,
+ *   searchRadius: number,
+ *   minY: number,
+ *   maxY: number,
+ *   priorityYRadius?: number,
+ *   maxBlockReads?: number,
+ *   isChunkLoaded: (x: number, y: number, z: number) => boolean,
+ *   readBlock: (x: number, y: number, z: number) => { typeId?: unknown, isAir?: boolean, isLiquid?: boolean } | null | undefined,
+ *   isSafeFloor: (col: {
+ *     floorTypeId: unknown,
+ *     floorIsAir: boolean,
+ *     floorIsLiquid: boolean,
+ *     floorY: number,
+ *     minFloorY: number,
+ *     maxFloorY: number,
+ *     above1Exists: boolean,
+ *     above1IsAir: boolean,
+ *     above1IsLiquid: boolean,
+ *     above2Exists: boolean,
+ *     above2IsAir: boolean,
+ *     above2IsLiquid: boolean,
+ *   }) => boolean
+ * }} params
+ * @returns {{ spot: { x: number, y: number, z: number } | null, blockReads: number, exhausted: boolean }}
+ */
+export function scanNetherRescueColumns({
+  origin,
+  zoneCenter,
+  zoneRadius,
+  searchRadius,
+  minY,
+  maxY,
+  priorityYRadius = NETHER_UNSTUCK_PRIORITY_Y_RADIUS,
+  maxBlockReads = NETHER_UNSTUCK_MAX_BLOCK_READS,
+  isChunkLoaded,
+  readBlock,
+  isSafeFloor,
+}) {
+  const bx = Math.floor(origin.x);
+  const by = Math.floor(origin.y);
+  const bz = Math.floor(origin.z);
+  const lowY = Math.floor(minY);
+  const highY = Math.floor(maxY);
+  const readCap = Math.max(0, Math.floor(maxBlockReads));
+  if (lowY > highY || readCap === 0) {
+    return { spot: null, blockReads: 0, exhausted: readCap === 0 };
+  }
+
+  const columns = generateBoundedZoneSpiral(
+    { x: bx, z: bz },
+    searchRadius,
+    zoneCenter,
+    zoneRadius,
+  );
+  const anchorY = Math.min(highY, Math.max(lowY, by - 1));
+  const halfWin = Math.max(0, Math.floor(priorityYRadius));
+  const prioLow = Math.max(lowY, anchorY - halfWin);
+  const prioHigh = Math.min(highY, anchorY + halfWin);
+
+  const chunkLoadedCache = new Map();
+  const loadedColumns = [];
+  /** @type {Array<{ low0: any, low1: any, high1: any, high2: any } | null>} */
+  const boundaryCache = [];
+  let blockReads = 0;
+  let exhausted = false;
+  let sameSpotFallback = null;
+
+  const readCapped = (x, y, z) => {
+    if (blockReads >= readCap) {
+      exhausted = true;
+      return { hitCap: true, block: null };
+    }
+    blockReads++;
+    let block = null;
+    try {
+      block = readBlock(x, y, z) ?? null;
+    } catch {
+      block = null;
+    }
+    return { hitCap: false, block };
+  };
+
+  const evalFloor = (x, z, floorY, floor, above1, above2) => {
+    if (!floor) {
+      return null;
+    }
+    const safe = isSafeFloor({
+      floorTypeId: floor.typeId,
+      floorIsAir: Boolean(floor.isAir),
+      floorIsLiquid: Boolean(floor.isLiquid),
+      floorY,
+      minFloorY: lowY,
+      maxFloorY: highY,
+      above1Exists: Boolean(above1),
+      above1IsAir: Boolean(above1?.isAir),
+      above1IsLiquid: Boolean(above1?.isLiquid),
+      above2Exists: Boolean(above2),
+      above2IsAir: Boolean(above2?.isAir),
+      above2IsLiquid: Boolean(above2?.isLiquid),
+    });
+    if (!safe) {
+      return null;
+    }
+    const standingY = floorY + 1;
+    if (x !== bx || standingY !== by || z !== bz) {
+      return { x, y: standingY, z };
+    }
+    if (!sameSpotFallback) {
+      sameSpotFallback = { x, y: standingY, z };
+    }
+    return null;
+  };
+
+  // Pass 1: Prioritize +/-priorityYRadius around player's current Y with 3-slot sliding cache
+  for (let i = 0; i < columns.length && !exhausted; i++) {
+    const col = columns[i];
+    const chunkKey = `${col.x >> 4},${col.z >> 4}`;
+    let loaded = chunkLoadedCache.get(chunkKey);
+    if (loaded === undefined) {
+      try {
+        loaded = Boolean(isChunkLoaded(col.x, lowY, col.z));
+      } catch {
+        loaded = false;
+      }
+      chunkLoadedCache.set(chunkKey, loaded);
+    }
+    if (!loaded) {
+      continue;
+    }
+
+    const r0 = readCapped(col.x, prioLow, col.z);
+    if (r0.hitCap) {
+      break;
+    }
+    const r1 = readCapped(col.x, prioLow + 1, col.z);
+    if (r1.hitCap) {
+      break;
+    }
+
+    let floor = r0.block;
+    let above1 = r1.block;
+    const saved = { low0: floor, low1: above1, high1: null, high2: null };
+
+    for (let floorY = prioLow; floorY <= prioHigh; floorY++) {
+      const r2 = readCapped(col.x, floorY + 2, col.z);
+      if (r2.hitCap) {
+        break;
+      }
+      const above2 = r2.block;
+      const found = evalFloor(col.x, col.z, floorY, floor, above1, above2);
+      if (found) {
+        return { spot: found, blockReads, exhausted: false };
+      }
+      if (floorY === prioHigh) {
+        saved.high1 = above1;
+        saved.high2 = above2;
+      }
+      floor = above1;
+      above1 = above2;
+    }
+
+    loadedColumns.push(col);
+    boundaryCache.push(saved);
+  }
+
+  // Pass 2: Scan remaining [minY, maxY] outside the priority window without re-reading boundary cells
+  if (!exhausted && (prioHigh < highY || prioLow > lowY)) {
+    for (let i = 0; i < loadedColumns.length && !exhausted; i++) {
+      const col = loadedColumns[i];
+      const saved = boundaryCache[i];
+
+      if (prioHigh < highY) {
+        let floor = saved.high1;
+        let above1 = saved.high2;
+        for (let floorY = prioHigh + 1; floorY <= highY; floorY++) {
+          const r2 = readCapped(col.x, floorY + 2, col.z);
+          if (r2.hitCap) {
+            break;
+          }
+          const above2 = r2.block;
+          const found = evalFloor(col.x, col.z, floorY, floor, above1, above2);
+          if (found) {
+            return { spot: found, blockReads, exhausted: false };
+          }
+          floor = above1;
+          above1 = above2;
+        }
+      }
+
+      if (!exhausted && prioLow > lowY) {
+        // Scan downward from prioLow - 1 to lowY reusing saved.low0 (prioLow) & saved.low1 (prioLow + 1)
+        let above1 = saved.low0;
+        let above2 = saved.low1;
+        for (let floorY = prioLow - 1; floorY >= lowY; floorY--) {
+          const rFloor = readCapped(col.x, floorY, col.z);
+          if (rFloor.hitCap) {
+            break;
+          }
+          const floor = rFloor.block;
+          const found = evalFloor(col.x, col.z, floorY, floor, above1, above2);
+          if (found) {
+            return { spot: found, blockReads, exhausted: false };
+          }
+          above2 = above1;
+          above1 = floor;
+        }
+      }
+    }
+  }
+
+  return { spot: sameSpotFallback, blockReads, exhausted };
+}
+
 /**
  * Computes structured, corner-deduplicated, strictly bounded grid points along the
  * nearest border face(s) (`center +/- (radius + 0.5)`) when a player is within

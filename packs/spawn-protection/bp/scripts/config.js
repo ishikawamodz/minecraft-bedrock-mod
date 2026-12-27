@@ -142,7 +142,7 @@ export const CONFIG = Object.freeze({
     unstuckCooldownSeconds: 15,
     protectedZoneOnly: true,
     overworldSearchRadius: 16,
-    netherSearchRadius: 12,
+    netherSearchRadius: 8,
     netherMinY: 32,
     netherMaxY: 120,
   }),

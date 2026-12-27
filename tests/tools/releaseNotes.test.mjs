@@ -131,8 +131,8 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("spawn-protection").bp, {
       uuid: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
-      version: [1, 1, 1],
-      versionString: "1.1.1",
+      version: [1, 1, 2],
+      versionString: "1.1.2",
     });
     assert.deepEqual(bySlug.get("spawn-protection").rp, {
       uuid: "8c2ac0b2-aaff-4967-be8f-90746662df37",
@@ -154,7 +154,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "java-saturation-v1.1.3.mcaddon",
       "no-grief-creeper-v1.1.1.mcpack",
       "reduced-visuals-v1.3.4.mcaddon",
-      "spawn-protection-v1.1.1.mcaddon",
+      "spawn-protection-v1.1.2.mcaddon",
       "torch-offhand-v1.2.2.mcpack",
     ]);
   });

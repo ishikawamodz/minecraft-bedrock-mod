@@ -138,6 +138,8 @@ export class SpawnProtectionStateStore {
     /** @type {Set<string>} */
     this.insideSpawnPlayerIds = new Set();
     /** @type {Set<string>} */
+    this.activeZonePlayerIds = new Set();
+    /** @type {Set<string>} */
     this.nearBorderPlayerIds = new Set();
     /** @type {Map<string, number>} */
     this.lastEntryBuffTick = new Map();
@@ -159,6 +161,8 @@ export class SpawnProtectionStateStore {
     /** @type {Map<string, number>} */
     this.transferTokens = new Map();
     this.globalRtpThrottleUntilTick = 0;
+    /** @type {((player: import("@minecraft/server").Player, dimId: string, zone: any, nowTick: number) => void) | null} */
+    this.onPlayerZoneSync = null;
   }
 
   /**
@@ -204,6 +208,7 @@ export class SpawnProtectionStateStore {
   deletePlayer(playerId) {
     this.clearJoinGuideTimers(playerId);
     this.insideSpawnPlayerIds.delete(playerId);
+    this.activeZonePlayerIds.delete(playerId);
     this.nearBorderPlayerIds.delete(playerId);
     this.lastEntryBuffTick.delete(playerId);
     this.fallGraceUntilTick.delete(playerId);
@@ -373,6 +378,26 @@ export class SpawnProtectionStateStore {
    */
   setZoneState(playerId, dimId, inZone) {
     this.zoneState.set(playerId, { dimId, inZone });
+  }
+
+  /**
+   * Notifies registered runtime loops when a teleport immediately lands a player
+   * inside or outside a protected zone so membership sets, buff loops, entry buffs,
+   * and border visibility stay in sync on the landing tick.
+   *
+   * @param {import("@minecraft/server").Player} player
+   * @param {string} dimId
+   * @param {any} zone
+   * @param {number} nowTick
+   */
+  syncPlayerZone(player, dimId, zone, nowTick) {
+    if (typeof this.onPlayerZoneSync === "function") {
+      try {
+        this.onPlayerZoneSync(player, dimId, zone, nowTick);
+      } catch {
+        // Isolate transient sync callback errors
+      }
+    }
   }
 }
 
