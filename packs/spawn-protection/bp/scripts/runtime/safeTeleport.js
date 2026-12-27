@@ -12,14 +12,16 @@ import {
 } from "../core/protectionRules.js";
 import {
   NETHER_ID,
+  NETHER_UNSTUCK_MAX_BLOCK_READS,
+  NETHER_UNSTUCK_PRIORITY_Y_RADIUS,
   OVERWORLD_ID,
   computeEffectiveRtpBounds,
   generateBoundedZoneSpiral,
-  generateExpandingYWindow,
   generateSpiralOffsets,
   isTrustedSpawnY,
   resolveDimensionCenter,
   sampleRtpCoordinate,
+  scanNetherRescueColumns,
 } from "../core/zoneMath.js";
 import {
   evaluateWorldPosition,
@@ -110,7 +112,10 @@ export function resolveSafeSurface(dimension, x, z) {
 
 /**
  * Finds a safe local rescue spot inside the Nether without ever calling
- * `getTopmostBlock` (avoiding the `y = 128` bedrock roof).
+ * `getTopmostBlock` (avoiding the `y = 128` bedrock roof). Uses a 3-slot sliding
+ * cache (`floor`, `above1`, `above2`) prioritizing +/-16 Y around the player and
+ * enforcing a hard synchronous cap (`<= 400` `getBlock` calls) so `/sp:unstuck`
+ * never triggers the Bedrock script watchdog.
  *
  * @param {import("@minecraft/server").Dimension} dimension
  * @param {{ x: number, y: number, z: number }} origin
@@ -120,80 +125,20 @@ export function resolveSafeSurface(dimension, x, z) {
  * @returns {{ x: number, y: number, z: number } | null}
  */
 function findLocalNetherRescueSpot(dimension, origin, zoneCenter, zoneRadius, opts) {
-  const bx = Math.floor(origin.x);
-  const by = Math.floor(origin.y);
-  const bz = Math.floor(origin.z);
-  const columns = generateBoundedZoneSpiral(
-    { x: bx, z: bz },
-    opts.searchRadius,
+  const result = scanNetherRescueColumns({
+    origin,
     zoneCenter,
     zoneRadius,
-  );
-  const yOrder = generateExpandingYWindow(by - 1, opts.minY, opts.maxY);
-  const chunkLoadedCache = new Map();
-  let sameSpotFallback = null;
-
-  for (let i = 0; i < columns.length; i++) {
-    const col = columns[i];
-    const chunkKey = `${col.x >> 4},${col.z >> 4}`;
-    let loaded = chunkLoadedCache.get(chunkKey);
-    if (loaded === undefined) {
-      try {
-        loaded = dimension.isChunkLoaded({ x: col.x, y: opts.minY, z: col.z });
-      } catch {
-        loaded = false;
-      }
-      chunkLoadedCache.set(chunkKey, loaded);
-    }
-    if (!loaded) {
-      continue;
-    }
-
-    for (let yi = 0; yi < yOrder.length; yi++) {
-      const floorY = yOrder[yi];
-      let floor;
-      let above1;
-      let above2;
-      try {
-        floor = dimension.getBlock({ x: col.x, y: floorY, z: col.z });
-        above1 = dimension.getBlock({ x: col.x, y: floorY + 1, z: col.z });
-        above2 = dimension.getBlock({ x: col.x, y: floorY + 2, z: col.z });
-      } catch {
-        continue;
-      }
-      if (!floor) {
-        continue;
-      }
-
-      const safe = isSafeNetherFloorColumn({
-        floorTypeId: floor.typeId,
-        floorIsAir: Boolean(floor.isAir),
-        floorIsLiquid: Boolean(floor.isLiquid),
-        floorY,
-        minFloorY: opts.minY,
-        maxFloorY: opts.maxY,
-        above1Exists: Boolean(above1),
-        above1IsAir: Boolean(above1?.isAir),
-        above1IsLiquid: Boolean(above1?.isLiquid),
-        above2Exists: Boolean(above2),
-        above2IsAir: Boolean(above2?.isAir),
-        above2IsLiquid: Boolean(above2?.isLiquid),
-      });
-      if (!safe) {
-        continue;
-      }
-
-      const standingY = floorY + 1;
-      if (col.x !== bx || standingY !== by || col.z !== bz) {
-        return { x: col.x, y: standingY, z: col.z };
-      }
-      if (!sameSpotFallback) {
-        sameSpotFallback = { x: col.x, y: standingY, z: col.z };
-      }
-    }
-  }
-
-  return sameSpotFallback;
+    searchRadius: opts.searchRadius,
+    minY: opts.minY,
+    maxY: opts.maxY,
+    priorityYRadius: NETHER_UNSTUCK_PRIORITY_Y_RADIUS,
+    maxBlockReads: NETHER_UNSTUCK_MAX_BLOCK_READS,
+    isChunkLoaded: (x, y, z) => dimension.isChunkLoaded({ x, y, z }),
+    readBlock: (x, y, z) => dimension.getBlock({ x, y, z }),
+    isSafeFloor: isSafeNetherFloorColumn,
+  });
+  return result.spot;
 }
 
 /**
@@ -272,7 +217,7 @@ export function executeLocalUnstuck(player, stateStore, config) {
   if (zone.enabled) {
     if (dimId === NETHER_ID) {
       target = findLocalNetherRescueSpot(dim, loc, zone.center, zone.radius, {
-        searchRadius: unstuckCfg.netherSearchRadius ?? 12,
+        searchRadius: unstuckCfg.netherSearchRadius ?? 8,
         minY: unstuckCfg.netherMinY ?? 32,
         maxY: unstuckCfg.netherMaxY ?? 120,
       });
@@ -311,6 +256,7 @@ export function executeLocalUnstuck(player, stateStore, config) {
   const postZone = evaluateWorldPosition(dimId, { x: target.x + 0.5, z: target.z + 0.5 }, config);
   stateStore.setZoneState(player.id, dimId, postZone.inside);
   reconcilePlayerAdventureMode(player, stateStore, config, { insideZone: postZone.inside });
+  stateStore.syncPlayerZone(player, dimId, postZone, nowTick);
 
   try {
     player.sendMessage(
@@ -329,7 +275,7 @@ export function executeLocalUnstuck(player, stateStore, config) {
 /**
  * Searches `(cx, cz)` and a bounded spiral up to `spiralSearchRadius` for a loaded
  * safe landing column in Overworld, falling back to `topBlock.y + 1` at `(cx, cz)`
- * if loaded.
+ * if loaded (or safe water surface Y if `topBlock.y + 1` is underwater).
  *
  * @param {import("@minecraft/server").Dimension} overworld
  * @param {number} cx
@@ -363,10 +309,36 @@ function findLoadedSpawnLanding(overworld, cx, cz, spiralSearchRadius) {
     maxHeight = 320;
   }
   if (typeof centerRes.topY === "number" && Number.isFinite(centerRes.topY)) {
+    let fallbackY = centerRes.topY + 1;
+    let isUnderwater = false;
+    try {
+      const aboveTop = overworld.getBlock({ x: cx, y: fallbackY, z: cz });
+      if (aboveTop && aboveTop.isLiquid) {
+        isUnderwater = true;
+      }
+    } catch {
+      // Ignore transient block read error
+    }
+    if (isUnderwater) {
+      let surfaceY = Math.max(fallbackY, 63);
+      const scanCap = Math.min(maxHeight - 1, Math.max(fallbackY + 96, 128));
+      try {
+        for (let y = fallbackY + 1; y <= scanCap; y++) {
+          const blk = overworld.getBlock({ x: cx, y, z: cz });
+          if (blk && !blk.isLiquid) {
+            surfaceY = Math.max(y, 63);
+            break;
+          }
+        }
+      } catch {
+        surfaceY = Math.max(fallbackY, 63);
+      }
+      fallbackY = surfaceY;
+    }
     return {
       loaded: true,
       x: cx,
-      y: Math.min(centerRes.topY + 1, maxHeight - 1),
+      y: Math.min(fallbackY, maxHeight - 1),
       z: cz,
     };
   }
@@ -436,12 +408,14 @@ export function safeReturnToOverworldSpawn(player, stateStore, config, options =
     } catch {
       return;
     }
+    const landTick = system.currentTick;
     stateStore.setPendingFlags(player, { rtp: false, spawn: false });
-    stateStore.setFallGrace(playerId, system.currentTick, fallGraceTicks);
+    stateStore.setFallGrace(playerId, landTick, fallGraceTicks);
 
     const zoneInfo = evaluateWorldPosition(OVERWORLD_ID, { x: tx + 0.5, z: tz + 0.5 }, config);
     stateStore.setZoneState(playerId, OVERWORLD_ID, zoneInfo.inside);
     reconcilePlayerAdventureMode(player, stateStore, config, { insideZone: zoneInfo.inside });
+    stateStore.syncPlayerZone(player, OVERWORLD_ID, zoneInfo, landTick);
 
     if (options.notifyMessage) {
       try {
@@ -632,6 +606,7 @@ export function startRtpTransfer(player, stateStore, config) {
           lastSentTick: landTick,
         });
         reconcilePlayerAdventureMode(player, stateStore, config, { insideZone: zoneInfo.inside });
+        stateStore.syncPlayerZone(player, OVERWORLD_ID, zoneInfo, landTick);
 
         stateStore.setCooldownSeconds(
           stateStore.rtpCooldownUntilTick,

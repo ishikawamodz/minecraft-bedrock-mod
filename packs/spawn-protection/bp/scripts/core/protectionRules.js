@@ -549,8 +549,9 @@ export function isGriefableBlock(blockTypeId) {
  *      in `SAFE_NON_PLACING_ITEMS`, OR
  *   2. The clicked block is in `SAFE_UTILITY_BLOCKS` AND `!isSneaking` (sneak-clicking
  *      with a block in hand attempts placement and is cancelled), OR
- *   3. Cross-border only (`!blockInside && adjacentInside`) with an empty hand (cannot
- *      place a block into the adjacent protected cell).
+ *   3. The held item is empty (`shortItem.length === 0`) and the clicked block is NOT
+ *      a griefable block inside spawn (empty-hand terrain taps cannot place or mutate
+ *      non-griefable blocks).
  *
  * @param {{
  *   blockTypeId: unknown,
@@ -573,7 +574,7 @@ export function shouldCancelBlockInteraction({
   adjacentInOuterBuffer = false,
 }) {
   if (blockInside || adjacentInside) {
-    // Griefable/interactive blocks inside spawn are always protected even if holding food
+    // Griefable/interactive blocks inside spawn are always protected even if holding food or empty-handed
     if (blockInside && isGriefableBlock(blockTypeId)) {
       return { cancel: true, reason: "zone" };
     }
@@ -583,14 +584,14 @@ export function shouldCancelBlockInteraction({
       return { cancel: false, reason: null };
     }
 
-    // Explicitly safe non-placing held items (food, potions, milk, pearl, bow, shield, maps, etc.)
-    if (isSafeNonPlacingItem(itemTypeId)) {
+    // Empty-hand clicks on non-griefable blocks (inside spawn or cross-border) cannot place or grief
+    const shortItem = normalizeMinecraftId(itemTypeId);
+    if (shortItem.length === 0) {
       return { cancel: false, reason: null };
     }
 
-    // Cross-border empty-hand click on an outside block cannot place into adjacent spawn cell
-    const shortItem = normalizeMinecraftId(itemTypeId);
-    if (!blockInside && adjacentInside && shortItem.length === 0) {
+    // Explicitly safe non-placing held items (food, potions, milk, pearl, bow, shield, maps, etc.)
+    if (isSafeNonPlacingItem(itemTypeId)) {
       return { cancel: false, reason: null };
     }
 

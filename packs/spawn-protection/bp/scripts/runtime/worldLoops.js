@@ -491,6 +491,21 @@ export function registerWorldLoops(stateStore, config) {
     }
   }
 
+  stateStore.onPlayerZoneSync = (player, _dimId, zone, nowTick) => {
+    if (!player || !player.isValid) {
+      return;
+    }
+    const playerId = player.id;
+    syncNearBorderState(stateStore, playerId, zone, borderViewDistance);
+    if (zone.inside) {
+      stateStore.activeZonePlayerIds.add(playerId);
+      trackPlayerEnterSpawn(player, nowTick);
+    } else {
+      stateStore.activeZonePlayerIds.delete(playerId);
+      trackPlayerLeaveSpawn(playerId);
+    }
+  };
+
   // 1. Immediate hostile mob spawn removal inside enabled protected zones (zero drops)
   world.afterEvents.entitySpawn.subscribe((event) => {
     if (!config?.hostileMobs?.enabled) {
@@ -543,6 +558,7 @@ export function registerWorldLoops(stateStore, config) {
 
       const nowTick = system.currentTick;
       if (zone.inside) {
+        stateStore.activeZonePlayerIds.add(player.id);
         trackPlayerEnterSpawn(player, nowTick);
         updatePlayerActionbar(player, stateStore, config, {
           dimId,
@@ -554,6 +570,7 @@ export function registerWorldLoops(stateStore, config) {
           isPendingTransfer: false,
         });
       } else {
+        stateStore.activeZonePlayerIds.delete(player.id);
         trackPlayerLeaveSpawn(player.id);
       }
     } catch {
@@ -581,6 +598,7 @@ export function registerWorldLoops(stateStore, config) {
 
       const nowTick = system.currentTick;
       if (zone.inside) {
+        stateStore.activeZonePlayerIds.add(player.id);
         trackPlayerEnterSpawn(player, nowTick);
         updatePlayerActionbar(player, stateStore, config, {
           dimId,
@@ -592,6 +610,7 @@ export function registerWorldLoops(stateStore, config) {
           isPendingTransfer: false,
         });
       } else {
+        stateStore.activeZonePlayerIds.delete(player.id);
         trackPlayerLeaveSpawn(player.id);
         if (prev && prev.inZone) {
           updatePlayerActionbar(player, stateStore, config, {
@@ -629,6 +648,9 @@ export function registerWorldLoops(stateStore, config) {
         stateStore.insideSpawnPlayerIds.clear();
         stopBuffLoopIfEmpty();
       }
+      if (stateStore.activeZonePlayerIds.size > 0) {
+        stateStore.activeZonePlayerIds.clear();
+      }
       if (stateStore.nearBorderPlayerIds.size > 0) {
         stateStore.nearBorderPlayerIds.clear();
       }
@@ -663,6 +685,7 @@ export function registerWorldLoops(stateStore, config) {
         const justExited = !zone.inside && Boolean(prev && prev.inZone && sameDim);
 
         if (justEntered) {
+          stateStore.activeZonePlayerIds.add(playerId);
           trackPlayerEnterSpawn(player, nowTick);
           if (sameDim) {
             try {
@@ -672,6 +695,7 @@ export function registerWorldLoops(stateStore, config) {
             }
           }
         } else if (zone.inside) {
+          stateStore.activeZonePlayerIds.add(playerId);
           // Keep demand-driven membership in sync if a player toggles exemption while inside spawn
           if (isPlayerExempt(player)) {
             trackPlayerLeaveSpawn(playerId);
@@ -679,6 +703,7 @@ export function registerWorldLoops(stateStore, config) {
             trackPlayerEnterSpawn(player, nowTick);
           }
         } else {
+          stateStore.activeZonePlayerIds.delete(playerId);
           trackPlayerLeaveSpawn(playerId);
           if (justExited) {
             try {
@@ -740,14 +765,14 @@ export function registerWorldLoops(stateStore, config) {
     }
   }
 
-  // 7. TPS-safe hostile mob walk-in sweep (early-exits immediately when nobody is inside an enabled zone)
+  // 7. TPS-safe hostile mob walk-in sweep (early-exits immediately when nobody, including exempt Operators, is inside an enabled zone)
   if (config?.hostileMobs?.enabled) {
     const sweepInterval = Math.max(10, Math.floor(config.hostileMobs.sweepIntervalTicks ?? 40));
     const sweepRadius = Math.max(8, Number(config.hostileMobs.sweepRadius) || 64);
     const preserveNamedMobs = Boolean(config.hostileMobs.preserveNamedMobs);
 
     system.runInterval(() => {
-      if (stateStore.insideSpawnPlayerIds.size === 0) {
+      if (stateStore.activeZonePlayerIds.size === 0) {
         return;
       }
 
