@@ -930,6 +930,9 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     const [major, minor] = serverDep.version.split(".").map(Number);
     assert.ok(major > 2 || (major === 2 && minor >= 6), `Expected >= 2.6.0, got ${serverDep.version}`);
 
+    assert.deepEqual(bpManifest.header.version, [1, 1, 0]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 1, 0]);
+
     const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
     assert.ok(rpDep, "BP must depend on paired RP header UUID");
     assert.deepEqual(rpDep.version, [1, 0, 0]);

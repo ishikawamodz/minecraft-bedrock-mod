@@ -20,7 +20,7 @@
 - [x] **M4F — Versioned Archive & Inner `.mcaddon` Folder Names (`-vX.Y.Z`), Permanent `CHANGELOG.md` with Automated Release Notes Injection, `reduced-visuals/bp` (`1.3.1`) Yield/Portal/Empty-Server Edge-Case Fixes, and Convergent All-5-Pack & Toolchain Audit** (`feat/m4f-versioned-archives-changelog-and-audit`)
 - [x] **M4G (v1.2.0) — Pure Mainhand & Offhand Dynamic Lighting + Persistent Unloaded-Chunk Ghost-Light Fix (`torch-offhand` `1.2.0`), HeartBar 16-ID C++ Scan Exclusions (`0.6.3`), and Reduced Visuals `10.6.0` / `1.3.2` (Zero-Blend Heavy Flipbooks & Balanced 3-Tier Vanilla Particles)** (`feat/m4g-tiered-particles-flipbooks-and-cleanup`)
 - [x] **M4H — HeartBar Villager News 1.1 `inanimate` Fix & Optimizations (`0.6.4`), Reduced Visuals Tier 1 75% Cut + Particle Floor & Pool-Cap Fixes (`10.7.1` / `1.3.4`), All-6-Pack Runtime Audit (`java-saturation` `1.1.3`, `torch-offhand` `1.2.2`), and Standalone PBR Pack #6 `fast-loading-screen` Synced Progress Bar (`1.0.1`)** (`feat/m4h-inanimate-particles-perf-fastload`)
-- [x] **M5 — Paired Vibrant Visuals PBR Pack #7 `spawn-protection` (BP `1.0.0` + RP `1.0.0`, `spawn-protection-v1.0.0.mcaddon`): Survival Member Placement & Cross-Border Guard Fix, 30s/20s Buffs, 3-Phase `\u00a7`-Colored Hotbar HUD, Staggered 2-Part Join Guide, Local Nether-Safe `/sp:unstuck`, and Dual-Layer `ishisp:border_marker` RP Wall Grid + Vanilla Fallback** (`feat/spawn-protection`)
+- [x] **M5 — Paired Vibrant Visuals PBR Pack #7 `spawn-protection` (BP `1.1.0` + RP `1.0.0`, `spawn-protection-v1.1.0.mcaddon`): Survival Member Placement & Cross-Border Guard Fix, 30s/20s Buffs, 3-Phase `\u00a7`-Colored Hotbar HUD, Staggered 2-Part Join Guide, Local Nether-Safe `/sp:unstuck`, and Dual-Layer `ishisp:border_marker` RP Wall Grid + Vanilla Fallback** (`fix/spawn-protection-v1-1-0`)
 
 ---
 
@@ -285,8 +285,8 @@
 | `packs/reduced-visuals/bp` | BP `script` Module | `1.3.4` (`[1, 3, 4]`) | `2ab2d270-3196-4082-90de-6522e75bb2ed` |
 | `packs/reduced-visuals/rp` | RP Header | `10.7.1` (`[10, 7, 1]`) | `d94c08d0-020c-4110-b5f3-73de83ca8047` |
 | `packs/reduced-visuals/rp` | RP `resources` Module | `10.7.1` (`[10, 7, 1]`) | `4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b` |
-| `packs/spawn-protection/bp` | BP Header | `1.0.0` (`[1, 0, 0]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
-| `packs/spawn-protection/bp` | BP `script` Module | `1.0.0` (`[1, 0, 0]`) | `78793453-598a-4835-80a4-5df089828a30` |
+| `packs/spawn-protection/bp` | BP Header | `1.1.0` (`[1, 1, 0]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
+| `packs/spawn-protection/bp` | BP `script` Module | `1.1.0` (`[1, 1, 0]`) | `78793453-598a-4835-80a4-5df089828a30` |
 | `packs/spawn-protection/rp` | RP Header | `1.0.0` (`[1, 0, 0]`) | `8c2ac0b2-aaff-4967-be8f-90746662df37` |
 | `packs/spawn-protection/rp` | RP `resources` Module | `1.0.0` (`[1, 0, 0]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
 | `packs/torch-offhand/bp` | BP Header | `1.2.2` (`[1, 2, 2]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
@@ -301,7 +301,7 @@
 - **Stage 3 — Script ESM & Imports:** PASS (34 scripts checked, 0 errors)
 - **Stage 4 — XRef, PNG & Molang:** PASS (41 PNGs, 210 asset files checked, 0 errors)
 - **Stage 5 — Unit Test Suite:** PASS (183/183 tests passed, 0 failed, 0 skipped)
-- **Stage 6 — Packaging & ZIP Readback:** PASS (7 versioned artifacts verified: `dist/fast-loading-screen-v1.0.1.mcpack` [5 entries, 4588 bytes], `dist/heartbar-v0.6.4.mcaddon` [53 entries, 39193 bytes], `dist/java-saturation-v1.1.3.mcaddon` [16 entries, 30854 bytes], `dist/no-grief-creeper-v1.1.1.mcpack` [6 entries, 4341 bytes], `dist/reduced-visuals-v1.3.4.mcaddon` [211 entries, 189253 bytes], `dist/spawn-protection-v1.0.0.mcaddon` [21 entries, 38752 bytes], `dist/torch-offhand-v1.2.2.mcpack` [7 entries, 11108 bytes])
+- **Stage 6 — Packaging & ZIP Readback:** PASS (7 versioned artifacts verified: `dist/fast-loading-screen-v1.0.1.mcpack` [5 entries, 4588 bytes], `dist/heartbar-v0.6.4.mcaddon` [53 entries, 39193 bytes], `dist/java-saturation-v1.1.3.mcaddon` [16 entries, 30854 bytes], `dist/no-grief-creeper-v1.1.1.mcpack` [6 entries, 4341 bytes], `dist/reduced-visuals-v1.3.4.mcaddon` [211 entries, 189253 bytes], `dist/spawn-protection-v1.1.0.mcaddon` [21 entries, 38753 bytes], `dist/torch-offhand-v1.2.2.mcpack` [7 entries, 11108 bytes])
 - **Release Generator (`npm run release:prepare -- --tag v1.3.0`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [Unreleased]`; 7/7 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
 
 ---

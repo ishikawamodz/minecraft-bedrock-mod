@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- **`spawn-protection` (BP `1.0.0` / RP `1.0.0`) — Paired Vibrant Visuals PBR Spawn Protection Add-On (`spawn-protection-v1.0.0.mcaddon`):**
+- **`spawn-protection` (BP `1.1.0` / RP `1.0.0`) — Paired Vibrant Visuals PBR Spawn Protection Add-On (`spawn-protection-v1.1.0.mcaddon`):**
   - Added paired Vibrant Visuals PBR Resource Pack (`packs/spawn-protection/rp/`, Header UUID `8c2ac0b2-aaff-4967-be8f-90746662df37`, `"capabilities": ["pbr"]`, `BP -> RP` dependency) with full-bright zero-Molang `ishisp:border_marker` particle (`particles_alpha`, `16x16` glowing cyan/emerald hollow diamond texture + `[0, 200, 255]` emissive PBR texture set) rendered on a corner-deduplicated 8-tick wall grid (`<= 24` particles/player, `±8` blocks @ `2.0` spacing, 2 eye-level rows) plus a low-cost 12-tick vanilla fallback (`minecraft:rising_border_dust_particle`, `<= 8` particles/player) for clients skipping optional RPs.
   - Added staggered 2-part join onboarding chat guide strictly on `initialSpawn` (`+30` ticks, then `+70` ticks) with per-player timer cleanup on `playerLeave`.
   - Replaced enter/exit chat messages with a 3-phase `\u00a7`-colored hotbar (`setActionBar`) state machine (`Spawn Protected` / `Nether Spawn Protected` for `50` ticks -> `Border: <dist>m` on change or `20`-tick keepalive -> one-shot `Wilderness | Building Enabled` on exit), and standardized professional `\u00a7` palette across all Spawn Protection messages.
