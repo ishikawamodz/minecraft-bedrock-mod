@@ -47,13 +47,17 @@ export const CONFIG = Object.freeze({
 
   /**
    * Non-destructive rolling spawn buffs applied immediately on enter/spawn inside
-   * enabled protected zones and refreshed every 20s (400 ticks) for 30s (600 ticks).
-   * Existing effects with a strictly higher amplifier or > 600 ticks remaining
-   * are never overwritten, and buffs fade naturally on exit (never stripped).
+   * enabled protected zones (throttled on 20s border bounces unless missing a buff,
+   * e.g. after drinking milk) and refreshed via a demand-driven global 20s (400-tick)
+   * loop whenever remaining duration <= 420 ticks (21s) for 30s (600 ticks).
+   * Existing effects with a strictly higher amplifier are never overwritten,
+   * and buffs fade naturally on exit (never stripped).
    */
   buffs: Object.freeze({
     enabled: true,
     refreshIntervalTicks: 400,
+    entryCooldownTicks: 400,
+    refreshThresholdTicks: 420,
     durationTicks: 600,
     showParticles: false,
     effects: Object.freeze([
@@ -78,35 +82,38 @@ export const CONFIG = Object.freeze({
 
   /**
    * Staggered 2-part join onboarding chat guide sent strictly on `initialSpawn`.
+   * Delayed to 80 ticks (4.0s) and 120 ticks (6.0s, +2.0s apart).
    */
   joinGuide: Object.freeze({
     enabled: true,
-    firstDelayTicks: 30,
-    secondDelayTicks: 70,
+    firstDelayTicks: 80,
+    secondDelayTicks: 120,
   }),
 
   /**
    * Visual boundary feedback:
-   * - Primary paired PBR RP wall grid (`ishisp:border_marker`, 8-tick pulse, <= 24/player).
-   * - Low-cost vanilla fallback (`minecraft:rising_border_dust_particle`, 12-tick pulse,
-   *   <= 8/player) so clients skipping optional server RPs still see the border clearly.
+   * - Primary paired PBR RP wall grid (`ishisp:border_marker`, 10-tick pulse,
+   *   28-block trigger distance, +/-14 @ 3.0 spacing x 3 vertical rows, <= 36/player).
+   * - Low-cost vanilla fallback (`minecraft:rising_border_dust_particle`, 14-tick pulse,
+   *   +/-12 @ 4.0 spacing x 2 vertical rows, <= 16/player) so clients skipping optional
+   *   server RPs still see the border clearly.
    */
   visualBorder: Object.freeze({
     enabled: true,
-    activationDistance: 16,
+    viewDistance: 28,
     particleId: "ishisp:border_marker",
-    primaryIntervalTicks: 8,
-    primaryMaxParticles: 24,
-    primarySpacing: 2.0,
-    primaryHalfSpan: 8,
-    primaryRowOffsets: Object.freeze([1.0, 2.6]),
+    intervalTicks: 10,
+    primaryMaxParticles: 36,
+    primarySpacing: 3.0,
+    primaryHalfSpan: 14,
+    primaryRowOffsets: Object.freeze([0.5, 2.8, 5.1]),
     dualFallbackEnabled: true,
     fallbackParticleId: "minecraft:rising_border_dust_particle",
-    fallbackIntervalTicks: 12,
-    fallbackMaxParticles: 8,
+    fallbackIntervalTicks: 14,
+    fallbackMaxParticles: 16,
     fallbackSpacing: 4.0,
-    fallbackHalfSpan: 8,
-    fallbackRowOffsets: Object.freeze([1.6]),
+    fallbackHalfSpan: 12,
+    fallbackRowOffsets: Object.freeze([1.0, 3.5]),
   }),
 
   /**

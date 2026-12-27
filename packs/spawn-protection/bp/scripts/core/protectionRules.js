@@ -894,6 +894,72 @@ export function shouldApplyRollingBuff(existingEffect, desiredAmplifier, maxDura
 }
 
 /**
+ * Pure entry-buff throttle check with milk-cleared bypass.
+ * Returns true if the player is missing any spawn buff (first entry or drank milk
+ * and re-entered) OR the border-bounce cooldown (`cooldownTicks`, default 400) has elapsed.
+ *
+ * @param {{
+ *   currentTick: number,
+ *   lastEntryBuffTick?: number | null,
+ *   cooldownTicks?: number,
+ *   hasAllSpawnBuffs?: boolean
+ * }} params
+ * @returns {boolean}
+ */
+export function shouldGrantEntryBuffs({
+  currentTick,
+  lastEntryBuffTick = null,
+  cooldownTicks = 400,
+  hasAllSpawnBuffs = false,
+}) {
+  if (!hasAllSpawnBuffs) {
+    return true;
+  }
+  if (typeof lastEntryBuffTick !== "number" || !Number.isFinite(lastEntryBuffTick)) {
+    return true;
+  }
+  return currentTick >= lastEntryBuffTick + cooldownTicks;
+}
+
+/**
+ * Pure global-loop buff refresh check.
+ * Skips if `existingAmplifier > desiredAmplifier` OR `existingDuration > refreshThresholdTicks`
+ * (default 420 ticks / 21s). Returns true if missing or `existingDuration <= refreshThresholdTicks`,
+ * preventing 5s dropouts on a shared 400-tick global loop while skipping players who entered < 9s ago.
+ *
+ * @param {{
+ *   existingAmplifier?: number | null,
+ *   existingDuration?: number | null,
+ *   desiredAmplifier: number,
+ *   refreshThresholdTicks?: number
+ * }} params
+ * @returns {boolean}
+ */
+export function shouldRefreshSpawnBuff({
+  existingAmplifier = null,
+  existingDuration = null,
+  desiredAmplifier,
+  refreshThresholdTicks = 420,
+}) {
+  if (
+    typeof existingAmplifier !== "number" ||
+    !Number.isFinite(existingAmplifier) ||
+    typeof existingDuration !== "number" ||
+    !Number.isFinite(existingDuration) ||
+    existingDuration <= 0
+  ) {
+    return true;
+  }
+  if (existingAmplifier > desiredAmplifier) {
+    return false;
+  }
+  if (existingDuration > refreshThresholdTicks) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Pure explosion decision helper ensuring clean composition with `no-grief-creeper`.
  *
  * @param {{ sourceInZone: boolean, hasSource: boolean, impactedCount: number, filteredCount: number }} params
@@ -1058,7 +1124,7 @@ export function evaluateActionbarHud({
 }
 
 /**
- * Formats Part 1 of the staggered join onboarding guide (`+30` ticks on `initialSpawn`).
+ * Formats Part 1 of the staggered join onboarding guide (`+80` ticks / 4.0s on `initialSpawn`).
  *
  * @param {number} overworldRadius
  * @returns {string}
@@ -1072,7 +1138,7 @@ export function formatJoinGuidePart1(overworldRadius) {
 }
 
 /**
- * Formats Part 2 of the staggered join onboarding guide (`+70` ticks on `initialSpawn`).
+ * Formats Part 2 of the staggered join onboarding guide (`+120` ticks / 6.0s on `initialSpawn`).
  *
  * @returns {string}
  */

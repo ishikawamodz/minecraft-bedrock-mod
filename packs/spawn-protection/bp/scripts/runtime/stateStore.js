@@ -135,6 +135,12 @@ export class SpawnProtectionStateStore {
     this.unstuckCooldownUntilTick = new Map();
     /** @type {Map<string, number>} */
     this.rtpCooldownUntilTick = new Map();
+    /** @type {Set<string>} */
+    this.insideSpawnPlayerIds = new Set();
+    /** @type {Set<string>} */
+    this.nearBorderPlayerIds = new Set();
+    /** @type {Map<string, number>} */
+    this.lastEntryBuffTick = new Map();
     /** @type {Map<string, { dimId: string, inZone: boolean }>} */
     this.zoneState = new Map();
     /**
@@ -197,6 +203,9 @@ export class SpawnProtectionStateStore {
    */
   deletePlayer(playerId) {
     this.clearJoinGuideTimers(playerId);
+    this.insideSpawnPlayerIds.delete(playerId);
+    this.nearBorderPlayerIds.delete(playerId);
+    this.lastEntryBuffTick.delete(playerId);
     this.fallGraceUntilTick.delete(playerId);
     this.lastDenyMessageTick.delete(playerId);
     this.spawnCooldownUntilTick.delete(playerId);
