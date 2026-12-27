@@ -1,0 +1,5 @@
+{
+  "ui_defs": [
+    "ui/durability_viewer/durability_hud.json"
+  ]
+}

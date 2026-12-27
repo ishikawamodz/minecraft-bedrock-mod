@@ -1,0 +1,32 @@
+{
+  "namespace": "hud",
+  "root_panel/chat_stack/chat_panel": {
+    "ignored": true
+  },
+  "root_panel": {
+    "modifications": [
+      {
+        "array_name": "controls",
+        "operation": "insert_front",
+        "value": [
+          {
+            "bc_main_panel_bottom@better_chat.main_panel_bottom": {}
+          }
+        ]
+      }
+    ]
+  },
+  "root_panel/chat_stack": {
+    "modifications": [
+      {
+        "array_name": "controls",
+        "operation": "insert_back",
+        "value": [
+          {
+            "bc_main_panel_top@better_chat.main_panel_top": {}
+          }
+        ]
+      }
+    ]
+  }
+}
