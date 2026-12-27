@@ -1,6 +1,6 @@
 /**
- * Pure spatial math, zone boundary evaluation, RTP sampling, spiral offsets,
- * and dynamic border particle curtain point generation.
+ * Pure spatial math, block-face offsetting, zone boundary evaluation, RTP sampling,
+ * bounded spiral / Nether vertical rescue scanning, and structured border wall grid math.
  * Zero `@minecraft/server` imports so every function is directly unit-testable in Node.js.
  */
 
@@ -11,6 +11,41 @@ export const THE_END_ID = "minecraft:the_end";
 export const DEFAULT_SPAWN_Y_SENTINEL = 32767;
 export const OVERWORLD_VALID_SPAWN_Y_MIN = -64;
 export const OVERWORLD_VALID_SPAWN_Y_MAX = 320;
+
+/**
+ * Offsets a block location by one unit along a Bedrock `Direction` / `blockFace`
+ * (`Up`, `Down`, `North`, `South`, `East`, `West`, matched case-insensitively).
+ *
+ * @param {{ x: number, y: number, z: number }} location
+ * @param {unknown} blockFace
+ * @returns {{ x: number, y: number, z: number }}
+ */
+export function offsetLocationByBlockFace(location, blockFace) {
+  const x = Number(location?.x) || 0;
+  const y = Number(location?.y) || 0;
+  const z = Number(location?.z) || 0;
+  const face = typeof blockFace === "string" ? blockFace.trim().toLowerCase() : "";
+
+  if (face === "up") {
+    return { x, y: y + 1, z };
+  }
+  if (face === "down") {
+    return { x, y: y - 1, z };
+  }
+  if (face === "north") {
+    return { x, y, z: z - 1 };
+  }
+  if (face === "south") {
+    return { x, y, z: z + 1 };
+  }
+  if (face === "east") {
+    return { x: x + 1, y, z };
+  }
+  if (face === "west") {
+    return { x: x - 1, y, z };
+  }
+  return { x, y, z };
+}
 
 /**
  * Returns true if a spawn Y value is trustworthy (finite, not the 32767 sentinel,
@@ -236,8 +271,73 @@ export function generateSpiralOffsets(maxRadius) {
 }
 
 /**
- * Computes strictly bounded particle positions along the nearest perimeter segment(s)
- * of a square protected zone when the player is within `activationDistance`.
+ * Generates integer `{ x, z }` coordinates in a local spiral (`radius 0..maxRadius`)
+ * around `origin`, clamped strictly inside the square protected zone
+ * `chebyshevDistance(pt, zoneCenter) <= zoneRadius`.
+ *
+ * @param {{ x: number, z: number }} origin
+ * @param {number} maxRadius
+ * @param {{ x: number, z: number }} zoneCenter
+ * @param {number} zoneRadius
+ * @returns {Array<{ x: number, z: number }>}
+ */
+export function generateBoundedZoneSpiral(origin, maxRadius, zoneCenter, zoneRadius) {
+  const ox = Math.floor(origin.x);
+  const oz = Math.floor(origin.z);
+  const cx = Math.floor(zoneCenter.x);
+  const cz = Math.floor(zoneCenter.z);
+  const rLimit = Math.max(0, Number(zoneRadius) || 0);
+  const candidates = [];
+
+  if (chebyshevDistance({ x: ox, z: oz }, { x: cx, z: cz }) <= rLimit) {
+    candidates.push({ x: ox, z: oz });
+  }
+
+  const offsets = generateSpiralOffsets(maxRadius);
+  for (let i = 0; i < offsets.length; i++) {
+    const x = ox + offsets[i].dx;
+    const z = oz + offsets[i].dz;
+    if (chebyshevDistance({ x, z }, { x: cx, z: cz }) <= rLimit) {
+      candidates.push({ x, z });
+    }
+  }
+  return candidates;
+}
+
+/**
+ * Generates integer Y coordinates expanding outward from `startY` (`+0, +1, -1, +2, -2, ...`)
+ * strictly clamped inside `[minY, maxY]`. Used by Nether `/sp:unstuck` so bedrock roof
+ * (`y >= 127`) is never sampled.
+ *
+ * @param {number} startY
+ * @param {number} minY
+ * @param {number} maxY
+ * @returns {number[]}
+ */
+export function generateExpandingYWindow(startY, minY, maxY) {
+  const low = Math.floor(minY);
+  const high = Math.floor(maxY);
+  if (low > high) {
+    return [];
+  }
+  const anchor = Math.min(high, Math.max(low, Math.floor(startY)));
+  const ys = [anchor];
+  const maxDelta = Math.max(high - anchor, anchor - low);
+  for (let d = 1; d <= maxDelta; d++) {
+    if (anchor + d <= high) {
+      ys.push(anchor + d);
+    }
+    if (anchor - d >= low) {
+      ys.push(anchor - d);
+    }
+  }
+  return ys;
+}
+
+/**
+ * Computes structured, corner-deduplicated, strictly bounded grid points along the
+ * nearest border face(s) (`center +/- (radius + 0.5)`) when a player is within
+ * `activationDistance` of an enabled protected zone perimeter.
  *
  * @param {{
  *   location: { x: number, y: number, z: number },
@@ -245,9 +345,11 @@ export function generateSpiralOffsets(maxRadius) {
  *   radius: number,
  *   activationDistance: number,
  *   maxParticles: number,
+ *   spacing?: number,
+ *   halfSpan?: number,
+ *   rowOffsets?: readonly number[],
  *   minY?: number,
- *   maxY?: number,
- *   phase?: number
+ *   maxY?: number
  * }} params
  * @returns {Array<{ x: number, y: number, z: number }>}
  */
@@ -257,9 +359,11 @@ export function computeBorderParticlePoints({
   radius,
   activationDistance,
   maxParticles,
+  spacing = 2.0,
+  halfSpan = 8,
+  rowOffsets = [1.0, 2.6],
   minY = -64,
   maxY = 320,
-  phase = 0,
 }) {
   const cap = Math.max(0, Math.floor(maxParticles));
   if (cap === 0 || radius <= 0 || activationDistance <= 0) {
@@ -271,75 +375,92 @@ export function computeBorderParticlePoints({
     return [];
   }
 
-  const minX = center.x - radius;
-  const maxX = center.x + radius;
-  const minZ = center.z - radius;
-  const maxZ = center.z + radius;
+  const step = Math.max(0.5, Number(spacing) || 2.0);
+  const span = Math.max(0, Number(halfSpan) || 0);
+  const edgeOffset = radius + 0.5;
+  const minBoundX = center.x - edgeOffset;
+  const maxBoundX = center.x + edgeOffset;
+  const minBoundZ = center.z - edgeOffset;
+  const maxBoundZ = center.z + edgeOffset;
 
-  // Identify edges within activationDistance of player
   const edges = [];
-  if (Math.abs(location.x - maxX) <= activationDistance) {
-    edges.push({ axis: "x", fixed: maxX + 0.5, along: location.z, clampMin: minZ, clampMax: maxZ });
+  if (Math.abs(location.x - maxBoundX) <= activationDistance + 0.5) {
+    edges.push({ axis: "x", fixed: maxBoundX, along: location.z, clampMin: minBoundZ, clampMax: maxBoundZ });
   }
-  if (Math.abs(location.x - minX) <= activationDistance) {
-    edges.push({ axis: "x", fixed: minX + 0.5, along: location.z, clampMin: minZ, clampMax: maxZ });
+  if (Math.abs(location.x - minBoundX) <= activationDistance + 0.5) {
+    edges.push({ axis: "x", fixed: minBoundX, along: location.z, clampMin: minBoundZ, clampMax: maxBoundZ });
   }
-  if (Math.abs(location.z - maxZ) <= activationDistance) {
-    edges.push({ axis: "z", fixed: maxZ + 0.5, along: location.x, clampMin: minX, clampMax: maxX });
+  if (Math.abs(location.z - maxBoundZ) <= activationDistance + 0.5) {
+    edges.push({ axis: "z", fixed: maxBoundZ, along: location.x, clampMin: minBoundX, clampMax: maxBoundX });
   }
-  if (Math.abs(location.z - minZ) <= activationDistance) {
-    edges.push({ axis: "z", fixed: minZ + 0.5, along: location.x, clampMin: minX, clampMax: maxX });
+  if (Math.abs(location.z - minBoundZ) <= activationDistance + 0.5) {
+    edges.push({ axis: "z", fixed: minBoundZ, along: location.x, clampMin: minBoundX, clampMax: maxBoundX });
   }
 
   if (edges.length === 0) {
     return [];
   }
 
-  // Sort closest edge first
-  edges.sort((a, b) => {
-    const da = a.axis === "x" ? Math.abs(location.x - a.fixed) : Math.abs(location.z - a.fixed);
-    const db = b.axis === "x" ? Math.abs(location.x - b.fixed) : Math.abs(location.z - b.fixed);
-    return da - db;
-  });
-
-  const points = [];
-  const yBase = Math.floor(location.y);
-  const yLow = Math.max(minY + 1, yBase - 1);
-  const yHigh = Math.min(maxY - 1, yBase + 4);
-  const yHeights = [];
-  for (let y = yLow; y <= yHigh && yHeights.length < 4; y += 1.5) {
-    yHeights.push(y + 0.3);
-  }
-  if (yHeights.length === 0) {
-    yHeights.push(Math.min(maxY - 1, Math.max(minY + 1, location.y + 1)));
+  const rows = Array.isArray(rowOffsets) && rowOffsets.length > 0 ? rowOffsets : [1.0, 2.6];
+  const yValues = [];
+  const seenY = new Set();
+  for (let i = 0; i < rows.length; i++) {
+    const rawY = location.y + rows[i];
+    const clampedY = Math.min(maxY - 1, Math.max(minY + 1, rawY));
+    const yKey = clampedY.toFixed(2);
+    if (!seenY.has(yKey)) {
+      seenY.add(yKey);
+      yValues.push(clampedY);
+    }
   }
 
-  const activeEdges = edges.slice(0, 2);
-  const perEdgeBudget = Math.max(1, Math.floor(cap / activeEdges.length));
-  const colsPerEdge = Math.max(1, Math.floor(perEdgeBudget / yHeights.length));
-  const halfSpan = Math.min(6, colsPerEdge * 1.5);
-  const jitter = (phase % 2) * 0.5;
+  const seenPoints = new Set();
+  const candidates = [];
 
-  for (const edge of activeEdges) {
-    const startAlong = Math.max(edge.clampMin, Math.min(edge.clampMax, edge.along - halfSpan));
-    const endAlong = Math.max(edge.clampMin, Math.min(edge.clampMax, edge.along + halfSpan));
-    const step = colsPerEdge > 1 ? (endAlong - startAlong) / (colsPerEdge - 1) : 0;
+  for (let ei = 0; ei < edges.length; ei++) {
+    const edge = edges[ei];
+    // Snap horizontal grid to world spacing so wall columns never jitter as player walks
+    const minCoord = Math.max(edge.clampMin, edge.along - span);
+    const maxCoord = Math.min(edge.clampMax, edge.along + span);
+    if (minCoord > maxCoord) {
+      continue;
+    }
 
-    for (let c = 0; c < colsPerEdge && points.length < cap; c++) {
-      const coord = Math.max(
-        edge.clampMin,
-        Math.min(edge.clampMax, startAlong + c * step + jitter),
-      );
-      for (let yi = 0; yi < yHeights.length && points.length < cap; yi++) {
-        const y = yHeights[yi];
-        if (edge.axis === "x") {
-          points.push({ x: edge.fixed, y, z: coord });
-        } else {
-          points.push({ x: coord, y, z: edge.fixed });
+    const firstGrid = Math.ceil((minCoord - 1e-6) / step) * step;
+    const coords = [];
+    for (let c = firstGrid; c <= maxCoord + 1e-6; c += step) {
+      coords.push(Math.min(edge.clampMax, Math.max(edge.clampMin, c)));
+    }
+    if (coords.length === 0) {
+      coords.push(Math.min(edge.clampMax, Math.max(edge.clampMin, edge.along)));
+    }
+
+    for (let ci = 0; ci < coords.length; ci++) {
+      const coord = coords[ci];
+      for (let yi = 0; yi < yValues.length; yi++) {
+        const y = yValues[yi];
+        const x = edge.axis === "x" ? edge.fixed : coord;
+        const z = edge.axis === "x" ? coord : edge.fixed;
+        const key = `${Math.round(x * 2)},${Math.round(y * 2)},${Math.round(z * 2)}`;
+        if (seenPoints.has(key)) {
+          continue;
         }
+        seenPoints.add(key);
+        const dx = x - location.x;
+        const dz = z - location.z;
+        candidates.push({ x, y, z, distSq: dx * dx + dz * dz });
       }
     }
   }
 
-  return points.slice(0, cap);
+  if (candidates.length > cap) {
+    candidates.sort((a, b) => a.distSq - b.distSq);
+  }
+
+  const result = [];
+  const limit = Math.min(cap, candidates.length);
+  for (let i = 0; i < limit; i++) {
+    result.push({ x: candidates[i].x, y: candidates[i].y, z: candidates[i].z });
+  }
+  return result;
 }

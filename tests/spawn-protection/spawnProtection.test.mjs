@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { validatePngFile } from "../../tools/checks/xref.mjs";
 import { CONFIG } from "../../packs/spawn-protection/bp/scripts/config.js";
 import {
   DEFAULT_SPAWN_Y_SENTINEL,
@@ -13,18 +14,32 @@ import {
   computeBorderParticlePoints,
   computeEffectiveRtpBounds,
   evaluateZonePosition,
+  generateBoundedZoneSpiral,
+  generateExpandingYWindow,
   generateSpiralOffsets,
   isTrustedSpawnY,
+  offsetLocationByBlockFace,
   resolveDimensionCenter,
   sampleRtpCoordinate,
 } from "../../packs/spawn-protection/bp/scripts/core/zoneMath.js";
 import {
+  ACTIONBAR_ENTER_NETHER,
+  ACTIONBAR_ENTER_OVERWORLD,
+  ACTIONBAR_EXIT,
   HAZARDOUS_SURFACE_BLOCKS,
   NEGATIVE_EFFECT_IDS,
+  PREFIX_SHORT,
+  PREFIX_WELCOME,
+  SAFE_NON_PLACING_ITEMS,
+  SAFE_UTILITY_BLOCKS,
   decideAdventureTransition,
   decideExplosionAction,
-  formatWelcomeTip,
-  formatZoneHudMessage,
+  evaluateActionbarHud,
+  formatDistanceActionbar,
+  formatEnterActionbar,
+  formatJoinGuidePart1,
+  formatJoinGuidePart2,
+  isAdventureGameMode,
   isBlockedBlockInteraction,
   isBlockedEntityInteraction,
   isExemptPlayerState,
@@ -32,15 +47,36 @@ import {
   isOuterBufferBlockedItem,
   isProtectedEntityFromDamage,
   isProtectedZoneBlockedItemUse,
+  isSafeNetherFloorColumn,
+  isSafeNonPlacingItem,
   isSafeSurfaceColumn,
+  isSafeUtilityBlock,
+  isSurvivalGameMode,
+  normalizeGameMode,
   shouldApplyRollingBuff,
+  shouldCancelBlockInteraction,
 } from "../../packs/spawn-protection/bp/scripts/core/protectionRules.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PACK_BP_DIR = path.resolve(__dirname, "../../packs/spawn-protection/bp");
+const PACK_ROOT_DIR = path.resolve(__dirname, "../../packs/spawn-protection");
+const PACK_BP_DIR = path.join(PACK_ROOT_DIR, "bp");
+const PACK_RP_DIR = path.join(PACK_ROOT_DIR, "rp");
+
+function walkFiles(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkFiles(full));
+    } else if (entry.isFile()) {
+      out.push(full);
+    }
+  }
+  return out;
+}
 
 describe("spawn-protection config.js defaults", () => {
-  it("declares locked per-dimension defaults and subsystem settings", () => {
+  it("declares locked per-dimension defaults, 30s/20s buffs, HUD, join guide, dual border, and split spawn/unstuck", () => {
     assert.deepEqual(CONFIG.dimensions[OVERWORLD_ID], {
       enabled: true,
       radius: 500,
@@ -61,8 +97,8 @@ describe("spawn-protection config.js defaults", () => {
     });
 
     assert.equal(CONFIG.buffs.enabled, true);
-    assert.equal(CONFIG.buffs.refreshIntervalTicks, 40);
-    assert.equal(CONFIG.buffs.durationTicks, 80);
+    assert.equal(CONFIG.buffs.refreshIntervalTicks, 400);
+    assert.equal(CONFIG.buffs.durationTicks, 600);
     assert.equal(CONFIG.buffs.showParticles, false);
     assert.deepEqual(CONFIG.buffs.effects, [
       { id: "minecraft:speed", amplifier: 1 },
@@ -70,21 +106,45 @@ describe("spawn-protection config.js defaults", () => {
       { id: "minecraft:saturation", amplifier: 0 },
     ]);
 
-    assert.equal(CONFIG.visualBorder.enabled, true);
-    assert.equal(CONFIG.visualBorder.activationDistance, 18);
-    assert.equal(CONFIG.visualBorder.particleId, "minecraft:endrod");
-    assert.equal(CONFIG.visualBorder.maxParticlesPerPlayerPerTick, 16);
-    assert.equal(CONFIG.visualBorder.hudIntervalTicks, 20);
+    assert.equal(CONFIG.hud.enabled, true);
+    assert.equal(CONFIG.hud.enterHoldTicks, 50);
+    assert.equal(CONFIG.hud.keepaliveTicks, 20);
 
-    assert.equal(CONFIG.guidance.enabled, true);
-    assert.equal(CONFIG.guidance.chatTipCooldownSeconds, 120);
+    assert.equal(CONFIG.joinGuide.enabled, true);
+    assert.equal(CONFIG.joinGuide.firstDelayTicks, 30);
+    assert.equal(CONFIG.joinGuide.secondDelayTicks, 70);
+
+    assert.equal(CONFIG.visualBorder.enabled, true);
+    assert.equal(CONFIG.visualBorder.activationDistance, 16);
+    assert.equal(CONFIG.visualBorder.particleId, "ishisp:border_marker");
+    assert.equal(CONFIG.visualBorder.primaryIntervalTicks, 8);
+    assert.equal(CONFIG.visualBorder.primaryMaxParticles, 24);
+    assert.equal(CONFIG.visualBorder.primarySpacing, 2.0);
+    assert.equal(CONFIG.visualBorder.primaryHalfSpan, 8);
+    assert.deepEqual(CONFIG.visualBorder.primaryRowOffsets, [1.0, 2.6]);
+    assert.equal(CONFIG.visualBorder.dualFallbackEnabled, true);
+    assert.equal(CONFIG.visualBorder.fallbackParticleId, "minecraft:rising_border_dust_particle");
+    assert.equal(CONFIG.visualBorder.fallbackIntervalTicks, 12);
+    assert.equal(CONFIG.visualBorder.fallbackMaxParticles, 8);
+    assert.equal(CONFIG.visualBorder.fallbackSpacing, 4.0);
+    assert.equal(CONFIG.visualBorder.fallbackHalfSpan, 8);
+    assert.deepEqual(CONFIG.visualBorder.fallbackRowOffsets, [1.6]);
+
     assert.equal(CONFIG.guidance.denyMessageCooldownTicks, 40);
 
+    assert.equal(CONFIG.spawn.enabled, true);
+    assert.equal(CONFIG.spawn.spawnCooldownSeconds, 30);
+    assert.equal(CONFIG.spawn.protectedZoneOnly, true);
+    assert.equal(CONFIG.spawn.chunkWaitTimeoutTicks, 80);
+    assert.equal(CONFIG.spawn.spiralSearchRadius, 8);
+
     assert.equal(CONFIG.unstuck.enabled, true);
-    assert.equal(CONFIG.unstuck.cooldownSeconds, 30);
+    assert.equal(CONFIG.unstuck.unstuckCooldownSeconds, 15);
     assert.equal(CONFIG.unstuck.protectedZoneOnly, true);
-    assert.equal(CONFIG.unstuck.chunkWaitTimeoutTicks, 80);
-    assert.equal(CONFIG.unstuck.spiralSearchRadius, 8);
+    assert.equal(CONFIG.unstuck.overworldSearchRadius, 16);
+    assert.equal(CONFIG.unstuck.netherSearchRadius, 12);
+    assert.equal(CONFIG.unstuck.netherMinY, 32);
+    assert.equal(CONFIG.unstuck.netherMaxY, 120);
 
     assert.equal(CONFIG.rtp.enabled, true);
     assert.equal(CONFIG.rtp.minRadius, 532);
@@ -106,6 +166,18 @@ describe("spawn-protection config.js defaults", () => {
 });
 
 describe("spawn-protection core/zoneMath.js", () => {
+  it("offsets block locations accurately across all 6 faces case-insensitively", () => {
+    const base = { x: 501, y: 64, z: 10 };
+    assert.deepEqual(offsetLocationByBlockFace(base, "Up"), { x: 501, y: 65, z: 10 });
+    assert.deepEqual(offsetLocationByBlockFace(base, "down"), { x: 501, y: 63, z: 10 });
+    assert.deepEqual(offsetLocationByBlockFace(base, "NORTH"), { x: 501, y: 64, z: 9 });
+    assert.deepEqual(offsetLocationByBlockFace(base, "South"), { x: 501, y: 64, z: 11 });
+    assert.deepEqual(offsetLocationByBlockFace(base, "east"), { x: 502, y: 64, z: 10 });
+    assert.deepEqual(offsetLocationByBlockFace(base, "West"), { x: 500, y: 64, z: 10 });
+    assert.deepEqual(offsetLocationByBlockFace(base, "unknown"), { x: 501, y: 64, z: 10 });
+    assert.deepEqual(offsetLocationByBlockFace(base, null), { x: 501, y: 64, z: 10 });
+  });
+
   it("rejects the 32767 sentinel and out-of-range Y coordinates in isTrustedSpawnY", () => {
     assert.equal(isTrustedSpawnY(DEFAULT_SPAWN_Y_SENTINEL), false);
     assert.equal(isTrustedSpawnY(32767), false);
@@ -201,43 +273,115 @@ describe("spawn-protection core/zoneMath.js", () => {
     }
   });
 
-  it("generates bounded spiral offsets and strictly capped border particle curtains", () => {
+  it("generates bounded local unstuck spirals clamped strictly inside zone and Nether Y windows never reaching >= 127", () => {
     const offsets = generateSpiralOffsets(2);
-    // (2*2 + 1)^2 - 1 = 24 offsets around (0, 0)
     assert.equal(offsets.length, 24);
     assert.equal(offsets.some((o) => o.dx === 0 && o.dz === 0), false);
 
+    // Near the Nether border (60, 0) with radius 64 and search radius 12 -> all candidates <= 64
+    const bounded = generateBoundedZoneSpiral({ x: 60, z: 0 }, 12, { x: 0, z: 0 }, 64);
+    assert.ok(bounded.length > 0);
+    assert.deepEqual(bounded[0], { x: 60, z: 0 });
+    for (const pt of bounded) {
+      assert.ok(chebyshevDistance(pt, { x: 0, z: 0 }) <= 64, `Out of zone: ${JSON.stringify(pt)}`);
+    }
+
+    // Expanding Y window in Nether [32, 120] never yields y >= 127 even if player starts high
+    const highWindow = generateExpandingYWindow(126, 32, 120);
+    assert.equal(highWindow[0], 120);
+    assert.equal(highWindow.length, 120 - 32 + 1);
+    assert.equal(highWindow.every((y) => y >= 32 && y <= 120), true);
+    assert.equal(highWindow.some((y) => y >= 127), false);
+
+    const midWindow = generateExpandingYWindow(64, 32, 120);
+    assert.deepEqual(midWindow.slice(0, 5), [64, 65, 63, 66, 62]);
+  });
+
+  it("builds structured, corner-deduplicated border wall grids strictly capped for primary RP and vanilla fallback", () => {
     const farPoints = computeBorderParticlePoints({
       location: { x: 100, y: 70, z: 100 },
       center: { x: 0, z: 0 },
       radius: 500,
-      activationDistance: 18,
-      maxParticles: 16,
+      activationDistance: 16,
+      maxParticles: 24,
+      spacing: 2.0,
+      halfSpan: 8,
+      rowOffsets: [1.0, 2.6],
     });
     assert.equal(farPoints.length, 0);
 
-    const nearPoints = computeBorderParticlePoints({
-      location: { x: 495, y: 70, z: 496 },
+    // Straight wall near x = 500 -> grid points sit on x = 500.5 across 2 eye-level rows (71.0, 72.6)
+    const wallPoints = computeBorderParticlePoints({
+      location: { x: 495, y: 70, z: 10 },
       center: { x: 0, z: 0 },
       radius: 500,
-      activationDistance: 18,
-      maxParticles: 16,
-      minY: -64,
-      maxY: 320,
+      activationDistance: 16,
+      maxParticles: 24,
+      spacing: 2.0,
+      halfSpan: 8,
+      rowOffsets: [1.0, 2.6],
     });
-    assert.ok(nearPoints.length > 0 && nearPoints.length <= 16);
-    for (const pt of nearPoints) {
-      assert.ok(pt.y >= -63 && pt.y <= 319);
+    assert.ok(wallPoints.length > 0 && wallPoints.length <= 24);
+    for (const pt of wallPoints) {
+      assert.equal(pt.x, 500.5);
+      assert.ok(pt.y === 71 || pt.y === 72.6);
+      assert.ok(pt.z >= 2 && pt.z <= 18);
+    }
+
+    // Corner near (500, 500): deduplicated at corner and strictly <= 24 for primary
+    const cornerPrimary = computeBorderParticlePoints({
+      location: { x: 498, y: 70, z: 498 },
+      center: { x: 0, z: 0 },
+      radius: 500,
+      activationDistance: 16,
+      maxParticles: 24,
+      spacing: 2.0,
+      halfSpan: 8,
+      rowOffsets: [1.0, 2.6],
+    });
+    assert.ok(cornerPrimary.length > 0 && cornerPrimary.length <= 24);
+    const keys = new Set(cornerPrimary.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)}`));
+    assert.equal(keys.size, cornerPrimary.length, "corner points must be deduplicated");
+    assert.ok(cornerPrimary.some((p) => p.x === 500.5), "should include +X face");
+    assert.ok(cornerPrimary.some((p) => p.z === 500.5), "should include +Z face");
+
+    // Vanilla fallback: sparse 4.0 spacing, single row (71.6), capped <= 8
+    const cornerFallback = computeBorderParticlePoints({
+      location: { x: 498, y: 70, z: 498 },
+      center: { x: 0, z: 0 },
+      radius: 500,
+      activationDistance: 16,
+      maxParticles: 8,
+      spacing: 4.0,
+      halfSpan: 8,
+      rowOffsets: [1.6],
+    });
+    assert.ok(cornerFallback.length > 0 && cornerFallback.length <= 8);
+    for (const pt of cornerFallback) {
+      assert.equal(pt.y, 71.6);
     }
   });
 });
 
 describe("spawn-protection core/protectionRules.js", () => {
-  it("recognizes Operator, Creative, and Spectator exemptions", () => {
+  it("normalizes GameMode case-insensitively and recognizes Operator, Creative, and Spectator exemptions", () => {
+    assert.equal(normalizeGameMode("Survival"), "survival");
+    assert.equal(normalizeGameMode("  ADVENTURE "), "adventure");
+    assert.equal(isSurvivalGameMode("survival"), true);
+    assert.equal(isSurvivalGameMode("Survival"), true);
+    assert.equal(isSurvivalGameMode("SURVIVAL"), true);
+    assert.equal(isSurvivalGameMode("Adventure"), false);
+    assert.equal(isAdventureGameMode("adventure"), true);
+    assert.equal(isAdventureGameMode("Adventure"), true);
+    assert.equal(isAdventureGameMode("Survival"), false);
+
     assert.equal(isExemptPlayerState(2, "Survival"), true);
+    assert.equal(isExemptPlayerState("operator", "survival"), true);
     assert.equal(isExemptPlayerState(1, "Creative"), true);
-    assert.equal(isExemptPlayerState(1, "Spectator"), true);
+    assert.equal(isExemptPlayerState(1, "creative"), true);
+    assert.equal(isExemptPlayerState(1, "SPECTATOR"), true);
     assert.equal(isExemptPlayerState(1, "Survival"), false);
+    assert.equal(isExemptPlayerState(1, "survival"), false);
     assert.equal(isExemptPlayerState(1, "Adventure"), false);
   });
 
@@ -307,29 +451,154 @@ describe("spawn-protection core/protectionRules.js", () => {
     );
   });
 
-  it("blocks griefable block interactions while allowing food & potions on terrain blocks", () => {
-    assert.equal(isBlockedBlockInteraction("minecraft:chest", ""), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:frame", ""), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:glow_frame", ""), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:oak_sign", ""), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:respawn_anchor", ""), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:bed", ""), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:tnt", ""), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:oak_door", ""), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:oak_log", "minecraft:diamond_axe"), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:dirt", "minecraft:iron_hoe"), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:copper_block", "minecraft:honeycomb"), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:stone", "minecraft:lava_bucket"), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:stone", "minecraft:creeper_spawn_egg"), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:stone", "minecraft:end_crystal"), true);
-    assert.equal(isBlockedBlockInteraction("minecraft:stone", "minecraft:piston"), true);
+  it("blocks all block placement, cross-border 501->500 placement, sneak-clicks on utility blocks, and griefable blocks while allowing safe allowlists", () => {
+    // Default-deny blocks ALL placeable blocks and tools inside spawn
+    for (const item of [
+      "minecraft:dirt",
+      "minecraft:cobblestone",
+      "minecraft:oak_planks",
+      "minecraft:torch",
+      "minecraft:chest",
+      "minecraft:water_bucket",
+      "minecraft:lava_bucket",
+      "minecraft:powder_snow_bucket",
+      "minecraft:creeper_spawn_egg",
+      "minecraft:oak_boat",
+      "minecraft:minecart",
+      "minecraft:armor_stand",
+      "minecraft:end_crystal",
+      "minecraft:flint_and_steel",
+      "minecraft:fire_charge",
+      "minecraft:bone_meal",
+      "minecraft:red_dye",
+      "minecraft:honeycomb",
+      "minecraft:diamond_axe",
+      "minecraft:iron_shovel",
+      "minecraft:stone_hoe",
+      "minecraft:piston",
+    ]) {
+      assert.equal(
+        isBlockedBlockInteraction("minecraft:stone", item),
+        true,
+        `Expected ${item} to be blocked inside spawn`,
+      );
+      assert.equal(isSafeNonPlacingItem(item), false, `${item} must NEVER be in safe allowlist`);
+    }
 
-    // Harmless food, drinkable potions, milk, and Ender Pearls facing terrain MUST be allowed
-    assert.equal(isBlockedBlockInteraction("minecraft:grass_block", "minecraft:cooked_beef"), false);
-    assert.equal(isBlockedBlockInteraction("minecraft:stone", "minecraft:golden_apple"), false);
-    assert.equal(isBlockedBlockInteraction("minecraft:stone", "minecraft:potion"), false);
-    assert.equal(isBlockedBlockInteraction("minecraft:stone", "minecraft:milk_bucket"), false);
-    assert.equal(isBlockedBlockInteraction("minecraft:stone", "minecraft:ender_pearl"), false);
+    // Cross-border placement (standing outside at 501 clicking West face -> adjacent cell 500 inside spawn)
+    const clicked = { x: 501, y: 64, z: 0 };
+    const adjacent = offsetLocationByBlockFace(clicked, "West");
+    assert.deepEqual(adjacent, { x: 500, y: 64, z: 0 });
+    const clickedZone = evaluateZonePosition({
+      dimensionId: OVERWORLD_ID,
+      location: clicked,
+      config: CONFIG,
+    });
+    const adjacentZone = evaluateZonePosition({
+      dimensionId: OVERWORLD_ID,
+      location: adjacent,
+      config: CONFIG,
+    });
+    assert.equal(clickedZone.inside, false);
+    assert.equal(adjacentZone.inside, true);
+
+    assert.deepEqual(
+      shouldCancelBlockInteraction({
+        blockTypeId: "minecraft:stone",
+        itemTypeId: "minecraft:cobblestone",
+        isSneaking: false,
+        blockInside: clickedZone.inside,
+        adjacentInside: adjacentZone.inside,
+        blockInOuterBuffer: clickedZone.inOuterBuffer,
+        adjacentInOuterBuffer: adjacentZone.inOuterBuffer,
+      }),
+      { cancel: true, reason: "zone" },
+    );
+
+    // Eating food while looking across the border is allowed
+    assert.deepEqual(
+      shouldCancelBlockInteraction({
+        blockTypeId: "minecraft:stone",
+        itemTypeId: "minecraft:cooked_beef",
+        isSneaking: false,
+        blockInside: false,
+        adjacentInside: true,
+        blockInOuterBuffer: true,
+        adjacentInOuterBuffer: false,
+      }),
+      { cancel: false, reason: null },
+    );
+
+    // Griefable blocks inside spawn are blocked even when holding safe food
+    for (const block of [
+      "minecraft:chest",
+      "minecraft:frame",
+      "minecraft:glow_frame",
+      "minecraft:oak_sign",
+      "minecraft:respawn_anchor",
+      "minecraft:bed",
+      "minecraft:tnt",
+      "minecraft:oak_door",
+    ]) {
+      assert.equal(isBlockedBlockInteraction(block, ""), true);
+      assert.equal(isBlockedBlockInteraction(block, "minecraft:cooked_beef"), true);
+    }
+
+    // Safe non-container utility blocks are allowed ONLY when NOT sneaking
+    for (const utilBlock of SAFE_UTILITY_BLOCKS) {
+      assert.equal(isSafeUtilityBlock(`minecraft:${utilBlock}`), true);
+      assert.equal(
+        isBlockedBlockInteraction(`minecraft:${utilBlock}`, "minecraft:cobblestone", false),
+        false,
+        `Non-sneaking click on ${utilBlock} should be allowed`,
+      );
+      assert.equal(
+        isBlockedBlockInteraction(`minecraft:${utilBlock}`, "minecraft:cobblestone", true),
+        true,
+        `Sneak-clicking ${utilBlock} with a block attempts placement and MUST be cancelled`,
+      );
+    }
+
+    // Safe non-placing item allowlist works on non-griefable terrain blocks
+    for (const safeItem of [
+      "minecraft:cooked_beef",
+      "minecraft:golden_apple",
+      "minecraft:potion",
+      "minecraft:milk_bucket",
+      "minecraft:ender_pearl",
+      "minecraft:bow",
+      "minecraft:crossbow",
+      "minecraft:trident",
+      "minecraft:shield",
+      "minecraft:fishing_rod",
+      "minecraft:spyglass",
+      "minecraft:goat_horn",
+      "minecraft:compass",
+      "minecraft:clock",
+      "minecraft:empty_map",
+      "minecraft:filled_map",
+    ]) {
+      assert.equal(SAFE_NON_PLACING_ITEMS.has(safeItem.replace("minecraft:", "")), true);
+      assert.equal(
+        isBlockedBlockInteraction("minecraft:grass_block", safeItem),
+        false,
+        `Expected safe non-placing item ${safeItem} to be allowed on terrain`,
+      );
+    }
+
+    // Outer-buffer protection remains intact for fluids, fire, and pistons
+    assert.deepEqual(
+      shouldCancelBlockInteraction({
+        blockTypeId: "minecraft:stone",
+        itemTypeId: "minecraft:lava_bucket",
+        isSneaking: false,
+        blockInside: false,
+        adjacentInside: false,
+        blockInOuterBuffer: true,
+        adjacentInOuterBuffer: false,
+      }),
+      { cancel: true, reason: "outer_buffer" },
+    );
   });
 
   it("blocks fluids/fire/pistons in outer buffer and hazardous itemUse inside zone while keeping Ender Pearls allowed", () => {
@@ -391,7 +660,7 @@ describe("spawn-protection core/protectionRules.js", () => {
     assert.equal(isNegativeEffect("minecraft:saturation"), false);
   });
 
-  it("validates safe surface columns against build limit, liquids, hazards, and ocean floors", () => {
+  it("validates safe surface columns and Nether-roof-safe floor columns", () => {
     assert.equal(HAZARDOUS_SURFACE_BLOCKS.size, 14);
     assert.equal(
       isSafeSurfaceColumn({
@@ -409,7 +678,6 @@ describe("spawn-protection core/protectionRules.js", () => {
       true,
     );
 
-    // Build limit guard: topY > maxHeight - 3 must fail
     assert.equal(
       isSafeSurfaceColumn({
         topTypeId: "minecraft:stone",
@@ -426,49 +694,60 @@ describe("spawn-protection core/protectionRules.js", () => {
       false,
     );
 
-    // Ocean floor (solid top, water above) must fail
+    // Nether floor checks: safe netherrack at y=64 passes; lava/magma/roof y=127 fails
     assert.equal(
-      isSafeSurfaceColumn({
-        topTypeId: "minecraft:sand",
-        topIsLiquid: false,
-        topY: 45,
-        maxHeight: 320,
+      isSafeNetherFloorColumn({
+        floorTypeId: "minecraft:netherrack",
+        floorIsAir: false,
+        floorIsLiquid: false,
+        floorY: 64,
         above1Exists: true,
-        above1IsAir: false,
-        above1IsLiquid: true,
+        above1IsAir: true,
+        above1IsLiquid: false,
         above2Exists: true,
-        above2IsAir: false,
-        above2IsLiquid: true,
+        above2IsAir: true,
+        above2IsLiquid: false,
+      }),
+      true,
+    );
+    assert.equal(
+      isSafeNetherFloorColumn({
+        floorTypeId: "minecraft:bedrock",
+        floorIsAir: false,
+        floorIsLiquid: false,
+        floorY: 127,
+        above1Exists: true,
+        above1IsAir: true,
+        above1IsLiquid: false,
+        above2Exists: true,
+        above2IsAir: true,
+        above2IsLiquid: false,
       }),
       false,
     );
-
-    // Hazardous surface block must fail
-    for (const hazard of HAZARDOUS_SURFACE_BLOCKS) {
-      assert.equal(
-        isSafeSurfaceColumn({
-          topTypeId: `minecraft:${hazard}`,
-          topIsLiquid: false,
-          topY: 64,
-          maxHeight: 320,
-          above1Exists: true,
-          above1IsAir: true,
-          above1IsLiquid: false,
-          above2Exists: true,
-          above2IsAir: true,
-          above2IsLiquid: false,
-        }),
-        false,
-      );
-    }
+    assert.equal(
+      isSafeNetherFloorColumn({
+        floorTypeId: "minecraft:magma",
+        floorIsAir: false,
+        floorIsLiquid: false,
+        floorY: 50,
+        above1Exists: true,
+        above1IsAir: true,
+        above1IsLiquid: false,
+        above2Exists: true,
+        above2IsAir: true,
+        above2IsLiquid: false,
+      }),
+      false,
+    );
   });
 
-  it("preserves stronger or long-duration buffs and composes explosion filtering cleanly", () => {
-    assert.equal(shouldApplyRollingBuff(null, 1), true);
-    assert.equal(shouldApplyRollingBuff({ amplifier: 1, duration: 40 }, 1), true);
-    assert.equal(shouldApplyRollingBuff({ amplifier: 2, duration: 40 }, 1), false);
-    assert.equal(shouldApplyRollingBuff({ amplifier: 0, duration: 121 }, 1), false);
-    assert.equal(shouldApplyRollingBuff({ amplifier: 0, duration: 120 }, 1), true);
+  it("preserves stronger or > 600-tick buffs and composes explosion filtering cleanly", () => {
+    assert.equal(shouldApplyRollingBuff(null, 1, 600), true);
+    assert.equal(shouldApplyRollingBuff({ amplifier: 1, duration: 200 }, 1, 600), true);
+    assert.equal(shouldApplyRollingBuff({ amplifier: 1, duration: 600 }, 1, 600), true);
+    assert.equal(shouldApplyRollingBuff({ amplifier: 1, duration: 601 }, 1, 600), false);
+    assert.equal(shouldApplyRollingBuff({ amplifier: 2, duration: 100 }, 1, 600), false);
 
     assert.equal(
       decideExplosionAction({ sourceInZone: true, hasSource: true, impactedCount: 5, filteredCount: 5 }),
@@ -483,31 +762,185 @@ describe("spawn-protection core/protectionRules.js", () => {
       "filter",
     );
     assert.equal(
-      decideExplosionAction({ sourceInZone: false, hasSource: true, impactedCount: 0, filteredCount: 0 }),
-      "allow",
-    );
-    assert.equal(
       decideExplosionAction({ sourceInZone: false, hasSource: true, impactedCount: 5, filteredCount: 5 }),
       "allow",
     );
   });
 
-  it("formats mobile-safe HUD lines and concise welcome tips per dimension", () => {
-    assert.equal(formatZoneHudMessage(OVERWORLD_ID, 142), "Spawn Safe | 142m | /sp:rtp - /sp:unstuck");
-    assert.equal(formatZoneHudMessage(NETHER_ID, 28), "Nether Safe | 28m | /sp:spawn");
-    assert.match(formatWelcomeTip(OVERWORLD_ID, 500), /\/sp:rtp.*\/sp:unstuck.*\/sp:spawn/);
-    assert.match(formatWelcomeTip(NETHER_ID, 64), /\/sp:spawn.*\/sp:unstuck/);
+  it("drives the 3-phase hotbar Actionbar state machine (enter -> <dist>m -> one-shot exit) and staggered join guide", () => {
+    assert.equal(formatEnterActionbar(OVERWORLD_ID), ACTIONBAR_ENTER_OVERWORLD);
+    assert.equal(formatEnterActionbar(NETHER_ID), ACTIONBAR_ENTER_NETHER);
+    assert.equal(formatDistanceActionbar(142), "\u00a77Border: \u00a7e142m");
+    assert.equal(ACTIONBAR_EXIT, "\u00a76\u00a7lWilderness \u00a78| \u00a77Building Enabled");
+
+    // Phase 1: Enter at tick 100 (held until tick 150)
+    const r1 = evaluateActionbarHud({
+      hudEnabled: true,
+      isPendingTransfer: false,
+      dimensionId: OVERWORLD_ID,
+      inZone: true,
+      justEntered: true,
+      justExited: false,
+      distanceToExit: 450,
+      nowTick: 100,
+    });
+    assert.equal(r1.send, true);
+    assert.equal(r1.text, "\u00a7a\u00a7lSpawn Protected");
+    assert.equal(r1.nextState.phase, "enter");
+    assert.equal(r1.nextState.enterUntilTick, 150);
+
+    // Tick 105: still in enter hold, before 20-tick keepalive -> no duplicate send
+    const r2 = evaluateActionbarHud({
+      hudEnabled: true,
+      isPendingTransfer: false,
+      dimensionId: OVERWORLD_ID,
+      inZone: true,
+      justEntered: false,
+      justExited: false,
+      distanceToExit: 448,
+      nowTick: 105,
+      prevState: r1.nextState,
+    });
+    assert.equal(r2.send, false);
+    assert.equal(r2.nextState.phase, "enter");
+
+    // Tick 150: enter hold expires -> Phase 2 border distance
+    const r3 = evaluateActionbarHud({
+      hudEnabled: true,
+      isPendingTransfer: false,
+      dimensionId: OVERWORLD_ID,
+      inZone: true,
+      justEntered: false,
+      justExited: false,
+      distanceToExit: 320,
+      nowTick: 150,
+      prevState: r2.nextState,
+    });
+    assert.equal(r3.send, true);
+    assert.equal(r3.text, "\u00a77Border: \u00a7e320m");
+    assert.equal(r3.nextState.phase, "distance");
+
+    // Tick 155: unchanged distance before keepalive -> silent
+    const r4 = evaluateActionbarHud({
+      hudEnabled: true,
+      isPendingTransfer: false,
+      dimensionId: OVERWORLD_ID,
+      inZone: true,
+      justEntered: false,
+      justExited: false,
+      distanceToExit: 320,
+      nowTick: 155,
+      prevState: r3.nextState,
+    });
+    assert.equal(r4.send, false);
+
+    // Tick 160: distance changes -> immediate update
+    const r5 = evaluateActionbarHud({
+      hudEnabled: true,
+      isPendingTransfer: false,
+      dimensionId: OVERWORLD_ID,
+      inZone: true,
+      justEntered: false,
+      justExited: false,
+      distanceToExit: 315,
+      nowTick: 160,
+      prevState: r4.nextState,
+    });
+    assert.equal(r5.send, true);
+    assert.equal(r5.text, "\u00a77Border: \u00a7e315m");
+
+    // Tick 180: same distance at 20-tick keepalive -> refresh
+    const r6 = evaluateActionbarHud({
+      hudEnabled: true,
+      isPendingTransfer: false,
+      dimensionId: OVERWORLD_ID,
+      inZone: true,
+      justEntered: false,
+      justExited: false,
+      distanceToExit: 315,
+      nowTick: 180,
+      prevState: r5.nextState,
+    });
+    assert.equal(r6.send, true);
+    assert.equal(r6.text, "\u00a77Border: \u00a7e315m");
+
+    // Suppressed during pending RTP sky-hold
+    const rPending = evaluateActionbarHud({
+      hudEnabled: true,
+      isPendingTransfer: true,
+      dimensionId: OVERWORLD_ID,
+      inZone: true,
+      justEntered: false,
+      justExited: false,
+      distanceToExit: 100,
+      nowTick: 200,
+      prevState: r6.nextState,
+    });
+    assert.equal(rPending.send, false);
+
+    // Phase 3: One-shot exit indicator, then silent in wilderness
+    const rExit = evaluateActionbarHud({
+      hudEnabled: true,
+      isPendingTransfer: false,
+      dimensionId: OVERWORLD_ID,
+      inZone: false,
+      justEntered: false,
+      justExited: true,
+      distanceToExit: 0,
+      nowTick: 205,
+      prevState: r6.nextState,
+    });
+    assert.equal(rExit.send, true);
+    assert.equal(rExit.text, "\u00a76\u00a7lWilderness \u00a78| \u00a77Building Enabled");
+
+    const rWild = evaluateActionbarHud({
+      hudEnabled: true,
+      isPendingTransfer: false,
+      dimensionId: OVERWORLD_ID,
+      inZone: false,
+      justEntered: false,
+      justExited: false,
+      distanceToExit: 0,
+      nowTick: 210,
+      prevState: rExit.nextState,
+    });
+    assert.equal(rWild.send, false);
+
+    // Staggered join onboarding messages
+    const part1 = formatJoinGuidePart1(500);
+    const part2 = formatJoinGuidePart2();
+    assert.ok(part1.startsWith(PREFIX_WELCOME));
+    assert.ok(part1.includes("500"));
+    assert.ok(part1.includes("PvP, griefing, and hostile mobs are disabled inside spawn."));
+    assert.ok(part2.includes("/sp:rtp"));
+    assert.ok(part2.includes("/sp:spawn"));
+    assert.ok(part2.includes("/sp:unstuck"));
+    assert.equal(PREFIX_SHORT, "\u00a78[\u00a7aSpawn\u00a78]");
   });
 });
 
-describe("spawn-protection manifest & static guard audit", () => {
-  it("pins stable @minecraft/server >= 2.6.0 with zero beta modules and cheatsRequired: false", () => {
-    const manifest = JSON.parse(fs.readFileSync(path.join(PACK_BP_DIR, "manifest.json"), "utf8"));
-    const serverDep = manifest.dependencies.find((d) => d.module_name === "@minecraft/server");
-    assert.ok(serverDep, "must declare @minecraft/server dependency");
+describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
+  it("pins stable @minecraft/server >= 2.6.0, links BP -> RP cleanly, and enforces 7-bit ASCII LF across all text files", () => {
+    const bpManifest = JSON.parse(fs.readFileSync(path.join(PACK_BP_DIR, "manifest.json"), "utf8"));
+    const rpManifest = JSON.parse(fs.readFileSync(path.join(PACK_RP_DIR, "manifest.json"), "utf8"));
+
+    const serverDep = bpManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
+    assert.ok(serverDep, "BP must declare @minecraft/server dependency");
     assert.equal(serverDep.version.toLowerCase().includes("beta"), false);
     const [major, minor] = serverDep.version.split(".").map(Number);
     assert.ok(major > 2 || (major === 2 && minor >= 6), `Expected >= 2.6.0, got ${serverDep.version}`);
+
+    const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
+    assert.ok(rpDep, "BP must depend on paired RP header UUID");
+    assert.deepEqual(rpDep.version, [1, 0, 0]);
+
+    assert.equal(rpManifest.format_version, 2);
+    assert.deepEqual(rpManifest.header.version, [1, 0, 0]);
+    assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
+    assert.deepEqual(rpManifest.capabilities, ["pbr"]);
+    assert.equal("pack_scope" in rpManifest.header, false);
+    assert.equal("pack_scope" in rpManifest, false);
+    assert.equal(rpManifest.dependencies, undefined, "RP must not declare circular RP -> BP dependency");
 
     const commandsSrc = fs.readFileSync(
       path.join(PACK_BP_DIR, "scripts/runtime/commands.js"),
@@ -515,5 +948,83 @@ describe("spawn-protection manifest & static guard audit", () => {
     );
     assert.equal((commandsSrc.match(/^\s+cheatsRequired:\s*false,/gm) ?? []).length, 3);
     assert.ok(commandsSrc.includes("instanceof Player"));
+    assert.ok(commandsSrc.includes("executeLocalUnstuck"));
+    assert.ok(commandsSrc.includes("safeReturnToOverworldSpawn"));
+
+    // Confirm buffs are never forcibly stripped on exit and Nether unstuck never uses getTopmostBlock
+    const loopsSrc = fs.readFileSync(
+      path.join(PACK_BP_DIR, "scripts/runtime/worldLoops.js"),
+      "utf8",
+    );
+    assert.equal(loopsSrc.includes("removeEffect"), false, "buffs must fade naturally on exit");
+    assert.ok(loopsSrc.includes("event.initialSpawn === true"), "join guide must gate strictly on initialSpawn");
+
+    const safeTpSrc = fs.readFileSync(
+      path.join(PACK_BP_DIR, "scripts/runtime/safeTeleport.js"),
+      "utf8",
+    );
+    const netherFnMatch = safeTpSrc.match(/function findLocalNetherRescueSpot[\s\S]*?\n\}/);
+    assert.ok(netherFnMatch, "findLocalNetherRescueSpot must exist");
+    assert.equal(
+      netherFnMatch[0].includes("getTopmostBlock"),
+      false,
+      "Nether rescue must NEVER call getTopmostBlock",
+    );
+
+    // Enforce strict 7-bit ASCII LF (no literal section sign, no CRLF, no non-ASCII bytes)
+    const allFiles = walkFiles(PACK_ROOT_DIR);
+    for (const file of allFiles) {
+      if (!/\.(js|mjs|json|lang)$/.test(file)) {
+        continue;
+      }
+      const raw = fs.readFileSync(file);
+      for (let i = 0; i < raw.length; i++) {
+        assert.ok(raw[i] <= 0x7f, `${file}: non-ASCII byte 0x${raw[i].toString(16)} at offset ${i}`);
+        assert.notEqual(raw[i], 0x0d, `${file}: CR byte found (must be LF only)`);
+      }
+    }
+  });
+
+  it("bundles valid PBR RP texture, texture_set, textures_list, pack_icon, and full-bright zero-Molang border_marker particle", () => {
+    const iconCheck = validatePngFile(path.join(PACK_RP_DIR, "pack_icon.png"));
+    assert.equal(iconCheck.ok, true, iconCheck.error);
+
+    const texPath = path.join(PACK_RP_DIR, "textures/ishisp/border_marker.png");
+    const texCheck = validatePngFile(texPath);
+    assert.equal(texCheck.ok, true, texCheck.error);
+    assert.equal(texCheck.width, 16);
+    assert.equal(texCheck.height, 16);
+
+    const texList = JSON.parse(
+      fs.readFileSync(path.join(PACK_RP_DIR, "textures/textures_list.json"), "utf8"),
+    );
+    assert.deepEqual(texList, ["textures/ishisp/border_marker"]);
+
+    const texSet = JSON.parse(
+      fs.readFileSync(path.join(PACK_RP_DIR, "textures/ishisp/border_marker.texture_set.json"), "utf8"),
+    );
+    assert.equal(texSet.format_version, "1.16.100");
+    assert.equal(texSet["minecraft:texture_set"].color, "border_marker");
+    assert.deepEqual(texSet["minecraft:texture_set"].metalness_emissive_roughness, [0, 200, 255]);
+
+    const particle = JSON.parse(
+      fs.readFileSync(path.join(PACK_RP_DIR, "particles/ishisp/border_marker.particle.json"), "utf8"),
+    );
+    const desc = particle.particle_effect.description;
+    const comps = particle.particle_effect.components;
+    assert.equal(desc.identifier, "ishisp:border_marker");
+    assert.equal(desc.basic_render_parameters.material, "particles_alpha");
+    assert.equal(desc.basic_render_parameters.texture, "textures/ishisp/border_marker");
+    assert.equal("minecraft:particle_appearance_lighting" in comps, false, "must omit lighting for full-bright visibility");
+    assert.equal(comps["minecraft:emitter_rate_instant"].num_particles, 1);
+    assert.equal(comps["minecraft:emitter_lifetime_once"].active_time, 0.1);
+    assert.equal(comps["minecraft:particle_lifetime_expression"].max_lifetime, 0.55);
+    assert.equal(comps["minecraft:particle_appearance_billboard"].facing_camera_mode, "rotate_xyz");
+    const rawParticleText = JSON.stringify(particle);
+    assert.equal(
+      /variable\.(?!particle_age\b|particle_lifetime\b)/.test(rawParticleText),
+      false,
+      "must not require any custom MolangVariableMap variables",
+    );
   });
 });

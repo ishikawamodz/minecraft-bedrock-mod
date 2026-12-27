@@ -9,14 +9,16 @@
 
 import { EntityDamageCause, Player, system, world } from "@minecraft/server";
 import {
+  PREFIX_SHORT,
   decideExplosionAction,
-  isBlockedBlockInteraction,
   isBlockedEntityInteraction,
   isNegativeEffect,
   isOuterBufferBlockedItem,
   isProtectedEntityFromDamage,
   isProtectedZoneBlockedItemUse,
+  shouldCancelBlockInteraction,
 } from "../core/protectionRules.js";
+import { offsetLocationByBlockFace } from "../core/zoneMath.js";
 import {
   deferDenyFeedback,
   evaluateWorldPosition,
@@ -108,7 +110,7 @@ export function registerProtectionHandlers(stateStore, config) {
           player,
           stateStore,
           config,
-          "[Spawn Protection] You cannot break blocks inside the protected spawn zone.",
+          `${PREFIX_SHORT} \u00a7cYou cannot break blocks inside spawn protection.`,
         );
       }
     } catch {
@@ -116,9 +118,10 @@ export function registerProtectionHandlers(stateStore, config) {
     }
   });
 
-  // 2. Block interaction (containers, frames, signs, beds, anchors, TNT, switches,
-  //    tool mutations, hazardous items inside zone; fluids/fire/pistons in outer buffer).
-  //    Harmless food/potion consumption while facing terrain blocks is NOT blocked.
+  // 2. Block interaction & placement defense-in-depth (default-deny for both the
+  //    clicked block and the adjacent placement cell via `offsetLocationByBlockFace`,
+  //    blocking cross-border 501 -> 500 placements and sneak-click placements while
+  //    allowing explicitly safe non-placing items and non-sneak utility blocks).
   world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
     try {
       const player = event.player;
@@ -129,32 +132,42 @@ export function registerProtectionHandlers(stateStore, config) {
       if (!block) {
         return;
       }
-      const itemTypeId = event.itemStack?.typeId ?? "";
-      const blockZone = evaluateWorldPosition(block.dimension.id, block.location, config);
 
-      if (blockZone.inside) {
-        if (isBlockedBlockInteraction(block.typeId, itemTypeId)) {
-          event.cancel = true;
-          if (event.isFirstEvent) {
-            deferDenyFeedback(
-              player,
-              stateStore,
-              config,
-              "[Spawn Protection] That interaction is disabled inside the protected spawn zone.",
-            );
-          }
-        }
+      const dimId = block.dimension.id;
+      const itemTypeId = event.itemStack?.typeId ?? "";
+      const adjacentLoc = offsetLocationByBlockFace(block.location, event.blockFace);
+      const blockZone = evaluateWorldPosition(dimId, block.location, config);
+      const adjacentZone = evaluateWorldPosition(dimId, adjacentLoc, config);
+
+      const decision = shouldCancelBlockInteraction({
+        blockTypeId: block.typeId,
+        itemTypeId,
+        isSneaking: Boolean(player.isSneaking),
+        blockInside: blockZone.inside,
+        adjacentInside: adjacentZone.inside,
+        blockInOuterBuffer: blockZone.inOuterBuffer,
+        adjacentInOuterBuffer: adjacentZone.inOuterBuffer,
+      });
+
+      if (!decision.cancel) {
         return;
       }
 
-      if (blockZone.inOuterBuffer && isOuterBufferBlockedItem(itemTypeId)) {
-        event.cancel = true;
-        if (event.isFirstEvent) {
+      event.cancel = true;
+      if (event.isFirstEvent) {
+        if (decision.reason === "outer_buffer") {
           deferDenyFeedback(
             player,
             stateStore,
             config,
-            "[Spawn Protection] Fluids, fire, and pistons are blocked along the spawn border.",
+            `${PREFIX_SHORT} \u00a7cFluids, fire, and pistons are blocked along the spawn border.`,
+          );
+        } else {
+          deferDenyFeedback(
+            player,
+            stateStore,
+            config,
+            `${PREFIX_SHORT} \u00a7cBuilding and protected interactions are disabled inside spawn.`,
           );
         }
       }
@@ -194,7 +207,7 @@ export function registerProtectionHandlers(stateStore, config) {
           player,
           stateStore,
           config,
-          "[Spawn Protection] You cannot interact with protected entities inside spawn.",
+          `${PREFIX_SHORT} \u00a7cYou cannot interact with protected entities inside spawn.`,
         );
       }
     } catch {
@@ -222,7 +235,7 @@ export function registerProtectionHandlers(stateStore, config) {
           source,
           stateStore,
           config,
-          "[Spawn Protection] That item cannot be used inside the protected spawn zone.",
+          `${PREFIX_SHORT} \u00a7cThat item cannot be used inside spawn protection.`,
         );
         return;
       }
@@ -233,7 +246,7 @@ export function registerProtectionHandlers(stateStore, config) {
           source,
           stateStore,
           config,
-          "[Spawn Protection] Fluids, fire, and pistons are blocked along the spawn border.",
+          `${PREFIX_SHORT} \u00a7cFluids, fire, and pistons are blocked along the spawn border.`,
         );
       }
     } catch {
@@ -341,7 +354,7 @@ export function registerProtectionHandlers(stateStore, config) {
               attacker,
               stateStore,
               config,
-              "[Spawn Protection] Combat is disabled inside the protected spawn zone.",
+              `${PREFIX_SHORT} \u00a7cCombat is disabled inside spawn protection.`,
             );
             return;
           }
@@ -362,7 +375,7 @@ export function registerProtectionHandlers(stateStore, config) {
               attacker,
               stateStore,
               config,
-              "[Spawn Protection] Protected entities cannot be harmed inside spawn.",
+              `${PREFIX_SHORT} \u00a7cProtected entities cannot be harmed inside spawn.`,
             );
             return;
           }

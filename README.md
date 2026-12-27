@@ -10,7 +10,7 @@
 | `packs/heartbar/` | `heartbar-v0.6.4.mcaddon` | BP `0.6.4` / RP `0.6.1` | Floating Health Bar with wall-occluded 32-block mob billboards (16-ID + `inanimate`-family C++ spatial scan exclusions, zero-allocation stationary sync, 40-tick tracked reconciliation, per-tick player location snapshot) and floating `-health`/`+health` particle popups |
 | `packs/no-grief-creeper/` | `no-grief-creeper-v1.1.1.mcpack` | BP `1.1.1` | Event-driven No Grief Creeper behavior pack (preserves damage and knockback with zero block grief, safely handles exploding invalid creepers) |
 | `packs/java-saturation/` | `java-saturation-v1.1.3.mcaddon` | BP `1.1.3` / RP `1.1.1` | Java-style Saturation HUD and 2-tick regeneration state machine with Vibrant Visuals PBR support, empty-server early exit, 40-tick difficulty caching, and event-cached gameMode checks |
-| `packs/spawn-protection/` | `spawn-protection-v1.0.0.mcpack` | BP `1.0.0` | Standalone no-cheats Spawn Protection behavior pack (`@minecraft/server` `2.6.0`, configurable per-dimension safe zones, Adventure Mode enforcement with Operator/Creative/Spectator exemption, anti-grief & bidirectional PvP protection, hostile mob removal, non-destructive rolling spawn buffs, visual border feedback, `/sp:unstuck`, `/sp:spawn`, and chunk-safe `/sp:rtp`) |
+| `packs/spawn-protection/` | `spawn-protection-v1.0.0.mcaddon` | BP `1.0.0` / RP `1.0.0` | Paired Vibrant Visuals PBR no-cheats Spawn Protection add-on (`@minecraft/server` `2.6.0`, configurable per-dimension safe zones, case-insensitive Adventure Mode enforcement + default-deny cross-border block interaction guard, anti-grief & bidirectional PvP protection, hostile mob removal, 30s/20s non-destructive spawn buffs, 3-phase `\u00a7`-colored hotbar HUD, staggered 2-part join guide, dual-layer full-bright `ishisp:border_marker` RP wall grid + vanilla fallback, local Nether-safe `/sp:unstuck`, `/sp:spawn`, and chunk-safe `/sp:rtp`) |
 | `packs/torch-offhand/` | `torch-offhand-v1.2.2.mcpack` | BP `1.2.2` | Pure Mainhand & Offhand Dynamic Light behavior pack (39 light items, multiplayer-safe `LightRegistry`, persistent unloaded-chunk ghost-light cleanup, reused target block placement, cached height ranges/spectator checks, zero-spread hot-path polling, zero crouch-swap interference) |
 | `packs/reduced-visuals/` | `reduced-visuals-v1.3.4.mcaddon` | BP `1.3.4` / RP `10.7.1` | 100% pure-vanilla plug-and-play FPS & entity optimization pack (zero commands/UI/mob-caps; dupe-proof lossless item stack-packing, zero-loss native XP orb clumping, 14 opaque fast leaf textures, 83 official `1.26.70.3` flipbooks slowed 2.5x with zero-blend heavy tiles, and 181 balanced 3-tier vanilla `1.26.70.3` particle overrides with 75% Tier 1/Tier 2 cut, probabilistic fractional rounding, floorless slow steady rates, and capped heavy manual pools) |
 
@@ -35,7 +35,7 @@ npm run release:prepare -- --tag v1.3.0  # Generate dist/SHA256SUMS.txt and dist
 
 ## Releases & Downloads
 
-- **Downloading (1 versioned file per pack):** Grab the latest archives and `SHA256SUMS.txt` from the repository's **GitHub Releases** page (7 versioned pack archives: `fast-loading-screen-v1.0.1.mcpack`, `heartbar-v0.6.4.mcaddon`, `java-saturation-v1.1.3.mcaddon`, `no-grief-creeper-v1.1.1.mcpack`, `reduced-visuals-v1.3.4.mcaddon`, `spawn-protection-v1.0.0.mcpack`, `torch-offhand-v1.2.2.mcpack`, plus copy-paste BDS `1.26.70.3` `world_behavior_packs.json` and `world_resource_packs.json` snippets). Verify downloads locally with:
+- **Downloading (1 versioned file per pack):** Grab the latest archives and `SHA256SUMS.txt` from the repository's **GitHub Releases** page (7 versioned pack archives: `fast-loading-screen-v1.0.1.mcpack`, `heartbar-v0.6.4.mcaddon`, `java-saturation-v1.1.3.mcaddon`, `no-grief-creeper-v1.1.1.mcpack`, `reduced-visuals-v1.3.4.mcaddon`, `spawn-protection-v1.0.0.mcaddon`, `torch-offhand-v1.2.2.mcpack`, plus copy-paste BDS `1.26.70.3` `world_behavior_packs.json` and `world_resource_packs.json` snippets). Verify downloads locally with:
   ```bash
   sha256sum -c SHA256SUMS.txt
   ```
@@ -45,8 +45,8 @@ npm run release:prepare -- --tag v1.3.0  # Generate dist/SHA256SUMS.txt and dist
 ## Installing Packs on BDS `1.26.70.3`
 
 1. Run `npm run verify` (or `npm run package`) to generate all **7** versioned archives in `dist/`:
-   - Paired add-ons (`.mcaddon` with versioned `<pack>_bp-vX.Y.Z/` & `<pack>_rp-vX.Y.Z/` inner folders): `heartbar-v0.6.4.mcaddon`, `java-saturation-v1.1.3.mcaddon`, `reduced-visuals-v1.3.4.mcaddon`.
-   - Standalone behavior/resource packs (`.mcpack` with `manifest.json` at ZIP root): `fast-loading-screen-v1.0.1.mcpack`, `no-grief-creeper-v1.1.1.mcpack`, `spawn-protection-v1.0.0.mcpack`, `torch-offhand-v1.2.2.mcpack`.
+   - Paired add-ons (`.mcaddon` with versioned `<pack>_bp-vX.Y.Z/` & `<pack>_rp-vX.Y.Z/` inner folders): `heartbar-v0.6.4.mcaddon`, `java-saturation-v1.1.3.mcaddon`, `reduced-visuals-v1.3.4.mcaddon`, `spawn-protection-v1.0.0.mcaddon`.
+   - Standalone behavior/resource packs (`.mcpack` with `manifest.json` at ZIP root): `fast-loading-screen-v1.0.1.mcpack`, `no-grief-creeper-v1.1.1.mcpack`, `torch-offhand-v1.2.2.mcpack`.
 2. For Bedrock client / Realms, import any desired `dist/*-v*.mcaddon` or `dist/*-v*.mcpack` directly (1 file per pack).
 3. For BDS `1.26.70.3`, extract the versioned `<pack>_bp-vX.Y.Z/` folders into `<BDS_ROOT>/behavior_packs/` and `<pack>_rp-vX.Y.Z/` folders into `<BDS_ROOT>/resource_packs/` (remove older versioned folders before extracting updates so BDS does not see duplicate UUIDs), then register the desired Header UUIDs and versions in your world's `world_behavior_packs.json` and `world_resource_packs.json`:
    - **Fast Loading Screen (`1.0.1`):** RP `4b9fe4ee-4cbd-4515-be3c-e28131d26028` `[1, 0, 1]`
@@ -54,7 +54,7 @@ npm run release:prepare -- --tag v1.3.0  # Generate dist/SHA256SUMS.txt and dist
    - **Java Saturation (BP `1.1.3` / RP `1.1.1`):** BP `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` `[1, 1, 3]` | RP `b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603` `[1, 1, 1]`
    - **No Grief Creeper (`1.1.1`):** BP `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` `[1, 1, 1]`
    - **Reduced Visuals (BP `1.3.4` / RP `10.7.1`):** BP `20d19cbc-5ae2-4eab-8053-a08cd9a689d3` `[1, 3, 4]` | RP `d94c08d0-020c-4110-b5f3-73de83ca8047` `[10, 7, 1]`
-   - **Spawn Protection (`1.0.0`):** BP `81ad2f86-e04e-4c50-8e14-399d48144ab9` `[1, 0, 0]`
+   - **Spawn Protection (BP `1.0.0` / RP `1.0.0`):** BP `81ad2f86-e04e-4c50-8e14-399d48144ab9` `[1, 0, 0]` | RP `8c2ac0b2-aaff-4967-be8f-90746662df37` `[1, 0, 0]`
    - **Torch Offhand (`1.2.2`):** BP `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` `[1, 2, 2]`
 4. Ensure no experimental toggles are enabled — all 7 first-party packs use stable Script APIs only and work cleanly alongside one another (including Vibrant Visuals PBR).
 

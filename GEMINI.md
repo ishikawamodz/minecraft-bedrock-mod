@@ -9,7 +9,7 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
 - **Repository Owner / Git Author:** `ishikawamodz`
 - **Target Game & Server:** Minecraft: Bedrock Edition `26.70` / Bedrock Dedicated Server (BDS) `1.26.70.3` + Android mobile clients.
 - **Graphics Compatibility:** Vibrant Visuals compatible — every Resource Pack under `packs/` MUST declare top-level `"capabilities": ["pbr"]`, omit `"pack_scope"`, and define `header.min_engine_version` numerically `>= [1, 21, 120]` (`"1.21.120"` in `format_version: 3`).
-- **Script API Baseline:** Stable releases only — `@minecraft/server` `"2.0.0"` or `"2.1.0"` and `@minecraft/server-ui` `"2.0.0"`–`"2.2.0"`.
+- **Script API Baseline:** Stable releases only — `@minecraft/server` `"2.0.0"`, `"2.1.0"`, or `"2.6.0"` and `@minecraft/server-ui` `"2.0.0"`–`"2.2.0"`.
   - **NO beta APIs** (never `-beta` suffixes on any `module_name` dependency across any pack).
   - **NO legacy `"script_eval"` capability** in any `manifest.json`.
   - **NO experimental toggles** required on BDS or client worlds.
@@ -18,7 +18,7 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
   - Array versions (`[major, minor, patch]`) for `header.version`, `modules[].version`, and UUID-based `dependencies[].version`.
   - `"min_engine_version"` `>= [1, 21, 120]` (e.g., `[1, 21, 120]` or `[1, 26, 40]`).
   - SemVer string `"version"` on `module_name`-based script dependencies (`@minecraft/server`, `@minecraft/server-ui`).
-  - Paired `bp/` + `rp/` packs link `BP -> RP` via UUID dependency; circular UUID dependencies (e.g., `RP -> BP` or any `A <-> B` cycle) are forbidden. Standalone BP-only packs (`no-grief-creeper`, `torch-offhand`) and standalone RP-only packs (`fast-loading-screen`) require no sibling dependency.
+  - Paired `bp/` + `rp/` packs (`heartbar`, `java-saturation`, `reduced-visuals`, `spawn-protection`) link `BP -> RP` via UUID dependency; circular UUID dependencies (e.g., `RP -> BP` or any `A <-> B` cycle) are forbidden. Standalone BP-only packs (`no-grief-creeper`, `torch-offhand`) and standalone RP-only packs (`fast-loading-screen`) require no sibling dependency.
 
 ---
 
@@ -40,24 +40,25 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
 
 ## 3. Monorepo Layout & Per-Pack Override Policy
 
-All 6 first-party add-ons by `ishikawamodz` are equal citizens under `packs/`:
+All 7 first-party add-ons by `ishikawamodz` are equal citizens under `packs/`:
 
 - `packs/fast-loading-screen/` (`rp/`) — Standalone Vibrant Visuals PBR instant synced loading screen resource pack (`1.0.1`).
 - `packs/heartbar/` (`bp/` + `rp/`) — Multiplayer-safe, zero-ghost Floating Health Bar add-on (BP `0.6.4` + RP `0.6.1`).
 - `packs/java-saturation/` (`bp/` + `rp/`) — Java-style Saturation HUD & mechanics pack (BP `1.1.3` + RP `1.1.1`).
 - `packs/no-grief-creeper/` (`bp/`) — Standalone No Grief Creeper behavior pack (`1.1.1`).
 - `packs/reduced-visuals/` (`bp/` + `rp/`) — Pure-vanilla plug-and-play Reduced Visuals FPS & entity optimization pack (BP `1.3.4` + RP `10.7.1`).
+- `packs/spawn-protection/` (`bp/` + `rp/`) — Paired Vibrant Visuals PBR no-cheats Spawn Protection add-on (BP `1.0.0` + RP `1.0.0`).
 - `packs/torch-offhand/` (`bp/`) — Standalone Pure Mainhand & Offhand Dynamic Light behavior pack (`1.2.2`).
 - `tools/` — Zero-dependency pure Node.js (`>=20`, ESM) verification, strict UTF-8 / control-byte hygiene (`textHygiene.mjs`), balanced 3-tier vanilla particle & zero-blend flipbook scaler (`particleScaler.mjs`), versioned single-archive-per-pack packaging (`package.mjs` with `<slug>_bp-vX.Y.Z/` & `<slug>_rp-vX.Y.Z/` inner `.mcaddon` folders and standalone BP/RP `.mcpack` support), and changelog-injecting release generator toolchain (`verify.mjs`, `release-notes.mjs` / `npm run release:prepare`; no `npm` dependencies, no external CLIs such as `python3`, `zip`, or `unzip`).
-- `tests/` — Built-in `node:test` suites organized per pack (`tests/fast-loading-screen/`, `tests/heartbar/`, `tests/java-saturation/`, `tests/no-grief-creeper/`, `tests/reduced-visuals/`, `tests/torch-offhand/`, `tests/tools/`) discovered recursively via `node tools/verify.mjs --tests-only`.
+- `tests/` — Built-in `node:test` suites organized per pack (`tests/fast-loading-screen/`, `tests/heartbar/`, `tests/java-saturation/`, `tests/no-grief-creeper/`, `tests/reduced-visuals/`, `tests/spawn-protection/`, `tests/torch-offhand/`, `tests/tools/`) discovered recursively via `node tools/verify.mjs --tests-only`.
 - `CHANGELOG.md` — Permanent Keep a Changelog history automatically parsed by `tools/release-notes.mjs` into `dist/RELEASE_NOTES.md` (`## What's Changed`).
-- `dist/` — Gitignored build output directory for the 6 versioned pack archives (`fast-loading-screen-v1.0.1.mcpack`, `heartbar-v0.6.4.mcaddon`, `java-saturation-v1.1.3.mcaddon`, `no-grief-creeper-v1.1.1.mcpack`, `reduced-visuals-v1.3.4.mcaddon`, `torch-offhand-v1.2.2.mcpack`), `SHA256SUMS.txt`, and `RELEASE_NOTES.md` (stale archives and release files are cleaned automatically before packaging).
+- `dist/` — Gitignored build output directory for the 7 versioned pack archives (`fast-loading-screen-v1.0.1.mcpack`, `heartbar-v0.6.4.mcaddon`, `java-saturation-v1.1.3.mcaddon`, `no-grief-creeper-v1.1.1.mcpack`, `reduced-visuals-v1.3.4.mcaddon`, `spawn-protection-v1.0.0.mcaddon`, `torch-offhand-v1.2.2.mcpack`), `SHA256SUMS.txt`, and `RELEASE_NOTES.md` (stale archives and release files are cleaned automatically before packaging).
 - Root `package.json` ONLY — NEVER place a `package.json` inside `packs/`.
 
 ### Per-Pack Asset Override Policy (`tools/checks/xref.mjs`)
 - **Always forbidden across ALL packs:** `entities/player.json`, `entity/player.entity.json`, `entity/player.json`, non-PUA `font/` overrides (only PUA pages `font/glyph_E0.png`–`font/glyph_F8.png` are permitted), vanilla `minecraft:*` entity identifier overrides, dead pre-RenderDragon `shaders/glsl/` files, legacy `materials/particles.material`, and `textures/entity/` outside `textures/entity/<packSlug>/` and `textures/entity/ishihb/`.
 - **Policy-gated per pack (`getPackPolicy`):**
-  - `heartbar`, `no-grief-creeper`, `torch-offhand`, and default: `allowUiOverrides: false`, `allowVanillaParticles: false`, `allowVanillaBlockTextures: false`, `strictAnimations: true`.
+  - `heartbar`, `no-grief-creeper`, `spawn-protection`, `torch-offhand`, and default: `allowUiOverrides: false`, `allowVanillaParticles: false`, `allowVanillaBlockTextures: false`, `strictAnimations: true`.
   - `fast-loading-screen`: `allowUiOverrides: true` (direct vanilla `ui/progress_screen.json` validated directly without requiring `ui/_ui_defs.json`), `allowVanillaParticles: false`, `allowVanillaBlockTextures: false`, `strictAnimations: true`.
   - `java-saturation`: `allowUiOverrides: true` (JSON-UI validated via `ui/_ui_defs.json` plus direct vanilla `ui/*.json`), `allowVanillaParticles: false`, `allowVanillaBlockTextures: false`, `strictAnimations: true`.
   - `reduced-visuals`: `allowUiOverrides: false`, `allowVanillaParticles: true`, `allowVanillaBlockTextures: true`, `strictAnimations: false`.
@@ -136,6 +137,13 @@ All 6 first-party add-ons by `ishikawamodz` are equal citizens under `packs/`:
 ### 4.11 Fast Loading Screen (`packs/fast-loading-screen/rp/`, `1.0.1`)
 - Standalone Vibrant Visuals PBR Resource Pack (`"capabilities": ["pbr"]`, zero `pack_scope`, `min_engine_version: [1, 21, 120]`, Header UUID `4b9fe4ee-4cbd-4515-be3c-e28131d26028`) packaged as `fast-loading-screen-v1.0.1.mcpack`.
 - **Surgical JSON-UI Hygiene:** Ships ONLY `ui/progress_screen.json` (`namespace: "progress"`) setting `"load_screen_immediately": true` on strictly the 4 terrain/dimension loading screens (`overworld_loading_progress_screen`, `nether_loading_progress_screen`, `theend_loading_progress_screen`, `world_loading_progress_screen`) so the real vanilla loading bar and background remain visible and synced with actual loading while removing screen-load transition delay (never blanking `$screen_content`/`$screen_bg_content` with `common.empty_panel` and never setting `force_render_below`, `is_showing_menu`, `should_steal_mouse`, `absorbs_input`, or dead `$always_accepts_input`). Leaves `world_saving_progress_screen` untouched so LevelDB world saves remain visible, and omits buggy legacy overrides (`ui_common.json`, `popup_dialog.json`, `hud_screen.json`, `credits_screen.json`, `_ui_defs.json`).
+
+### 4.12 Spawn Protection (`packs/spawn-protection/`, BP `1.0.0` + RP `1.0.0`)
+- Paired BP (`@minecraft/server` `"2.6.0"`, sibling RP dependency `8c2ac0b2-aaff-4967-be8f-90746662df37` `[1, 0, 0]`, `min_engine_version: [1, 21, 120]`, zero `-beta`, zero `script_eval`, `cheatsRequired: false` on all 3 commands) + Vibrant Visuals PBR RP (`"capabilities": ["pbr"]`, zero `pack_scope`, zero circular `RP -> BP` dependency, `min_engine_version: [1, 21, 120]`), packaged as `spawn-protection-v1.0.0.mcaddon`. All pack `.js`, `.json`, and `.lang` files are strict 7-bit ASCII UTF-8 LF (using `\u00a7`, never literal `§`).
+- **Adventure Mode Enforcement & Default-Deny Block Interaction Defense-in-Depth:** Case-insensitive `GameMode` normalization + deferred `system.run` fallback in `reconcilePlayerAdventureMode` (exempting Operators, Creative, and Spectator), paired with default-deny `world.beforeEvents.playerInteractWithBlock` evaluating both `event.block.location` and `offsetLocationByBlockFace(block.location, event.blockFace)` (blocking cross-border `501 -> 500` placement and sneak-clicking utility blocks, while allowing explicit `SAFE_NON_PLACING_ITEMS` and non-sneak `SAFE_UTILITY_BLOCKS` and preserving outer-buffer fluid/fire/piston protection).
+- **Buffs, Hotbar HUD & Onboarding:** Non-destructive `600`-tick (`30s`) spawn buffs applied immediately on enter/spawn and refreshed every `400` ticks (`20s`), fading naturally on exit (never stripped). Zero crossing chat spam; 3-phase `\u00a7`-colored hotbar (`setActionBar`) state machine (`Spawn Protected` / `Nether Spawn Protected` for `50` ticks -> `Border: <dist>m` on change or `20`-tick keepalive -> one-shot `Wilderness | Building Enabled` on exit), plus a staggered 2-part join onboarding guide strictly on `initialSpawn` (`+30` ticks, then `+70` ticks, cleared on `playerLeave`).
+- **Commands (`/sp:unstuck`, `/sp:spawn`, `/sp:rtp`):** `/sp:unstuck` (`15s` independent cooldown) performs local safe-spot rescue around current `(x, z)` (Overworld/End spiral `0..16`, Nether spiral `0..12` + vertical window `[32, 120]` never calling `getTopmostBlock`, falling back to Overworld spawn only if no local spot exists); `/sp:spawn` (`30s` cooldown) returns to Overworld spawn; `/sp:rtp` performs chunk-safe two-stage random wilderness teleportation.
+- **Dual-Layer Lag-Free Border Wall:** Full-bright zero-Molang `ishisp:border_marker` RP particle (`particles_alpha`, `16x16` RGBA hollow diamond + `[0, 200, 255]` emissive PBR texture set) pulsed every `8` ticks (`±8` blocks @ `2.0` spacing, 2 eye-level rows, corner-deduplicated, `<= 24`/player) within `16` blocks of border, plus an optional 12-tick vanilla fallback (`minecraft:rising_border_dust_particle`, `±8` blocks @ `4.0` spacing, 1 row, `<= 8`/player, `dualFallbackEnabled: true`).
 
 ---
 

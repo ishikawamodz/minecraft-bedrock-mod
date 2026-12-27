@@ -21,6 +21,10 @@
     {
       "module_name": "@minecraft/server",
       "version": "2.6.0"
+    },
+    {
+      "uuid": "8c2ac0b2-aaff-4967-be8f-90746662df37",
+      "version": [1, 0, 0]
     }
   ],
   "metadata": {

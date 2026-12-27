@@ -2,7 +2,7 @@
  * Spawn Protection Configuration
  *
  * Edit values in this file to customize protected zone sizes, rolling buffs,
- * visual borders, cooldowns, and random teleport (RTP) bounds.
+ * hotbar HUD, staggered join guide, visual border grid, cooldowns, and RTP bounds.
  *
  * All distances use square Chebyshev distance: max(|x - cx|, |z - cz|) <= radius.
  * Stable @minecraft/server >= 2.6.0 only; no experimental toggles or cheats required.
@@ -46,14 +46,15 @@ export const CONFIG = Object.freeze({
   }),
 
   /**
-   * Non-destructive rolling spawn buffs applied inside enabled protected zones.
-   * Existing effects with a strictly higher amplifier or > 120 ticks remaining
-   * are never overwritten, and buffs are never forcibly stripped on exit.
+   * Non-destructive rolling spawn buffs applied immediately on enter/spawn inside
+   * enabled protected zones and refreshed every 20s (400 ticks) for 30s (600 ticks).
+   * Existing effects with a strictly higher amplifier or > 600 ticks remaining
+   * are never overwritten, and buffs fade naturally on exit (never stripped).
    */
   buffs: Object.freeze({
     enabled: true,
-    refreshIntervalTicks: 40,
-    durationTicks: 80,
+    refreshIntervalTicks: 400,
+    durationTicks: 600,
     showParticles: false,
     effects: Object.freeze([
       Object.freeze({ id: "minecraft:speed", amplifier: 1 }),        // Speed II
@@ -63,35 +64,80 @@ export const CONFIG = Object.freeze({
   }),
 
   /**
-   * Visual boundary feedback (dynamic zero-Molang particle curtain and
-   * throttled mobile-friendly actionbar HUD).
+   * 3-phase hotbar (`setActionBar`) status flow:
+   *   Enter (`50` ticks / 2.5s) -> Inside distance (`Border: <dist>m`) -> Exit one-shot.
+   * Note: If `java-saturation` is active simultaneously, temporary Actionbar
+   * contention may occur until its separate JSON-UI remodel PR removes Actionbar
+   * transport; set `hud.enabled: false` if you prefer to silence it meanwhile.
    */
-  visualBorder: Object.freeze({
+  hud: Object.freeze({
     enabled: true,
-    activationDistance: 18,
-    particleId: "minecraft:endrod",
-    maxParticlesPerPlayerPerTick: 16,
-    hudIntervalTicks: 20,
+    enterHoldTicks: 50,
+    keepaliveTicks: 20,
   }),
 
   /**
-   * Player guidance tips and deny-message rate limiting.
+   * Staggered 2-part join onboarding chat guide sent strictly on `initialSpawn`.
+   */
+  joinGuide: Object.freeze({
+    enabled: true,
+    firstDelayTicks: 30,
+    secondDelayTicks: 70,
+  }),
+
+  /**
+   * Visual boundary feedback:
+   * - Primary paired PBR RP wall grid (`ishisp:border_marker`, 8-tick pulse, <= 24/player).
+   * - Low-cost vanilla fallback (`minecraft:rising_border_dust_particle`, 12-tick pulse,
+   *   <= 8/player) so clients skipping optional server RPs still see the border clearly.
+   */
+  visualBorder: Object.freeze({
+    enabled: true,
+    activationDistance: 16,
+    particleId: "ishisp:border_marker",
+    primaryIntervalTicks: 8,
+    primaryMaxParticles: 24,
+    primarySpacing: 2.0,
+    primaryHalfSpan: 8,
+    primaryRowOffsets: Object.freeze([1.0, 2.6]),
+    dualFallbackEnabled: true,
+    fallbackParticleId: "minecraft:rising_border_dust_particle",
+    fallbackIntervalTicks: 12,
+    fallbackMaxParticles: 8,
+    fallbackSpacing: 4.0,
+    fallbackHalfSpan: 8,
+    fallbackRowOffsets: Object.freeze([1.6]),
+  }),
+
+  /**
+   * Deny-message rate limiting.
    */
   guidance: Object.freeze({
-    enabled: true,
-    chatTipCooldownSeconds: 120,
     denyMessageCooldownTicks: 40,
   }),
 
   /**
-   * Shared settings for `/sp:unstuck` and `/sp:spawn`.
+   * Settings for `/sp:spawn` (safe return to Overworld spawn center).
    */
-  unstuck: Object.freeze({
+  spawn: Object.freeze({
     enabled: true,
-    cooldownSeconds: 30,
+    spawnCooldownSeconds: 30,
     protectedZoneOnly: true,
     chunkWaitTimeoutTicks: 80,
     spiralSearchRadius: 8,
+  }),
+
+  /**
+   * Settings for local `/sp:unstuck` rescue (independent from `/sp:spawn` cooldown).
+   */
+  unstuck: Object.freeze({
+    enabled: true,
+    unstuckCooldownSeconds: 15,
+    protectedZoneOnly: true,
+    overworldSearchRadius: 16,
+    netherSearchRadius: 12,
+    netherMinY: 32,
+    netherMaxY: 120,
   }),
 
   /**
