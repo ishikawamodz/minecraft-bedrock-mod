@@ -1,20 +1,28 @@
 /**
  * Per-player in-memory state store, dynamic property helpers, exemption checks,
- * and shared Adventure Mode reconciliation for Spawn Protection.
+ * and shared case-insensitive Adventure Mode reconciliation for Spawn Protection.
  */
 
 import { GameMode, PlayerPermissionLevel, system, world } from "@minecraft/server";
-import { decideAdventureTransition, isExemptPlayerState } from "../core/protectionRules.js";
+import {
+  decideAdventureTransition,
+  isAdventureGameMode,
+  isExemptPlayerState,
+  isSurvivalGameMode,
+} from "../core/protectionRules.js";
 import { evaluateZonePosition } from "../core/zoneMath.js";
 
 export const PROP_MANAGED_ADVENTURE = "sp:managed_adventure";
 export const PROP_RTP_PENDING = "sp:rtp_pending";
 export const PROP_SPAWN_PENDING = "sp:spawn_pending";
 
+const ADVENTURE_MODE = GameMode.Adventure ?? GameMode.adventure ?? "Adventure";
+const SURVIVAL_MODE = GameMode.Survival ?? GameMode.survival ?? "Survival";
+
 const EXEMPT_ENUMS = Object.freeze({
   operatorLevel: PlayerPermissionLevel.Operator,
-  creativeMode: GameMode.Creative,
-  spectatorMode: GameMode.Spectator,
+  creativeMode: GameMode.Creative ?? GameMode.creative,
+  spectatorMode: GameMode.Spectator ?? GameMode.spectator,
 });
 
 /**
@@ -122,15 +130,24 @@ export class SpawnProtectionStateStore {
     /** @type {Map<string, number>} */
     this.lastDenyMessageTick = new Map();
     /** @type {Map<string, number>} */
-    this.lastChatTipTick = new Map();
-    /** @type {Map<string, number>} */
-    this.lastHudTick = new Map();
+    this.spawnCooldownUntilTick = new Map();
     /** @type {Map<string, number>} */
     this.unstuckCooldownUntilTick = new Map();
     /** @type {Map<string, number>} */
     this.rtpCooldownUntilTick = new Map();
     /** @type {Map<string, { dimId: string, inZone: boolean }>} */
     this.zoneState = new Map();
+    /**
+     * @type {Map<string, {
+     *   phase: "none" | "enter" | "distance" | "exit",
+     *   enterUntilTick: number,
+     *   lastDistance: number | null,
+     *   lastSentTick: number | null
+     * }>}
+     */
+    this.hudState = new Map();
+    /** @type {Map<string, number[]>} */
+    this.joinGuideHandles = new Map();
     /** @type {Map<string, { rtp: boolean, spawn: boolean }>} */
     this.pendingTransfers = new Map();
     /** @type {Map<string, number>} */
@@ -139,18 +156,54 @@ export class SpawnProtectionStateStore {
   }
 
   /**
+   * Cancels and clears any pending join onboarding guide timeouts for `playerId`.
+   *
+   * @param {string} playerId
+   */
+  clearJoinGuideTimers(playerId) {
+    const handles = this.joinGuideHandles.get(playerId);
+    if (!handles) {
+      return;
+    }
+    for (let i = 0; i < handles.length; i++) {
+      try {
+        system.clearRun(handles[i]);
+      } catch {
+        // Ignore already-completed handles
+      }
+    }
+    this.joinGuideHandles.delete(playerId);
+  }
+
+  /**
+   * Tracks a join guide timeout handle for `playerId`.
+   *
+   * @param {string} playerId
+   * @param {number} handle
+   */
+  addJoinGuideHandle(playerId, handle) {
+    let handles = this.joinGuideHandles.get(playerId);
+    if (!handles) {
+      handles = [];
+      this.joinGuideHandles.set(playerId, handles);
+    }
+    handles.push(handle);
+  }
+
+  /**
    * Removes all per-player in-memory entries when a player disconnects.
    *
    * @param {string} playerId
    */
   deletePlayer(playerId) {
+    this.clearJoinGuideTimers(playerId);
     this.fallGraceUntilTick.delete(playerId);
     this.lastDenyMessageTick.delete(playerId);
-    this.lastChatTipTick.delete(playerId);
-    this.lastHudTick.delete(playerId);
+    this.spawnCooldownUntilTick.delete(playerId);
     this.unstuckCooldownUntilTick.delete(playerId);
     this.rtpCooldownUntilTick.delete(playerId);
     this.zoneState.delete(playerId);
+    this.hudState.delete(playerId);
     this.pendingTransfers.delete(playerId);
     this.transferTokens.delete(playerId);
   }
@@ -303,24 +356,6 @@ export class SpawnProtectionStateStore {
   }
 
   /**
-   * Checks and updates the per-player welcome/entry chat tip rate limiter.
-   *
-   * @param {string} playerId
-   * @param {number} currentTick
-   * @param {number} cooldownSeconds
-   * @returns {boolean}
-   */
-  consumeChatTipWindow(playerId, currentTick, cooldownSeconds) {
-    const cooldownTicks = Math.max(0, Math.ceil(cooldownSeconds * 20));
-    const last = this.lastChatTipTick.get(playerId);
-    if (typeof last === "number" && currentTick - last < cooldownTicks) {
-      return false;
-    }
-    this.lastChatTipTick.set(playerId, currentTick);
-    return true;
-  }
-
-  /**
    * Records the player's latest known dimension and in-zone status.
    *
    * @param {string} playerId
@@ -368,13 +403,52 @@ export function deferDenyFeedback(player, stateStore, config, message) {
 }
 
 /**
- * Reconciles Adventure Mode enforcement for a single player safely.
- * Must only be invoked outside restricted-execution mode.
+ * Applies a GameMode transition and dynamic property update safely, falling back
+ * to a deferred `system.run(...)` call if Bedrock rejects or delays the synchronous write.
+ *
+ * @param {import("@minecraft/server").Player} player
+ * @param {any} targetMode
+ * @param {boolean} managedFlag
+ * @param {boolean} expectAdventure
+ * @param {boolean} defer
+ */
+function applyGameModeChangeSafely(player, targetMode, managedFlag, expectAdventure, defer) {
+  const execute = () => {
+    if (!player || !player.isValid) {
+      return false;
+    }
+    try {
+      player.setGameMode(targetMode);
+      writePlayerBoolProperty(player, PROP_MANAGED_ADVENTURE, managedFlag);
+      const afterMode = player.getGameMode();
+      return expectAdventure ? isAdventureGameMode(afterMode) : isSurvivalGameMode(afterMode);
+    } catch {
+      return false;
+    }
+  };
+
+  if (defer) {
+    system.run(() => {
+      execute();
+    });
+    return;
+  }
+
+  if (!execute()) {
+    system.run(() => {
+      execute();
+    });
+  }
+}
+
+/**
+ * Reconciles Adventure Mode enforcement for a single player safely with
+ * case-insensitive GameMode checks and deferred `system.run(...)` fallback.
  *
  * @param {import("@minecraft/server").Player} player
  * @param {SpawnProtectionStateStore} stateStore
  * @param {any} config
- * @param {{ insideZone?: boolean }} [options]
+ * @param {{ insideZone?: boolean, defer?: boolean }} [options]
  */
 export function reconcilePlayerAdventureMode(player, stateStore, config, options = {}) {
   if (!player || !player.isValid) {
@@ -394,19 +468,22 @@ export function reconcilePlayerAdventureMode(player, stateStore, config, options
       isExempt,
       isPendingTransfer,
       isInsideZone: insideZone,
-      isSurvival: currentMode === GameMode.Survival,
-      isAdventure: currentMode === GameMode.Adventure,
+      isSurvival: currentMode === SURVIVAL_MODE || isSurvivalGameMode(currentMode),
+      isAdventure: currentMode === ADVENTURE_MODE || isAdventureGameMode(currentMode),
       managedAdventure,
     });
 
+    const defer = Boolean(options.defer);
     if (decision.action === "enter_adventure") {
-      player.setGameMode(GameMode.Adventure);
-      writePlayerBoolProperty(player, PROP_MANAGED_ADVENTURE, true);
+      applyGameModeChangeSafely(player, ADVENTURE_MODE, true, true, defer);
     } else if (decision.action === "restore_survival") {
-      player.setGameMode(GameMode.Survival);
-      writePlayerBoolProperty(player, PROP_MANAGED_ADVENTURE, false);
+      applyGameModeChangeSafely(player, SURVIVAL_MODE, false, false, defer);
     } else if (decision.action === "clear_flag") {
-      writePlayerBoolProperty(player, PROP_MANAGED_ADVENTURE, false);
+      if (defer) {
+        system.run(() => writePlayerBoolProperty(player, PROP_MANAGED_ADVENTURE, false));
+      } else {
+        writePlayerBoolProperty(player, PROP_MANAGED_ADVENTURE, false);
+      }
     }
   } catch {
     // Isolate transient errors if player disconnects mid-tick

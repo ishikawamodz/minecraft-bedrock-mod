@@ -1,10 +1,18 @@
 /**
  * Pure protection policies, item/block/entity/effect classifiers, Adventure mode
- * state-machine transitions, rolling buff rules, explosion filtering, and UI messages.
+ * state-machine transitions, rolling buff rules, explosion filtering, 3-phase
+ * hotbar HUD state machine, and standardized \u00a7-colored message formatters.
  * Zero `@minecraft/server` imports so every rule is 100% unit-testable in Node.js.
  */
 
-import { NETHER_ID, OVERWORLD_ID } from "./zoneMath.js";
+import { NETHER_ID } from "./zoneMath.js";
+
+export const PREFIX_SHORT = "\u00a78[\u00a7aSpawn\u00a78]";
+export const PREFIX_WELCOME = "\u00a78[\u00a7aSpawn Protection\u00a78]";
+
+export const ACTIONBAR_ENTER_OVERWORLD = "\u00a7a\u00a7lSpawn Protected";
+export const ACTIONBAR_ENTER_NETHER = "\u00a7c\u00a7lNether Spawn Protected";
+export const ACTIONBAR_EXIT = "\u00a76\u00a7lWilderness \u00a78| \u00a77Building Enabled";
 
 /**
  * Strips optional "minecraft:" prefix and lowercases an identifier.
@@ -18,6 +26,39 @@ export function normalizeMinecraftId(rawId) {
   }
   const lower = rawId.trim().toLowerCase();
   return lower.startsWith("minecraft:") ? lower.slice("minecraft:".length) : lower;
+}
+
+/**
+ * Normalizes a Bedrock `GameMode` enum value or string case-insensitively.
+ *
+ * @param {unknown} gameMode
+ * @returns {string}
+ */
+export function normalizeGameMode(gameMode) {
+  if (gameMode === null || gameMode === undefined) {
+    return "";
+  }
+  return String(gameMode).trim().toLowerCase();
+}
+
+/**
+ * Returns true when `gameMode` represents Survival mode (case-insensitive).
+ *
+ * @param {unknown} gameMode
+ * @returns {boolean}
+ */
+export function isSurvivalGameMode(gameMode) {
+  return normalizeGameMode(gameMode) === "survival";
+}
+
+/**
+ * Returns true when `gameMode` represents Adventure mode (case-insensitive).
+ *
+ * @param {unknown} gameMode
+ * @returns {boolean}
+ */
+export function isAdventureGameMode(gameMode) {
+  return normalizeGameMode(gameMode) === "adventure";
 }
 
 /**
@@ -54,7 +95,7 @@ export function isNegativeEffect(effectType) {
 }
 
 /**
- * Hazardous surface blocks never allowed as a safe landing column top block.
+ * Hazardous surface blocks never allowed as a safe landing column floor block.
  */
 export const HAZARDOUS_SURFACE_BLOCKS = new Set([
   "lava",
@@ -117,7 +158,142 @@ export function isSafeSurfaceColumn(col) {
 }
 
 /**
- * Blocks whose direct right-click/tap interaction is blocked inside protected zones.
+ * Pure safe floor + headroom validator used by Nether `/sp:unstuck` vertical scans.
+ * Rejects air, liquids, hazardous floors, and any floor at or above `maxAllowedFloorY`
+ * (keeping players strictly below the Nether bedrock roof).
+ *
+ * @param {{
+ *   floorTypeId: unknown,
+ *   floorIsAir: boolean,
+ *   floorIsLiquid: boolean,
+ *   floorY: number,
+ *   minFloorY?: number,
+ *   maxFloorY?: number,
+ *   above1Exists: boolean,
+ *   above1IsAir: boolean,
+ *   above1IsLiquid: boolean,
+ *   above2Exists: boolean,
+ *   above2IsAir: boolean,
+ *   above2IsLiquid: boolean
+ * }} col
+ * @returns {boolean}
+ */
+export function isSafeNetherFloorColumn(col) {
+  if (!col || !Number.isFinite(col.floorY)) {
+    return false;
+  }
+  const minY = typeof col.minFloorY === "number" ? col.minFloorY : 32;
+  const maxY = typeof col.maxFloorY === "number" ? col.maxFloorY : 120;
+  if (col.floorY < minY || col.floorY > maxY) {
+    return false;
+  }
+  if (col.floorIsAir || col.floorIsLiquid) {
+    return false;
+  }
+  const shortFloor = normalizeMinecraftId(col.floorTypeId);
+  if (!shortFloor || HAZARDOUS_SURFACE_BLOCKS.has(shortFloor)) {
+    return false;
+  }
+  if (!col.above1Exists || !col.above2Exists) {
+    return false;
+  }
+  if (!col.above1IsAir || col.above1IsLiquid) {
+    return false;
+  }
+  if (!col.above2IsAir || col.above2IsLiquid) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Explicitly safe non-container utility blocks that non-sneaking players may
+ * interact with inside protected zones. Sneak-clicking with a block in hand
+ * attempts placement and is always cancelled.
+ */
+export const SAFE_UTILITY_BLOCKS = new Set([
+  "crafting_table",
+  "ender_chest",
+  "enchanting_table",
+  "anvil",
+  "chipped_anvil",
+  "damaged_anvil",
+  "stonecutter_block",
+  "loom",
+  "cartography_table",
+  "smithing_table",
+  "grindstone",
+]);
+
+/**
+ * Explicitly safe non-placing held items allowed during `playerInteractWithBlock`
+ * when clicking non-griefable terrain blocks inside or adjacent to spawn.
+ *
+ * Strictly excludes ALL placeable blocks, crops (`carrot`, `potato`, `sweet_berries`,
+ * `glow_berries`, `cake`, `kelp`, `cocoa_beans`), fluid/powder-snow/mob buckets,
+ * spawn eggs, boats, minecarts, armor stands, end crystals, flint & steel, fire charges,
+ * bone meal, dyes, wax/honeycomb, axes, shovels, hoes, shears, and brushes.
+ */
+export const SAFE_NON_PLACING_ITEMS = new Set([
+  // Non-placing edible foods & drinkables
+  "apple",
+  "golden_apple",
+  "enchanted_golden_apple",
+  "bread",
+  "beef",
+  "cooked_beef",
+  "porkchop",
+  "cooked_porkchop",
+  "chicken",
+  "cooked_chicken",
+  "mutton",
+  "cooked_mutton",
+  "rabbit",
+  "cooked_rabbit",
+  "cod",
+  "cooked_cod",
+  "salmon",
+  "cooked_salmon",
+  "tropical_fish",
+  "pufferfish",
+  "baked_potato",
+  "poisonous_potato",
+  "beetroot",
+  "beetroot_soup",
+  "mushroom_stew",
+  "rabbit_stew",
+  "suspicious_stew",
+  "cookie",
+  "melon_slice",
+  "pumpkin_pie",
+  "dried_kelp",
+  "golden_carrot",
+  "rotten_flesh",
+  "spider_eye",
+  "chorus_fruit",
+  "honey_bottle",
+  "ominous_bottle",
+  "potion",
+  "milk_bucket",
+  // Non-placing utility / combat / navigation items
+  "ender_pearl",
+  "bow",
+  "crossbow",
+  "trident",
+  "shield",
+  "fishing_rod",
+  "spyglass",
+  "goat_horn",
+  "compass",
+  "recovery_compass",
+  "clock",
+  "empty_map",
+  "filled_map",
+  "map",
+]);
+
+/**
+ * Blocks whose direct right-click/tap interaction is always blocked inside protected zones.
  */
 const BLOCKED_INTERACT_EXACT_BLOCKS = new Set([
   "chest",
@@ -168,9 +344,6 @@ const BLOCKED_INTERACT_EXACT_BLOCKS = new Set([
   "cake",
   "candle",
   "dragon_egg",
-  "anvil",
-  "chipped_anvil",
-  "damaged_anvil",
   "beacon",
   "command_block",
   "repeating_command_block",
@@ -230,35 +403,6 @@ const OUTER_BUFFER_HAZARD_ITEMS = new Set([
 ]);
 
 /**
- * Additional hazardous/entity-spawning items blocked in `playerInteractWithBlock` inside spawn.
- * Harmless food and drinkable potions are intentionally omitted.
- */
-const PROTECTED_BLOCK_HAZARD_ITEMS = new Set([
-  ...OUTER_BUFFER_HAZARD_ITEMS,
-  "end_crystal",
-  "minecart",
-  "chest_minecart",
-  "hopper_minecart",
-  "tnt_minecart",
-  "command_block_minecart",
-  "armor_stand",
-  "painting",
-  "frame",
-  "glow_frame",
-  "item_frame",
-  "glow_item_frame",
-  "firework_rocket",
-  "splash_potion",
-  "lingering_potion",
-  "experience_bottle",
-  "wind_charge",
-  "snowball",
-  "egg",
-  "blue_egg",
-  "brown_egg",
-]);
-
-/**
  * Items blocked in `world.beforeEvents.itemUse` inside enabled protected zones.
  * `ender_pearl`, food, drinkable `potion`, `milk_bucket`, and `honey_bottle` are allowed.
  */
@@ -285,43 +429,6 @@ const PROTECTED_ZONE_BLOCKED_ITEM_USE = new Set([
   "experience_bottle",
 ]);
 
-const TILLABLE_BLOCKS = new Set([
-  "dirt",
-  "grass",
-  "grass_block",
-  "coarse_dirt",
-  "rooted_dirt",
-  "dirt_with_roots",
-  "mycelium",
-  "podzol",
-  "grass_path",
-]);
-
-const PATHABLE_BLOCKS = new Set([
-  "dirt",
-  "grass",
-  "grass_block",
-  "coarse_dirt",
-  "rooted_dirt",
-  "dirt_with_roots",
-  "mycelium",
-  "podzol",
-  "campfire",
-  "soul_campfire",
-]);
-
-const SHEARABLE_BLOCKS = new Set([
-  "pumpkin",
-  "beehive",
-  "bee_nest",
-  "cave_vines",
-  "cave_vines_body_with_berries",
-  "cave_vines_head_with_berries",
-  "kelp",
-  "twisting_vines",
-  "weeping_vines",
-]);
-
 function isBoatOrRaftItem(shortItem) {
   return (
     shortItem === "boat" ||
@@ -342,6 +449,28 @@ function isSpawnEggItem(shortItem) {
 
 function isFluidOrMobBucket(shortItem) {
   return shortItem !== "milk_bucket" && (shortItem === "bucket" || shortItem.endsWith("_bucket"));
+}
+
+/**
+ * Returns true if `blockTypeId` is an explicitly safe non-container utility block.
+ *
+ * @param {unknown} blockTypeId
+ * @returns {boolean}
+ */
+export function isSafeUtilityBlock(blockTypeId) {
+  const shortBlock = normalizeMinecraftId(blockTypeId);
+  return shortBlock.length > 0 && SAFE_UTILITY_BLOCKS.has(shortBlock);
+}
+
+/**
+ * Returns true if `itemTypeId` is in the explicit safe non-placing item allowlist.
+ *
+ * @param {unknown} itemTypeId
+ * @returns {boolean}
+ */
+export function isSafeNonPlacingItem(itemTypeId) {
+  const shortItem = normalizeMinecraftId(itemTypeId);
+  return shortItem.length > 0 && SAFE_NON_PLACING_ITEMS.has(shortItem);
 }
 
 /**
@@ -392,7 +521,7 @@ export function isProtectedZoneBlockedItemUse(itemTypeId) {
  */
 export function isGriefableBlock(blockTypeId) {
   const shortBlock = normalizeMinecraftId(blockTypeId);
-  if (!shortBlock || shortBlock === "ender_chest") {
+  if (!shortBlock || SAFE_UTILITY_BLOCKS.has(shortBlock)) {
     return false;
   }
   if (BLOCKED_INTERACT_EXACT_BLOCKS.has(shortBlock)) {
@@ -410,81 +539,91 @@ export function isGriefableBlock(blockTypeId) {
 }
 
 /**
- * Returns true if interacting with `blockTypeId` while holding `itemTypeId`
- * inside a protected zone should be cancelled.
- * Harmless food/potion consumption while looking at normal terrain blocks returns false.
+ * Default-deny defense-in-depth policy for `world.beforeEvents.playerInteractWithBlock`,
+ * evaluating BOTH the clicked block cell (`blockInside`) and the adjacent placement
+ * cell (`adjacentInside` via `offsetLocationByBlockFace`) plus outer-buffer hazards.
+ *
+ * When either cell is inside an enabled protected zone, interaction is cancelled by
+ * default unless:
+ *   1. The clicked block is NOT a griefable block inside spawn AND the held item is
+ *      in `SAFE_NON_PLACING_ITEMS`, OR
+ *   2. The clicked block is in `SAFE_UTILITY_BLOCKS` AND `!isSneaking` (sneak-clicking
+ *      with a block in hand attempts placement and is cancelled), OR
+ *   3. Cross-border only (`!blockInside && adjacentInside`) with an empty hand (cannot
+ *      place a block into the adjacent protected cell).
+ *
+ * @param {{
+ *   blockTypeId: unknown,
+ *   itemTypeId: unknown,
+ *   isSneaking?: boolean,
+ *   blockInside: boolean,
+ *   adjacentInside: boolean,
+ *   blockInOuterBuffer?: boolean,
+ *   adjacentInOuterBuffer?: boolean
+ * }} params
+ * @returns {{ cancel: boolean, reason: "zone" | "outer_buffer" | null }}
+ */
+export function shouldCancelBlockInteraction({
+  blockTypeId,
+  itemTypeId,
+  isSneaking = false,
+  blockInside,
+  adjacentInside,
+  blockInOuterBuffer = false,
+  adjacentInOuterBuffer = false,
+}) {
+  if (blockInside || adjacentInside) {
+    // Griefable/interactive blocks inside spawn are always protected even if holding food
+    if (blockInside && isGriefableBlock(blockTypeId)) {
+      return { cancel: true, reason: "zone" };
+    }
+
+    // Explicitly safe non-container utility blocks when not sneaking
+    if (isSafeUtilityBlock(blockTypeId) && !isSneaking) {
+      return { cancel: false, reason: null };
+    }
+
+    // Explicitly safe non-placing held items (food, potions, milk, pearl, bow, shield, maps, etc.)
+    if (isSafeNonPlacingItem(itemTypeId)) {
+      return { cancel: false, reason: null };
+    }
+
+    // Cross-border empty-hand click on an outside block cannot place into adjacent spawn cell
+    const shortItem = normalizeMinecraftId(itemTypeId);
+    if (!blockInside && adjacentInside && shortItem.length === 0) {
+      return { cancel: false, reason: null };
+    }
+
+    // Default-deny: cancels ALL placeable blocks, buckets, spawn eggs, boats, minecarts,
+    // armor stands, end crystals, flint & steel, fire charges, bone meal, dyes, wax, tools, etc.
+    return { cancel: true, reason: "zone" };
+  }
+
+  if ((blockInOuterBuffer || adjacentInOuterBuffer) && isOuterBufferBlockedItem(itemTypeId)) {
+    return { cancel: true, reason: "outer_buffer" };
+  }
+
+  return { cancel: false, reason: null };
+}
+
+/**
+ * Convenience predicate for in-zone block interaction checks.
  *
  * @param {unknown} blockTypeId
  * @param {unknown} itemTypeId
+ * @param {boolean} [isSneaking=false]
  * @returns {boolean}
  */
-export function isBlockedBlockInteraction(blockTypeId, itemTypeId) {
-  if (isGriefableBlock(blockTypeId)) {
-    return true;
-  }
-
-  const shortItem = normalizeMinecraftId(itemTypeId);
-  if (!shortItem || shortItem === "milk_bucket" || shortItem === "ender_pearl") {
-    return false;
-  }
-
-  if (
-    PROTECTED_BLOCK_HAZARD_ITEMS.has(shortItem) ||
-    isFluidOrMobBucket(shortItem) ||
-    isSpawnEggItem(shortItem) ||
-    isBoatOrRaftItem(shortItem) ||
-    isMinecartItem(shortItem)
-  ) {
-    return true;
-  }
-
-  const shortBlock = normalizeMinecraftId(blockTypeId);
-
-  // Stripping logs/wood/stems/hyphae/bamboo or scraping copper with an axe
-  if (shortItem.endsWith("_axe")) {
-    if (
-      shortBlock.includes("log") ||
-      shortBlock.includes("wood") ||
-      shortBlock.includes("stem") ||
-      shortBlock.includes("hyphae") ||
-      shortBlock.includes("bamboo_block") ||
-      shortBlock.includes("copper")
-    ) {
-      return true;
-    }
-  }
-
-  // Tilling dirt/grass with a hoe
-  if (shortItem.endsWith("_hoe") && TILLABLE_BLOCKS.has(shortBlock)) {
-    return true;
-  }
-
-  // Pathing dirt/grass or extinguishing campfires with a shovel
-  if (shortItem.endsWith("_shovel") && PATHABLE_BLOCKS.has(shortBlock)) {
-    return true;
-  }
-
-  // Waxing copper/signs with honeycomb
-  if (shortItem === "honeycomb" && (shortBlock.includes("copper") || shortBlock.includes("sign"))) {
-    return true;
-  }
-
-  // Bonemeal flora modification
-  if (shortItem === "bone_meal") {
-    return true;
-  }
-
-  // Shearing pumpkins/beehives/vines
-  if (shortItem === "shears" && SHEARABLE_BLOCKS.has(shortBlock)) {
-    return true;
-  }
-
-  // Brushing suspicious blocks
-  if (shortItem === "brush" && shortBlock.includes("suspicious_")) {
-    return true;
-  }
-
-  return false;
+export function isBlockedBlockInteraction(blockTypeId, itemTypeId, isSneaking = false) {
+  return shouldCancelBlockInteraction({
+    blockTypeId,
+    itemTypeId,
+    isSneaking,
+    blockInside: true,
+    adjacentInside: true,
+    blockInOuterBuffer: false,
+    adjacentInOuterBuffer: false,
+  }).cancel;
 }
 
 const PROTECTED_NON_PLAYER_ENTITIES = new Set([
@@ -660,7 +799,7 @@ export function isProtectedEntityFromDamage({
 
 /**
  * Evaluates whether a player is exempt from spawn restrictions (Operator, Creative, or Spectator).
- * Supports both `@minecraft/server` enum values and plain string/number values for tests.
+ * Supports `@minecraft/server` enum values and plain string/number values case-insensitively.
  *
  * @param {unknown} permissionLevel
  * @param {unknown} gameMode
@@ -669,19 +808,24 @@ export function isProtectedEntityFromDamage({
  */
 export function isExemptPlayerState(permissionLevel, gameMode, enums = {}) {
   const opLevel = enums.operatorLevel ?? 2;
-  if (permissionLevel === opLevel || permissionLevel === "Operator") {
+  if (
+    (opLevel !== undefined && permissionLevel === opLevel) ||
+    (typeof permissionLevel === "number" && permissionLevel >= 2) ||
+    (typeof permissionLevel === "string" && permissionLevel.trim().toLowerCase() === "operator")
+  ) {
     return true;
   }
-  const creative = enums.creativeMode ?? "Creative";
-  const spectator = enums.spectatorMode ?? "Spectator";
-  if (gameMode === creative || gameMode === spectator) {
+  const creative = enums.creativeMode;
+  const spectator = enums.spectatorMode;
+  if (
+    (creative !== undefined && gameMode === creative) ||
+    (spectator !== undefined && gameMode === spectator)
+  ) {
     return true;
   }
-  if (typeof gameMode === "string") {
-    const lower = gameMode.toLowerCase();
-    if (lower === "creative" || lower === "spectator") {
-      return true;
-    }
+  const normalizedMode = normalizeGameMode(gameMode);
+  if (normalizedMode === "creative" || normalizedMode === "spectator") {
+    return true;
   }
   return false;
 }
@@ -729,20 +873,21 @@ export function decideAdventureTransition(state) {
 /**
  * Pure non-destructive rolling buff check.
  * Returns false if the player already holds a strictly higher amplifier or
- * remaining duration > 120 ticks.
+ * remaining duration > `maxDurationTicks` (default 600 ticks = 30s).
  *
  * @param {{ amplifier?: number, duration?: number } | null | undefined} existingEffect
  * @param {number} desiredAmplifier
+ * @param {number} [maxDurationTicks=600]
  * @returns {boolean}
  */
-export function shouldApplyRollingBuff(existingEffect, desiredAmplifier) {
+export function shouldApplyRollingBuff(existingEffect, desiredAmplifier, maxDurationTicks = 600) {
   if (!existingEffect) {
     return true;
   }
   if (typeof existingEffect.amplifier === "number" && existingEffect.amplifier > desiredAmplifier) {
     return false;
   }
-  if (typeof existingEffect.duration === "number" && existingEffect.duration > 120) {
+  if (typeof existingEffect.duration === "number" && existingEffect.duration > maxDurationTicks) {
     return false;
   }
   return true;
@@ -765,37 +910,175 @@ export function decideExplosionAction({ sourceInZone, hasSource, impactedCount, 
 }
 
 /**
- * Formats the compact mobile-safe actionbar HUD line shown inside enabled protected zones.
+ * Formats Phase 1 (Enter) hotbar Actionbar text for a dimension.
  *
  * @param {string} dimensionId
- * @param {number} distanceToExit
  * @returns {string}
  */
-export function formatZoneHudMessage(dimensionId, distanceToExit) {
-  const dist = Math.max(0, Math.ceil(distanceToExit));
-  if (dimensionId === OVERWORLD_ID) {
-    return `Spawn Safe | ${dist}m | /sp:rtp - /sp:unstuck`;
-  }
+export function formatEnterActionbar(dimensionId) {
   if (dimensionId === NETHER_ID) {
-    return `Nether Safe | ${dist}m | /sp:spawn`;
+    return ACTIONBAR_ENTER_NETHER;
   }
-  return `End Safe | ${dist}m | /sp:spawn`;
+  return ACTIONBAR_ENTER_OVERWORLD;
 }
 
 /**
- * Formats the concise rate-limited welcome / entry chat tip for non-exempt players.
+ * Formats Phase 2 (Inside Spawn) hotbar Actionbar border-distance text.
  *
- * @param {string} dimensionId
  * @param {number} distanceToExit
  * @returns {string}
  */
-export function formatWelcomeTip(dimensionId, distanceToExit) {
+export function formatDistanceActionbar(distanceToExit) {
   const dist = Math.max(0, Math.ceil(distanceToExit));
-  if (dimensionId === OVERWORLD_ID) {
-    return `[Spawn Protection] Protected safe zone (${dist}m to Survival). Use /sp:rtp to explore, or /sp:unstuck or /sp:spawn if stuck.`;
+  return `\u00a77Border: \u00a7e${dist}m`;
+}
+
+/**
+ * Pure 3-phase hotbar (`setActionBar`) state machine:
+ * - Phase 1 (Enter, first `enterHoldTicks` = 50 ticks): `Spawn Protected` (Nether: `Nether Spawn Protected`).
+ * - Phase 2 (Inside after 50 ticks): `Border: <dist>m` (on distance change or 20-tick keepalive).
+ * - Phase 3 (Exit, one-shot): `Wilderness | Building Enabled`.
+ * Suppressed completely during pending `/sp:rtp` or `/sp:spawn` transfers.
+ *
+ * @param {{
+ *   hudEnabled: boolean,
+ *   isPendingTransfer: boolean,
+ *   dimensionId: string,
+ *   inZone: boolean,
+ *   justEntered: boolean,
+ *   justExited: boolean,
+ *   distanceToExit: number,
+ *   nowTick: number,
+ *   prevState?: {
+ *     phase: "none" | "enter" | "distance" | "exit",
+ *     enterUntilTick: number,
+ *     lastDistance: number | null,
+ *     lastSentTick: number | null
+ *   } | null,
+ *   enterHoldTicks?: number,
+ *   keepaliveTicks?: number
+ * }} params
+ * @returns {{
+ *   send: boolean,
+ *   text: string | null,
+ *   nextState: {
+ *     phase: "none" | "enter" | "distance" | "exit",
+ *     enterUntilTick: number,
+ *     lastDistance: number | null,
+ *     lastSentTick: number | null
+ *   }
+ * }}
+ */
+export function evaluateActionbarHud({
+  hudEnabled,
+  isPendingTransfer,
+  dimensionId,
+  inZone,
+  justEntered,
+  justExited,
+  distanceToExit,
+  nowTick,
+  prevState = null,
+  enterHoldTicks = 50,
+  keepaliveTicks = 20,
+}) {
+  const base = prevState ?? {
+    phase: "none",
+    enterUntilTick: 0,
+    lastDistance: null,
+    lastSentTick: null,
+  };
+
+  if (!hudEnabled || isPendingTransfer) {
+    return { send: false, text: null, nextState: { ...base } };
   }
-  if (dimensionId === NETHER_ID) {
-    return `[Spawn Protection] Protected Nether zone (${dist}m to Survival). Walk past the border, or use /sp:spawn or /sp:unstuck to return to Overworld spawn.`;
+
+  // Phase 3: One-shot exit indicator
+  if (justExited && !inZone) {
+    return {
+      send: true,
+      text: ACTIONBAR_EXIT,
+      nextState: {
+        phase: "exit",
+        enterUntilTick: 0,
+        lastDistance: null,
+        lastSentTick: nowTick,
+      },
+    };
   }
-  return `[Spawn Protection] Protected End zone (${dist}m to Survival). Walk past the border, or use /sp:spawn or /sp:unstuck to return to Overworld spawn.`;
+
+  if (!inZone) {
+    return {
+      send: false,
+      text: null,
+      nextState: {
+        phase: base.phase === "exit" ? "exit" : "none",
+        enterUntilTick: 0,
+        lastDistance: null,
+        lastSentTick: base.lastSentTick,
+      },
+    };
+  }
+
+  // Inside an enabled protected zone
+  const enterUntilTick = justEntered ? nowTick + enterHoldTicks : base.enterUntilTick;
+
+  // Phase 1: First `enterHoldTicks` (50 ticks / 2.5s) on enter
+  if (justEntered || nowTick < enterUntilTick) {
+    const keepaliveDue =
+      base.lastSentTick === null || nowTick - base.lastSentTick >= keepaliveTicks;
+    const send = justEntered || base.phase !== "enter" || keepaliveDue;
+    return {
+      send,
+      text: send ? formatEnterActionbar(dimensionId) : null,
+      nextState: {
+        phase: "enter",
+        enterUntilTick,
+        lastDistance: null,
+        lastSentTick: send ? nowTick : base.lastSentTick,
+      },
+    };
+  }
+
+  // Phase 2: Border distance display after enter hold window expires
+  const dist = Math.max(0, Math.ceil(distanceToExit));
+  const keepaliveDue =
+    base.lastSentTick === null || nowTick - base.lastSentTick >= keepaliveTicks;
+  const send = base.phase !== "distance" || base.lastDistance !== dist || keepaliveDue;
+  return {
+    send,
+    text: send ? formatDistanceActionbar(dist) : null,
+    nextState: {
+      phase: "distance",
+      enterUntilTick,
+      lastDistance: dist,
+      lastSentTick: send ? nowTick : base.lastSentTick,
+    },
+  };
+}
+
+/**
+ * Formats Part 1 of the staggered join onboarding guide (`+30` ticks on `initialSpawn`).
+ *
+ * @param {number} overworldRadius
+ * @returns {string}
+ */
+export function formatJoinGuidePart1(overworldRadius) {
+  const radius = Math.max(0, Math.floor(Number(overworldRadius) || 0));
+  return (
+    `${PREFIX_WELCOME} \u00a7fWelcome! Spawn is safe within \u00a7e${radius}\u00a7f blocks.\n` +
+    "\u00a77PvP, griefing, and hostile mobs are disabled inside spawn."
+  );
+}
+
+/**
+ * Formats Part 2 of the staggered join onboarding guide (`+70` ticks on `initialSpawn`).
+ *
+ * @returns {string}
+ */
+export function formatJoinGuidePart2() {
+  return (
+    "\u00a7a/sp:rtp \u00a78- \u00a77Teleport to the wilderness to build & survive\n" +
+    "\u00a7a/sp:spawn \u00a78- \u00a77Return to spawn  \u00a78|  \u00a7a/sp:unstuck \u00a78- \u00a77Escape trapped blocks"
+  );
 }

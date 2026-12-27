@@ -1,13 +1,21 @@
 /**
- * Chunk-safe surface resolution, Overworld spawn return (`/sp:unstuck`, `/sp:spawn`,
- * RTP failure fallback, disconnect recovery), and two-stage `/sp:rtp` teleportation.
+ * Chunk-safe surface resolution, local `/sp:unstuck` rescue (with Nether-roof-safe
+ * vertical scanning), Overworld `/sp:spawn` return, RTP failure fallback, disconnect
+ * recovery, and two-stage `/sp:rtp` teleportation.
  */
 
 import { system, world } from "@minecraft/server";
-import { isSafeSurfaceColumn } from "../core/protectionRules.js";
 import {
+  PREFIX_SHORT,
+  isSafeNetherFloorColumn,
+  isSafeSurfaceColumn,
+} from "../core/protectionRules.js";
+import {
+  NETHER_ID,
   OVERWORLD_ID,
   computeEffectiveRtpBounds,
+  generateBoundedZoneSpiral,
+  generateExpandingYWindow,
   generateSpiralOffsets,
   isTrustedSpawnY,
   resolveDimensionCenter,
@@ -101,6 +109,224 @@ export function resolveSafeSurface(dimension, x, z) {
 }
 
 /**
+ * Finds a safe local rescue spot inside the Nether without ever calling
+ * `getTopmostBlock` (avoiding the `y = 128` bedrock roof).
+ *
+ * @param {import("@minecraft/server").Dimension} dimension
+ * @param {{ x: number, y: number, z: number }} origin
+ * @param {{ x: number, z: number }} zoneCenter
+ * @param {number} zoneRadius
+ * @param {{ searchRadius: number, minY: number, maxY: number }} opts
+ * @returns {{ x: number, y: number, z: number } | null}
+ */
+function findLocalNetherRescueSpot(dimension, origin, zoneCenter, zoneRadius, opts) {
+  const bx = Math.floor(origin.x);
+  const by = Math.floor(origin.y);
+  const bz = Math.floor(origin.z);
+  const columns = generateBoundedZoneSpiral(
+    { x: bx, z: bz },
+    opts.searchRadius,
+    zoneCenter,
+    zoneRadius,
+  );
+  const yOrder = generateExpandingYWindow(by - 1, opts.minY, opts.maxY);
+  const chunkLoadedCache = new Map();
+  let sameSpotFallback = null;
+
+  for (let i = 0; i < columns.length; i++) {
+    const col = columns[i];
+    const chunkKey = `${col.x >> 4},${col.z >> 4}`;
+    let loaded = chunkLoadedCache.get(chunkKey);
+    if (loaded === undefined) {
+      try {
+        loaded = dimension.isChunkLoaded({ x: col.x, y: opts.minY, z: col.z });
+      } catch {
+        loaded = false;
+      }
+      chunkLoadedCache.set(chunkKey, loaded);
+    }
+    if (!loaded) {
+      continue;
+    }
+
+    for (let yi = 0; yi < yOrder.length; yi++) {
+      const floorY = yOrder[yi];
+      let floor;
+      let above1;
+      let above2;
+      try {
+        floor = dimension.getBlock({ x: col.x, y: floorY, z: col.z });
+        above1 = dimension.getBlock({ x: col.x, y: floorY + 1, z: col.z });
+        above2 = dimension.getBlock({ x: col.x, y: floorY + 2, z: col.z });
+      } catch {
+        continue;
+      }
+      if (!floor) {
+        continue;
+      }
+
+      const safe = isSafeNetherFloorColumn({
+        floorTypeId: floor.typeId,
+        floorIsAir: Boolean(floor.isAir),
+        floorIsLiquid: Boolean(floor.isLiquid),
+        floorY,
+        minFloorY: opts.minY,
+        maxFloorY: opts.maxY,
+        above1Exists: Boolean(above1),
+        above1IsAir: Boolean(above1?.isAir),
+        above1IsLiquid: Boolean(above1?.isLiquid),
+        above2Exists: Boolean(above2),
+        above2IsAir: Boolean(above2?.isAir),
+        above2IsLiquid: Boolean(above2?.isLiquid),
+      });
+      if (!safe) {
+        continue;
+      }
+
+      const standingY = floorY + 1;
+      if (col.x !== bx || standingY !== by || col.z !== bz) {
+        return { x: col.x, y: standingY, z: col.z };
+      }
+      if (!sameSpotFallback) {
+        sameSpotFallback = { x: col.x, y: standingY, z: col.z };
+      }
+    }
+  }
+
+  return sameSpotFallback;
+}
+
+/**
+ * Finds a safe local surface rescue spot in Overworld / End by spiraling outward
+ * around `(bx, bz)` strictly inside the dimension's protected zone.
+ * Prefers a safe spot different from the player's current block (including directly
+ * above if buried underground).
+ *
+ * @param {import("@minecraft/server").Dimension} dimension
+ * @param {{ x: number, y: number, z: number }} origin
+ * @param {{ x: number, z: number }} zoneCenter
+ * @param {number} zoneRadius
+ * @param {number} searchRadius
+ * @returns {{ x: number, y: number, z: number } | null}
+ */
+function findLocalSurfaceRescueSpot(dimension, origin, zoneCenter, zoneRadius, searchRadius) {
+  const bx = Math.floor(origin.x);
+  const by = Math.floor(origin.y);
+  const bz = Math.floor(origin.z);
+  const columns = generateBoundedZoneSpiral(
+    { x: bx, z: bz },
+    searchRadius,
+    zoneCenter,
+    zoneRadius,
+  );
+  let sameSpotFallback = null;
+
+  for (let i = 0; i < columns.length; i++) {
+    const col = columns[i];
+    const res = resolveSafeSurface(dimension, col.x, col.z);
+    if (res.status !== "safe") {
+      continue;
+    }
+    if (res.x !== bx || res.y !== by || res.z !== bz) {
+      return { x: res.x, y: res.y, z: res.z };
+    }
+    if (!sameSpotFallback) {
+      sameSpotFallback = { x: res.x, y: res.y, z: res.z };
+    }
+  }
+
+  return sameSpotFallback;
+}
+
+/**
+ * Executes local `/sp:unstuck` rescue around the player's current `(x, z)` inside
+ * an enabled protected zone. Uses Nether-roof-safe vertical scanning in the Nether
+ * and local surface spiral in Overworld/End; falls back to Overworld spawn ONLY if
+ * no local safe spot exists within the search radius.
+ *
+ * @param {import("@minecraft/server").Player} player
+ * @param {import("./stateStore.js").SpawnProtectionStateStore} stateStore
+ * @param {any} config
+ */
+export function executeLocalUnstuck(player, stateStore, config) {
+  if (!player || !player.isValid) {
+    return;
+  }
+
+  let dim;
+  let dimId;
+  let loc;
+  try {
+    dim = player.dimension;
+    dimId = dim.id;
+    loc = player.location;
+  } catch {
+    return;
+  }
+
+  const zone = evaluateWorldPosition(dimId, loc, config);
+  const unstuckCfg = config?.unstuck ?? {};
+  const fallGraceTicks = config?.rtp?.fallGraceTicks ?? 60;
+
+  let target = null;
+  if (zone.enabled) {
+    if (dimId === NETHER_ID) {
+      target = findLocalNetherRescueSpot(dim, loc, zone.center, zone.radius, {
+        searchRadius: unstuckCfg.netherSearchRadius ?? 12,
+        minY: unstuckCfg.netherMinY ?? 32,
+        maxY: unstuckCfg.netherMaxY ?? 120,
+      });
+    } else {
+      target = findLocalSurfaceRescueSpot(
+        dim,
+        loc,
+        zone.center,
+        zone.radius,
+        unstuckCfg.overworldSearchRadius ?? 16,
+      );
+    }
+  }
+
+  if (!target) {
+    safeReturnToOverworldSpawn(player, stateStore, config, {
+      notifyMessage: `${PREFIX_SHORT} \u00a7eNo safe nearby spot found \u00a78- \u00a77returned safely to Overworld spawn.`,
+    });
+    return;
+  }
+
+  try {
+    player.teleport(
+      { x: target.x + 0.5, y: target.y, z: target.z + 0.5 },
+      { dimension: dim, keepVelocity: false },
+    );
+  } catch {
+    safeReturnToOverworldSpawn(player, stateStore, config, {
+      notifyMessage: `${PREFIX_SHORT} \u00a7eLocal escape failed \u00a78- \u00a77returned safely to Overworld spawn.`,
+    });
+    return;
+  }
+
+  const nowTick = system.currentTick;
+  stateStore.setFallGrace(player.id, nowTick, fallGraceTicks);
+  const postZone = evaluateWorldPosition(dimId, { x: target.x + 0.5, z: target.z + 0.5 }, config);
+  stateStore.setZoneState(player.id, dimId, postZone.inside);
+  reconcilePlayerAdventureMode(player, stateStore, config, { insideZone: postZone.inside });
+
+  try {
+    player.sendMessage(
+      `${PREFIX_SHORT} \u00a7aEscaped to a safe spot \u00a77(\u00a7eX: ${target.x}, Y: ${target.y}, Z: ${target.z}\u00a77).`,
+    );
+  } catch {
+    // Ignore transient message error
+  }
+  try {
+    player.playSound("mob.endermen.portal", { volume: 0.45, pitch: 1.15 });
+  } catch {
+    // Ignore transient sound error
+  }
+}
+
+/**
  * Searches `(cx, cz)` and a bounded spiral up to `spiralSearchRadius` for a loaded
  * safe landing column in Overworld, falling back to `topBlock.y + 1` at `(cx, cz)`
  * if loaded.
@@ -167,8 +393,8 @@ function computeSafeHoldY(dimension, config) {
 }
 
 /**
- * Safely returns a player to Overworld spawn. Used by `/sp:unstuck`, `/sp:spawn`,
- * `/sp:rtp` failure fallback, and mid-transfer disconnect recovery.
+ * Safely returns a player to Overworld spawn. Used by `/sp:spawn`, local `/sp:unstuck`
+ * fallback, `/sp:rtp` failure fallback, and mid-transfer disconnect recovery.
  *
  * Never teleports directly to `y = 32767` (Bedrock defaultSpawn sentinel).
  * Always passes `{ dimension: overworld, keepVelocity: false }`.
@@ -195,8 +421,8 @@ export function safeReturnToOverworldSpawn(player, stateStore, config, options =
   const cx = center.x;
   const cz = center.z;
   const safeHoldY = computeSafeHoldY(overworld, config);
-  const spiralRadius = config?.unstuck?.spiralSearchRadius ?? 8;
-  const timeoutTicks = config?.unstuck?.chunkWaitTimeoutTicks ?? 80;
+  const spiralRadius = config?.spawn?.spiralSearchRadius ?? 8;
+  const timeoutTicks = config?.spawn?.chunkWaitTimeoutTicks ?? 80;
   const fallGraceTicks = config?.rtp?.fallGraceTicks ?? 60;
   const playerId = player.id;
   const token = stateStore.nextTransferToken(playerId);
@@ -335,7 +561,7 @@ export function startRtpTransfer(player, stateStore, config) {
   const token = stateStore.nextTransferToken(playerId);
 
   try {
-    player.sendMessage("[Spawn Protection] Searching for a safe Survival landing spot...");
+    player.sendMessage(`${PREFIX_SHORT} \u00a77Searching for a safe wilderness spot...`);
   } catch {
     // Ignore transient message error
   }
@@ -354,7 +580,7 @@ export function startRtpTransfer(player, stateStore, config) {
         retrySecs,
       );
       safeReturnToOverworldSpawn(player, stateStore, config, {
-        notifyMessage: `[Spawn Protection] Could not find a safe landing spot after ${maxAttempts} attempts. Returned to spawn (retry in ${retrySecs}s).`,
+        notifyMessage: `${PREFIX_SHORT} \u00a7eNo safe landing spot found after \u00a76${maxAttempts}\u00a7e attempts. Returned to spawn \u00a77(retry in \u00a7e${retrySecs}s\u00a77).`,
       });
       return;
     }
@@ -396,9 +622,15 @@ export function startRtpTransfer(player, stateStore, config) {
         stateStore.setPendingFlags(player, { rtp: false, spawn: false });
         stateStore.setFallGrace(playerId, landTick, fallGraceTicks);
 
-        // Sync zone state and reconcile Adventure -> Survival once cleanly (no duplicate crossing message)
+        // Sync zone & HUD state cleanly so no duplicate crossing actionbar fires
         const zoneInfo = evaluateWorldPosition(OVERWORLD_ID, { x: res.x + 0.5, z: res.z + 0.5 }, config);
         stateStore.setZoneState(playerId, OVERWORLD_ID, zoneInfo.inside);
+        stateStore.hudState.set(playerId, {
+          phase: zoneInfo.inside ? "enter" : "exit",
+          enterUntilTick: 0,
+          lastDistance: null,
+          lastSentTick: landTick,
+        });
         reconcilePlayerAdventureMode(player, stateStore, config, { insideZone: zoneInfo.inside });
 
         stateStore.setCooldownSeconds(
@@ -410,7 +642,7 @@ export function startRtpTransfer(player, stateStore, config) {
 
         try {
           player.sendMessage(
-            `[Spawn Protection] Teleported to X: ${res.x}, Y: ${res.y}, Z: ${res.z}. Survival mode active!`,
+            `${PREFIX_SHORT} \u00a7aTeleported to \u00a7eX: ${res.x}, Y: ${res.y}, Z: ${res.z}\u00a77. \u00a76Wilderness \u00a78| \u00a77Building Enabled`,
           );
         } catch {
           // Ignore transient message error

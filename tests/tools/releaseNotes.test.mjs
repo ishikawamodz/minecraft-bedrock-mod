@@ -131,10 +131,14 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("spawn-protection").bp, {
       uuid: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
+      version: [1, 1, 0],
+      versionString: "1.1.0",
+    });
+    assert.deepEqual(bySlug.get("spawn-protection").rp, {
+      uuid: "8c2ac0b2-aaff-4967-be8f-90746662df37",
       version: [1, 0, 0],
       versionString: "1.0.0",
     });
-    assert.equal(bySlug.get("spawn-protection").rp, null);
 
     assert.deepEqual(bySlug.get("torch-offhand").bp, {
       uuid: "3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a",
@@ -150,7 +154,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "java-saturation-v1.1.3.mcaddon",
       "no-grief-creeper-v1.1.1.mcpack",
       "reduced-visuals-v1.3.4.mcaddon",
-      "spawn-protection-v1.0.0.mcpack",
+      "spawn-protection-v1.1.0.mcaddon",
       "torch-offhand-v1.2.2.mcpack",
     ]);
   });
@@ -233,7 +237,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     const { worldBehaviorPacks, worldResourcePacks } = buildBdsWorldPackConfigs(records);
 
     assert.equal(worldBehaviorPacks.length, 6);
-    assert.equal(worldResourcePacks.length, 4);
+    assert.equal(worldResourcePacks.length, 5);
 
     for (const entry of [...worldBehaviorPacks, ...worldResourcePacks]) {
       assert.deepEqual(Object.keys(entry).sort(), ["pack_id", "version"]);
@@ -258,6 +262,10 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     assert.deepEqual(worldResourcePacks[3], {
       pack_id: "d94c08d0-020c-4110-b5f3-73de83ca8047",
       version: [10, 7, 1],
+    });
+    assert.deepEqual(worldResourcePacks[4], {
+      pack_id: "8c2ac0b2-aaff-4967-be8f-90746662df37",
+      version: [1, 0, 0],
     });
   });
 
@@ -331,6 +339,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       assert.ok(notesText.includes('"pack_id": "983ebe03-b935-4911-ad9d-ca1b8222ea68"'));
       assert.ok(notesText.includes('"pack_id": "4b9fe4ee-4cbd-4515-be3c-e28131d26028"'));
       assert.ok(notesText.includes('"pack_id": "81ad2f86-e04e-4c50-8e14-399d48144ab9"'));
+      assert.ok(notesText.includes('"pack_id": "8c2ac0b2-aaff-4967-be8f-90746662df37"'));
 
       // Also verify pure buildReleaseNotes matches generated output
       assert.equal(

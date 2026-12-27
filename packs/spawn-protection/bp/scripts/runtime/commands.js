@@ -13,38 +13,42 @@ import {
   Player,
   system,
 } from "@minecraft/server";
+import { PREFIX_SHORT } from "../core/protectionRules.js";
 import { OVERWORLD_ID } from "../core/zoneMath.js";
-import { safeReturnToOverworldSpawn, startRtpTransfer } from "./safeTeleport.js";
+import {
+  executeLocalUnstuck,
+  safeReturnToOverworldSpawn,
+  startRtpTransfer,
+} from "./safeTeleport.js";
 import { evaluateWorldPosition } from "./stateStore.js";
 
 /**
- * Shared handler for `/sp:unstuck` and `/sp:spawn`.
+ * Handler for local `/sp:unstuck` rescue (15s independent cooldown).
  *
  * @param {import("@minecraft/server").CustomCommandOrigin} origin
  * @param {import("./stateStore.js").SpawnProtectionStateStore} stateStore
  * @param {any} config
- * @param {string} commandLabel
  */
-function handleSpawnReturnCommand(origin, stateStore, config, commandLabel) {
+function handleUnstuckCommand(origin, stateStore, config) {
   const source = origin?.sourceEntity;
   if (!(source instanceof Player)) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `${commandLabel} can only be executed by a player.`,
+      message: `${PREFIX_SHORT} \u00a7c/sp:unstuck can only be executed by a player.`,
     };
   }
 
   if (!config?.unstuck?.enabled) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `${commandLabel} is currently disabled.`,
+      message: `${PREFIX_SHORT} \u00a7c/sp:unstuck is currently disabled.`,
     };
   }
 
   if (stateStore.isTransferPending(source)) {
     return {
       status: CustomCommandStatus.Failure,
-      message: "A teleport is already in progress. Please wait.",
+      message: `${PREFIX_SHORT} \u00a7eA teleport is already in progress. Please wait.`,
     };
   }
 
@@ -58,7 +62,7 @@ function handleSpawnReturnCommand(origin, stateStore, config, commandLabel) {
     if (!inZone) {
       return {
         status: CustomCommandStatus.Failure,
-        message: `${commandLabel} can only be used while inside a protected spawn zone.`,
+        message: `${PREFIX_SHORT} \u00a7c/sp:unstuck can only be used inside a protected spawn zone.`,
       };
     }
   }
@@ -72,7 +76,7 @@ function handleSpawnReturnCommand(origin, stateStore, config, commandLabel) {
   if (remaining > 0) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `Please wait ${remaining}s before using /sp:spawn or /sp:unstuck again.`,
+      message: `${PREFIX_SHORT} \u00a7ePlease wait \u00a76${remaining}s \u00a7ebefore using \u00a7a/sp:unstuck \u00a7eagain.`,
     };
   }
 
@@ -88,10 +92,88 @@ function handleSpawnReturnCommand(origin, stateStore, config, commandLabel) {
       stateStore.unstuckCooldownUntilTick,
       source.id,
       tick,
-      config.unstuck.cooldownSeconds ?? 30,
+      config.unstuck.unstuckCooldownSeconds ?? 15,
+    );
+    executeLocalUnstuck(source, stateStore, config);
+  });
+
+  return { status: CustomCommandStatus.Success };
+}
+
+/**
+ * Handler for `/sp:spawn` (30s independent cooldown, returns safely to Overworld spawn).
+ *
+ * @param {import("@minecraft/server").CustomCommandOrigin} origin
+ * @param {import("./stateStore.js").SpawnProtectionStateStore} stateStore
+ * @param {any} config
+ */
+function handleSpawnCommand(origin, stateStore, config) {
+  const source = origin?.sourceEntity;
+  if (!(source instanceof Player)) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX_SHORT} \u00a7c/sp:spawn can only be executed by a player.`,
+    };
+  }
+
+  if (!config?.spawn?.enabled) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX_SHORT} \u00a7c/sp:spawn is currently disabled.`,
+    };
+  }
+
+  if (stateStore.isTransferPending(source)) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX_SHORT} \u00a7eA teleport is already in progress. Please wait.`,
+    };
+  }
+
+  if (config.spawn.protectedZoneOnly) {
+    let inZone = false;
+    try {
+      inZone = evaluateWorldPosition(source.dimension.id, source.location, config).inside;
+    } catch {
+      inZone = false;
+    }
+    if (!inZone) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX_SHORT} \u00a7c/sp:spawn can only be used inside a protected spawn zone.`,
+      };
+    }
+  }
+
+  const nowTick = system.currentTick;
+  const remaining = stateStore.getCooldownRemainingSeconds(
+    stateStore.spawnCooldownUntilTick,
+    source.id,
+    nowTick,
+  );
+  if (remaining > 0) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX_SHORT} \u00a7ePlease wait \u00a76${remaining}s \u00a7ebefore using \u00a7a/sp:spawn \u00a7eagain.`,
+    };
+  }
+
+  system.run(() => {
+    if (!source.isValid || stateStore.isTransferPending(source)) {
+      return;
+    }
+    const tick = system.currentTick;
+    if (stateStore.getCooldownRemainingSeconds(stateStore.spawnCooldownUntilTick, source.id, tick) > 0) {
+      return;
+    }
+    stateStore.setCooldownSeconds(
+      stateStore.spawnCooldownUntilTick,
+      source.id,
+      tick,
+      config.spawn.spawnCooldownSeconds ?? 30,
     );
     safeReturnToOverworldSpawn(source, stateStore, config, {
-      notifyMessage: "[Spawn Protection] Safely returned to Overworld spawn.",
+      notifyMessage: `${PREFIX_SHORT} \u00a7aSafely returned to Overworld spawn.`,
     });
   });
 
@@ -110,21 +192,21 @@ function handleRtpCommand(origin, stateStore, config) {
   if (!(source instanceof Player)) {
     return {
       status: CustomCommandStatus.Failure,
-      message: "/sp:rtp can only be executed by a player.",
+      message: `${PREFIX_SHORT} \u00a7c/sp:rtp can only be executed by a player.`,
     };
   }
 
   if (!config?.rtp?.enabled) {
     return {
       status: CustomCommandStatus.Failure,
-      message: "/sp:rtp is currently disabled.",
+      message: `${PREFIX_SHORT} \u00a7c/sp:rtp is currently disabled.`,
     };
   }
 
   if (stateStore.isTransferPending(source)) {
     return {
       status: CustomCommandStatus.Failure,
-      message: "A teleport is already in progress. Please wait.",
+      message: `${PREFIX_SHORT} \u00a7eA teleport is already in progress. Please wait.`,
     };
   }
 
@@ -142,19 +224,19 @@ function handleRtpCommand(origin, stateStore, config) {
     if (inZone) {
       return {
         status: CustomCommandStatus.Failure,
-        message: "You must be in Overworld spawn to use /sp:rtp. Run /sp:spawn first.",
+        message: `${PREFIX_SHORT} \u00a7eYou must be in Overworld spawn to use \u00a7a/sp:rtp\u00a7e. Run \u00a7a/sp:spawn \u00a7efirst.`,
       };
     }
     return {
       status: CustomCommandStatus.Failure,
-      message: "/sp:rtp can only be used from inside Overworld spawn protection.",
+      message: `${PREFIX_SHORT} \u00a7c/sp:rtp can only be used from inside Overworld spawn protection.`,
     };
   }
 
   if (!inZone) {
     return {
       status: CustomCommandStatus.Failure,
-      message: "/sp:rtp can only be used from inside Overworld spawn protection.",
+      message: `${PREFIX_SHORT} \u00a7c/sp:rtp can only be used from inside Overworld spawn protection.`,
     };
   }
 
@@ -167,7 +249,7 @@ function handleRtpCommand(origin, stateStore, config) {
   if (remaining > 0) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `Please wait ${remaining}s before using /sp:rtp again.`,
+      message: `${PREFIX_SHORT} \u00a7ePlease wait \u00a76${remaining}s \u00a7ebefore using \u00a7a/sp:rtp \u00a7eagain.`,
     };
   }
 
@@ -175,7 +257,7 @@ function handleRtpCommand(origin, stateStore, config) {
     const globalWait = Math.max(1, Math.ceil((stateStore.globalRtpThrottleUntilTick - nowTick) / 20));
     return {
       status: CustomCommandStatus.Failure,
-      message: `Server RTP is busy. Please try again in ${globalWait}s.`,
+      message: `${PREFIX_SHORT} \u00a7eServer RTP is busy. Please try again in \u00a76${globalWait}s\u00a7e.`,
     };
   }
 
@@ -209,11 +291,11 @@ export function registerSpawnProtectionCommands(startupEvent, stateStore, config
   registry.registerCommand(
     {
       name: "sp:unstuck",
-      description: "Safely return to Overworld spawn if stuck inside a protected zone",
+      description: "Escape to a nearby safe spot if trapped inside a protected spawn zone",
       permissionLevel: CommandPermissionLevel.Any,
       cheatsRequired: false,
     },
-    (origin) => handleSpawnReturnCommand(origin, stateStore, config, "/sp:unstuck"),
+    (origin) => handleUnstuckCommand(origin, stateStore, config),
   );
 
   registry.registerCommand(
@@ -223,7 +305,7 @@ export function registerSpawnProtectionCommands(startupEvent, stateStore, config
       permissionLevel: CommandPermissionLevel.Any,
       cheatsRequired: false,
     },
-    (origin) => handleSpawnReturnCommand(origin, stateStore, config, "/sp:spawn"),
+    (origin) => handleSpawnCommand(origin, stateStore, config),
   );
 
   registry.registerCommand(
