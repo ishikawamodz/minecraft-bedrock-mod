@@ -5,7 +5,12 @@ let cachedTick = -1;
  * @type {Map<string, {
  *   dimension: any,
  *   locations: Array<{ x: number, y: number, z: number }>,
- *   entries: Array<{ player: any, id: string, location: { x: number, y: number, z: number } }>,
+ *   entries: Array<{
+ *     player: any,
+ *     id: string,
+ *     location: { x: number, y: number, z: number },
+ *     headLocation: { x: number, y: number, z: number },
+ *   }>,
  * }> | null}
  */
 let cachedPlayersByDim = null;
@@ -20,15 +25,21 @@ export function invalidatePlayerSnapshot() {
 }
 
 /**
- * Returns a per-tick cached `playersByDim` location snapshot keyed by `system.currentTick`
- * so burst AoE damage and spawn waves call `world.getAllPlayers()` at most once per tick
- * across both the billboard and delta popup controllers.
+ * Returns a per-tick cached `playersByDim` location & headLocation snapshot keyed by
+ * `system.currentTick` so burst AoE damage, spawn waves, and LOS raycasts call
+ * `world.getAllPlayers()` and `player.getHeadLocation()` at most once per tick across
+ * both the billboard and delta popup controllers.
  *
  * @param {boolean} [forceRefresh=false]
  * @returns {Map<string, {
  *   dimension: any,
  *   locations: Array<{ x: number, y: number, z: number }>,
- *   entries: Array<{ player: any, id: string, location: { x: number, y: number, z: number } }>,
+ *   entries: Array<{
+ *     player: any,
+ *     id: string,
+ *     location: { x: number, y: number, z: number },
+ *     headLocation: { x: number, y: number, z: number },
+ *   }>,
  * }> | null}
  */
 export function getPlayersByDimSnapshot(forceRefresh = false) {
@@ -48,7 +59,12 @@ export function getPlayersByDimSnapshot(forceRefresh = false) {
    * @type {Map<string, {
    *   dimension: any,
    *   locations: Array<{ x: number, y: number, z: number }>,
-   *   entries: Array<{ player: any, id: string, location: { x: number, y: number, z: number } }>,
+   *   entries: Array<{
+   *     player: any,
+   *     id: string,
+   *     location: { x: number, y: number, z: number },
+   *     headLocation: { x: number, y: number, z: number },
+   *   }>,
    * }>}
    */
   const playersByDim = new Map();
@@ -63,13 +79,26 @@ export function getPlayersByDimSnapshot(forceRefresh = false) {
       if (!Number.isFinite(loc.x) || !Number.isFinite(loc.y) || !Number.isFinite(loc.z)) {
         continue;
       }
+      let headLocation;
+      try {
+        const head = player.getHeadLocation();
+        if (head && Number.isFinite(head.x) && Number.isFinite(head.y) && Number.isFinite(head.z)) {
+          headLocation = head;
+        }
+      } catch {
+        headLocation = undefined;
+      }
+      if (!headLocation) {
+        headLocation = { x: loc.x, y: loc.y + 1.62, z: loc.z };
+      }
+
       let group = playersByDim.get(dim.id);
       if (!group) {
         group = { dimension: dim, locations: [], entries: [] };
         playersByDim.set(dim.id, group);
       }
       group.locations.push(loc);
-      group.entries.push({ player, id: player.id, location: loc });
+      group.entries.push({ player, id: player.id, location: loc, headLocation });
     } catch {
       continue;
     }

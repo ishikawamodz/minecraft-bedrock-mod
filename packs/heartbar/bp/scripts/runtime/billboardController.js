@@ -4,20 +4,25 @@ import {
   CACHE_REFRESH_INTERVAL_TICKS,
   CLOSE_SYNC_DIST_SQ,
   HEARTBEAT_INTERVAL_TICKS,
+  LOS_MELEE_BYPASS_DIST_SQ,
   MAX_ACTIVE_BILLBOARDS,
   MOB_BILLBOARD_MAX_DISTANCE,
   RANGE_SCAN_EXCLUDE_FAMILIES,
   RANGE_SCAN_EXCLUDE_TYPES,
   RANGE_SCAN_INTERVAL_TICKS,
   RECONCILE_INTERVAL_TICKS,
+  STATIONARY_IDLE_TICKS,
   TELEPORT_EPSILON_SQ,
   clampBillboardHealth,
   computeAnchorFromHeightOffset,
   computeAnchorY,
+  computeLosRayParams,
+  isTransparentLosBlock,
   nextHeartbeatEvent,
   resolveMobHeightOffset,
   shouldEvictBillboard,
   shouldMobHaveBillboard,
+  shouldRetainAfterLosMiss,
   shouldSyncBillboardOnTick,
   sortBillboardCandidates,
 } from "../core/billboardLogic.js";
@@ -90,12 +95,71 @@ function minDistSqToLocations(pos, playerLocations) {
 }
 
 /**
+ * Server-side line-of-sight check from any nearby player in the same dimension to a mob's
+ * upper body/head. Skips raycasts within melee range (`<= 4` blocks), passes through
+ * transparent blocks (glass, bars, leaves, fences, walls, doors, grates, etc.), and fails
+ * closed if `getBlockFromRay` throws on an unloaded chunk (eliminating X-ray billboards).
+ *
+ * @param {any} dimension
+ * @param {{ x: number, y: number, z: number }} mobPos
+ * @param {number} heightOffset
+ * @param {Array<{
+ *   location: { x: number, y: number, z: number },
+ *   headLocation: { x: number, y: number, z: number },
+ * }>} playerEntries
+ * @returns {boolean}
+ */
+function hasLineOfSightFromAnyPlayer(dimension, mobPos, heightOffset, playerEntries) {
+  if (!dimension || !mobPos || !Array.isArray(playerEntries) || playerEntries.length === 0) {
+    return false;
+  }
+
+  const targetY = mobPos.y + Math.max(0.6, Number.isFinite(heightOffset) ? heightOffset : 1.0);
+  const targetPos = { x: mobPos.x, y: targetY, z: mobPos.z };
+
+  for (let i = 0; i < playerEntries.length; i++) {
+    const pEntry = playerEntries[i];
+    const pLoc = pEntry.location;
+    const dx = mobPos.x - pLoc.x;
+    const dy = mobPos.y - pLoc.y;
+    const dz = mobPos.z - pLoc.z;
+    const distSq = dx * dx + dy * dy + dz * dz;
+    if (distSq > MAX_DIST_SQ) {
+      continue;
+    }
+    if (distSq <= LOS_MELEE_BYPASS_DIST_SQ) {
+      return true;
+    }
+
+    const ray = computeLosRayParams(pEntry.headLocation, targetPos);
+    if (!ray) {
+      return true;
+    }
+
+    try {
+      const hit = dimension.getBlockFromRay(pEntry.headLocation, ray.direction, {
+        maxDistance: ray.maxDistance,
+        includeLiquidBlocks: false,
+        includePassableBlocks: false,
+      });
+      if (!hit || isTransparentLosBlock(hit.block?.typeId)) {
+        return true;
+      }
+    } catch {
+      // Fail-closed on unloaded chunks or transient bridge errors to prevent X-ray billboards
+    }
+  }
+
+  return false;
+}
+
+/**
  * Creates the always-active 32-block wall-occluded mob billboard controller.
  * Manages `ishihb:health_billboard` entities for all eligible living non-invisible,
- * non-inanimate mobs (Full HP and Damaged) within 32 blocks, capped to the 32 nearest
- * mobs, with cached 20-tick metadata, 40-tick tracked reconciliation, nearest-32
- * pre-sorted range scans, per-tick player location snapshots, O(1) damage updates,
- * and zero-allocation stationary-mob tick sync.
+ * non-inanimate mobs (Full HP and Damaged) within 32 blocks with server-side LOS culling,
+ * capped to the 20 nearest visible mobs, with cached 20-tick metadata, 40-tick tracked
+ * reconciliation, 2-scan LOS hysteresis grace, per-tick player location & headLocation
+ * snapshots, O(1) damage updates, and 5 Hz stationary-mob tick sync backoff.
  */
 export function createBillboardController() {
   /**
@@ -112,6 +176,8 @@ export function createBillboardController() {
    *   cachedMaxY: number,
    *   lastCacheTick: number,
    *   lastReconcileTick: number,
+   *   lastMovedTick: number,
+   *   losMissCount: number,
    *   isClose: boolean,
    *   lastHeartbeatTick: number,
    *   ttlGroup: "a" | "b",
@@ -231,6 +297,48 @@ export function createBillboardController() {
     }
 
     return minDistSqToLocations(mobLoc, group.locations);
+  }
+
+  /**
+   * Checks whether any nearby player in the mob's dimension has unobstructed line of sight
+   * to the mob using the per-tick cached `playersByDim` snapshot.
+   *
+   * @param {any} mob
+   * @returns {boolean}
+   */
+  function hasLineOfSightForMob(mob) {
+    if (!mob || !mob.isValid) {
+      return false;
+    }
+    let mobLoc;
+    let dimension;
+    try {
+      mobLoc = mob.location;
+      dimension = mob.dimension;
+    } catch {
+      return false;
+    }
+    if (!mobLoc || !Number.isFinite(mobLoc.x) || !Number.isFinite(mobLoc.y) || !Number.isFinite(mobLoc.z)) {
+      return false;
+    }
+
+    const playersByDim = getPlayersByDimSnapshot();
+    if (!playersByDim) {
+      return false;
+    }
+    const group = playersByDim.get(dimension.id);
+    if (!group) {
+      return false;
+    }
+
+    let headLocation;
+    try {
+      headLocation = mob.getHeadLocation();
+    } catch {
+      headLocation = undefined;
+    }
+    const heightOffset = resolveMobHeightOffset(mob.typeId, mobLoc, headLocation);
+    return hasLineOfSightFromAnyPlayer(dimension, mobLoc, heightOffset, group.entries);
   }
 
   /**
@@ -373,6 +481,8 @@ export function createBillboardController() {
       cachedMaxY: maxY,
       lastCacheTick: nowTick,
       lastReconcileTick: nowTick,
+      lastMovedTick: nowTick,
+      losMissCount: 0,
       isClose,
       lastHeartbeatTick: nowTick,
       ttlGroup: "a",
@@ -385,7 +495,7 @@ export function createBillboardController() {
 
   /**
    * Ensures `mob` has an active billboard with synced `ishihb:hp`/`ishihb:max_hp` properties,
-   * updating diff-only in-place when already tracked or spawning within the 32-mob nearest cap.
+   * updating diff-only in-place when already tracked or spawning within the 20-mob nearest cap.
    *
    * @param {any} mob
    * @param {number} hp
@@ -453,7 +563,7 @@ export function createBillboardController() {
    * Ultra-light per-tick position & TTL heartbeat loop.
    * Computes `anchorY`, `dx`, `dy`, `dz` inline against `entry.lastPos` so stationary mobs
    * allocate zero `{ x, y, z }` objects and skip `mob.dimension.id` when no heartbeat is due;
-   * throttles distant 16-32 block mobs to 10 Hz.
+   * throttles distant 16-32 block mobs to 10 Hz and stationary mobs to 5 Hz.
    */
   function tickSync() {
     if (activeByMobId.size === 0) {
@@ -482,9 +592,11 @@ export function createBillboardController() {
       entry.mobRef = mob;
 
       const heartbeatDue = currentTick - entry.lastHeartbeatTick >= HEARTBEAT_INTERVAL_TICKS;
+      const isStationary = currentTick - entry.lastMovedTick >= STATIONARY_IDLE_TICKS;
       const shouldSyncPos = shouldSyncBillboardOnTick({
         isClose: entry.isClose,
         currentTick,
+        isStationary,
       });
 
       if (!heartbeatDue && !shouldSyncPos) {
@@ -558,6 +670,7 @@ export function createBillboardController() {
         try {
           entry.billboard.teleport(anchor, { rotation: ZERO_ROTATION });
           entry.lastPos = anchor;
+          entry.lastMovedTick = currentTick;
         } catch {
           removeBillboardForMob(mobId);
         }
@@ -566,9 +679,10 @@ export function createBillboardController() {
   }
 
   /**
-   * Periodic 10-tick spatial C++ 32-block range scan with nearest-32 pre-sorting,
-   * C++ `excludeFamilies: ["inanimate"]` filtering, shared per-tick player location
-   * snapshots, and 40-tick reconcile cadence on already-tracked mobs.
+   * Periodic 10-tick spatial C++ 32-block range scan with nearest-20 pre-sorting,
+   * C++ `excludeFamilies: ["inanimate"]` filtering, server-side LOS culling with
+   * 2-scan hysteresis grace on already-tracked mobs, shared per-tick player location
+   * & headLocation snapshots, and 40-tick reconcile cadence on already-tracked mobs.
    *
    * @param {boolean} [forceRefreshSnapshot=false]
    */
@@ -589,10 +703,19 @@ export function createBillboardController() {
     const activePlayerDimIds = new Set(playersByDim.keys());
     const scannedDimIds = new Set();
 
-    /** @type {Array<{ id: string, distSq: number, entity: any }>} */
+    /**
+     * @type {Array<{
+     *   id: string,
+     *   distSq: number,
+     *   entity: any,
+     *   loc: { x: number, y: number, z: number },
+     *   dimension: any,
+     *   playerEntries: Array<any>,
+     * }>}
+     */
     const rawCandidates = [];
 
-    for (const [dimId, { dimension, locations }] of playersByDim.entries()) {
+    for (const [dimId, { dimension, locations, entries: playerEntries }] of playersByDim.entries()) {
       /** @type {Map<string, any>} */
       const seenEntities = new Map();
       let dimScanSucceeded = true;
@@ -654,6 +777,9 @@ export function createBillboardController() {
           id: entity.id,
           distSq: nearestDistSq,
           entity,
+          loc,
+          dimension,
+          playerEntries,
         });
       }
     }
@@ -704,6 +830,22 @@ export function createBillboardController() {
           maxHp = activeEntry.lastMaxHp;
         }
 
+        const hasLos = hasLineOfSightFromAnyPlayer(
+          cand.dimension,
+          cand.loc,
+          activeEntry.cachedHeightOffset,
+          cand.playerEntries,
+        );
+        if (hasLos) {
+          activeEntry.losMissCount = 0;
+        } else {
+          activeEntry.losMissCount += 1;
+          if (!shouldRetainAfterLosMiss(activeEntry.losMissCount)) {
+            removeBillboardForMob(cand.id);
+            continue;
+          }
+        }
+
         reconciledMobIds.add(cand.id);
         activeEntry.isClose = cand.distSq <= CLOSE_SYNC_DIST_SQ;
         if (currentTick - activeEntry.lastCacheTick >= CACHE_REFRESH_INTERVAL_TICKS) {
@@ -723,6 +865,18 @@ export function createBillboardController() {
         if (!clamped.isAlive) {
           continue;
         }
+
+        let headLocation;
+        try {
+          headLocation = entity.getHeadLocation();
+        } catch {
+          headLocation = undefined;
+        }
+        const heightOffset = resolveMobHeightOffset(entity.typeId, cand.loc, headLocation);
+        if (!hasLineOfSightFromAnyPlayer(cand.dimension, cand.loc, heightOffset, cand.playerEntries)) {
+          continue;
+        }
+
         hp = clamped.hp;
         maxHp = clamped.maxHp;
       }
@@ -836,6 +990,10 @@ export function createBillboardController() {
         return;
       }
 
+      if (!hasLineOfSightForMob(entity)) {
+        return;
+      }
+
       ensureBillboard(entity, clamped.hp, clamped.maxHp, nearestDistSq);
     });
 
@@ -872,6 +1030,7 @@ export function createBillboardController() {
           return;
         }
         existing.mobRef = entity;
+        existing.lastMovedTick = system.currentTick;
         if (!syncHealthProperties(existing, clamped.hp, clamped.maxHp)) {
           removeBillboardForMob(entity.id);
         }
@@ -912,6 +1071,9 @@ export function createBillboardController() {
           nearestPlayerDistSq: nearestDistSq,
         })
       ) {
+        if (!hasLineOfSightForMob(entity)) {
+          return;
+        }
         ensureBillboard(entity, clamped.hp, clamped.maxHp, nearestDistSq);
       }
     });

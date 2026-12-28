@@ -43,6 +43,9 @@ export const EXCLUDED_ENTITY_TYPES = new Set([
   "minecraft:breeze_wind_charge_projectile",
   "minecraft:ominous_item_spawner",
   "minecraft:evocation_fang",
+  // Verified Villager News 1.1 non-inanimate invulnerable ghost villager & interactive prop
+  "oreville_vn:ulaaut",
+  "oreville_vn:xvahmf",
 ]);
 
 /**

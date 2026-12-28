@@ -189,15 +189,22 @@ describe("entityFilter", () => {
   });
 
   it("filters eligible mob types and excludes players, internal ishihb entities, and non-living utility entities", () => {
-    // Eligible vanilla mobs and bosses
+    // Eligible vanilla mobs, bosses, and living Villager News NPCs
     assert.equal(isEligibleMobType("minecraft:cow"), true);
     assert.equal(isEligibleMobType("minecraft:zombie"), true);
+    assert.equal(isEligibleMobType("minecraft:villager"), true);
     assert.equal(isEligibleMobType("minecraft:villager_v2"), true);
     assert.equal(isEligibleMobType("minecraft:warden"), true);
     assert.equal(isEligibleMobType("minecraft:ender_dragon"), true);
     assert.equal(isEligibleMobType("minecraft:wither"), true);
+    assert.equal(isEligibleMobType("oreville_vn:xcrjxf"), true);
+    assert.equal(isEligibleMobType("oreville_vn:villager"), true);
 
-    // Excluded types
+    // Excluded types (including verified Villager News 1.1 ghost villager & invulnerable prop)
+    assert.equal(EXCLUDED_ENTITY_TYPES.has("oreville_vn:ulaaut"), true);
+    assert.equal(EXCLUDED_ENTITY_TYPES.has("oreville_vn:xvahmf"), true);
+    assert.equal(isEligibleMobType("oreville_vn:ulaaut"), false);
+    assert.equal(isEligibleMobType("oreville_vn:xvahmf"), false);
     assert.equal(isEligibleMobType("minecraft:player"), false);
     assert.equal(isEligibleMobType("ishihb:billboard"), false);
     assert.equal(isEligibleMobType("ishihb:health_anchor"), false);

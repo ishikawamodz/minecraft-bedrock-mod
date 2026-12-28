@@ -324,15 +324,42 @@ describe("deltaPopupLogic", () => {
         );
       }
 
-      // Inanimate companion entities (e.g., Villager News 1.1) must never emit delta popups
+      // Inanimate companion entities & verified Villager News 1.1 ghost entities must never emit delta popups
       assert.equal(
         shouldEmitDeltaPopup({
-          typeId: "villagernews:companion",
+          typeId: "oreville_vn:villager",
           isInvisible: false,
           isInanimate: true,
           nearestPlayerDistSq: 4,
         }),
         false,
+      );
+      assert.equal(
+        shouldEmitDeltaPopup({
+          typeId: "oreville_vn:ulaaut",
+          isInvisible: false,
+          isInanimate: false,
+          nearestPlayerDistSq: 4,
+        }),
+        false,
+      );
+      assert.equal(
+        shouldEmitDeltaPopup({
+          typeId: "oreville_vn:xvahmf",
+          isInvisible: false,
+          isInanimate: false,
+          nearestPlayerDistSq: 4,
+        }),
+        false,
+      );
+      assert.equal(
+        shouldEmitDeltaPopup({
+          typeId: "minecraft:villager",
+          isInvisible: false,
+          isInanimate: false,
+          nearestPlayerDistSq: 4,
+        }),
+        true,
       );
       assert.equal(
         shouldEmitDeltaPopup({

@@ -108,8 +108,8 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("heartbar").bp, {
       uuid: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
-      version: [0, 6, 4],
-      versionString: "0.6.4",
+      version: [0, 6, 5],
+      versionString: "0.6.5",
     });
     assert.deepEqual(bySlug.get("heartbar").rp, {
       uuid: "7dbb50a4-abc2-4d44-8c4a-4d6e738895a6",
@@ -180,7 +180,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "better-chat-v1.0.0.mcpack",
       "durability-viewer-v1.0.0.mcpack",
       "fast-loading-screen-v1.0.1.mcpack",
-      "heartbar-v0.6.4.mcaddon",
+      "heartbar-v0.6.5.mcaddon",
       "java-saturation-v1.1.3.mcaddon",
       "no-grief-creeper-v1.1.1.mcpack",
       "reduced-visuals-v1.3.4.mcaddon",
@@ -284,7 +284,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(worldBehaviorPacks[0], {
       pack_id: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
-      version: [0, 6, 4],
+      version: [0, 6, 5],
     });
     assert.deepEqual(worldBehaviorPacks[6], {
       pack_id: "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c",
