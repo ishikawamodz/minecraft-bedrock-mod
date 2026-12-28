@@ -77,4 +77,48 @@ describe("packs/durability-viewer/rp — Vibrant Visuals PBR & surgical HUD asse
     assert.equal(nineslice.nineslice_size, 1);
     assert.deepEqual(nineslice.base_size, [3, 3]);
   });
+
+  it("evaluates digit-extraction bindings top-to-bottom so #c2/#c3/#c4 and #t2/#t3/#t4 are defined before use", () => {
+    const durHudPath = path.join(RP_DIR, "ui", "durability_viewer", "durability_hud.json");
+    const durHud = parseJsonc(fs.readFileSync(durHudPath, "utf8"), durHudPath);
+
+    let checkedChains = 0;
+    function walk(node, pathLabel) {
+      if (Array.isArray(node)) {
+        node.forEach((item, idx) => walk(item, `${pathLabel}[${idx}]`));
+        return;
+      }
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node.bindings)) {
+        const targets = node.bindings.map((b) => b.target_property_name);
+        for (const [prefix, finalTarget] of [
+          ["c", "#current"],
+          ["t", "#total"],
+        ]) {
+          if (!targets.includes(finalTarget)) continue;
+          checkedChains += 1;
+          for (const prop of [`#${prefix}2`, `#${prefix}3`, `#${prefix}4`]) {
+            const defIdx = node.bindings.findIndex((b) => b.target_property_name === prop);
+            assert.notEqual(defIdx, -1, `${pathLabel}: missing definition for ${prop}`);
+            const readerRegex = new RegExp(`${prop}(?![0-9_])`);
+            for (let i = 0; i < node.bindings.length; i++) {
+              const src = node.bindings[i].source_property_name;
+              if (typeof src === "string" && readerRegex.test(src)) {
+                assert.ok(
+                  defIdx < i,
+                  `${pathLabel}: ${prop} (index ${defIdx}) must appear before reader at index ${i} (${src})`,
+                );
+              }
+            }
+          }
+        }
+      }
+      for (const [k, v] of Object.entries(node)) {
+        walk(v, `${pathLabel}.${k}`);
+      }
+    }
+
+    walk(durHud, "durability_hud");
+    assert.equal(checkedChains, 6, "expected 6 digit-extraction chains across both icon modes");
+  });
 });

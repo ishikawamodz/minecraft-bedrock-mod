@@ -442,23 +442,13 @@
                         },
                         {
                           "binding_type": "view",
-                          "source_property_name": "(100*((#c2>99)+(#c2>199)+(#c2>299)+(#c2>399)+(#c2>499)+(#c2>599)+(#c2>699)+(#c2>799)+(#c2>899)))",
-                          "target_property_name": "#c_100"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(10*((#c3>9)+(#c3>19)+(#c3>29)+(#c3>39)+(#c3>49)+(#c3>59)+(#c3>69)+(#c3>79)+(#c3>89)))",
-                          "target_property_name": "#c_10"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "((#c4>0)+(#c4>1)+(#c4>2)+(#c4>3)+(#c4>4)+(#c4>5)+(#c4>6)+(#c4>7)+(#c4>8))",
-                          "target_property_name": "#c_1"
-                        },
-                        {
-                          "binding_type": "view",
                           "source_property_name": "(#c1 - #c_1000)",
                           "target_property_name": "#c2"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "(100*((#c2>99)+(#c2>199)+(#c2>299)+(#c2>399)+(#c2>499)+(#c2>599)+(#c2>699)+(#c2>799)+(#c2>899)))",
+                          "target_property_name": "#c_100"
                         },
                         {
                           "binding_type": "view",
@@ -467,8 +457,18 @@
                         },
                         {
                           "binding_type": "view",
+                          "source_property_name": "(10*((#c3>9)+(#c3>19)+(#c3>29)+(#c3>39)+(#c3>49)+(#c3>59)+(#c3>69)+(#c3>79)+(#c3>89)))",
+                          "target_property_name": "#c_10"
+                        },
+                        {
+                          "binding_type": "view",
                           "source_property_name": "(#c3 - #c_10)",
                           "target_property_name": "#c4"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "((#c4>0)+(#c4>1)+(#c4>2)+(#c4>3)+(#c4>4)+(#c4>5)+(#c4>6)+(#c4>7)+(#c4>8))",
+                          "target_property_name": "#c_1"
                         },
                         {
                           "binding_type": "view",
@@ -492,23 +492,13 @@
                         },
                         {
                           "binding_type": "view",
-                          "source_property_name": "(100*((#t2>99)+(#t2>199)+(#t2>299)+(#t2>399)+(#t2>499)+(#t2>599)+(#t2>699)+(#t2>799)+(#t2>899)))",
-                          "target_property_name": "#t_100"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(10*((#t3>9)+(#t3>19)+(#t3>29)+(#t3>39)+(#t3>49)+(#t3>59)+(#t3>69)+(#t3>79)+(#t3>89)))",
-                          "target_property_name": "#t_10"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "((#t4>0)+(#t4>1)+(#t4>2)+(#t4>3)+(#t4>4)+(#t4>5)+(#t4>6)+(#t4>7)+(#t4>8))",
-                          "target_property_name": "#t_1"
-                        },
-                        {
-                          "binding_type": "view",
                           "source_property_name": "(#t1 - #t_1000)",
                           "target_property_name": "#t2"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "(100*((#t2>99)+(#t2>199)+(#t2>299)+(#t2>399)+(#t2>499)+(#t2>599)+(#t2>699)+(#t2>799)+(#t2>899)))",
+                          "target_property_name": "#t_100"
                         },
                         {
                           "binding_type": "view",
@@ -517,8 +507,18 @@
                         },
                         {
                           "binding_type": "view",
+                          "source_property_name": "(10*((#t3>9)+(#t3>19)+(#t3>29)+(#t3>39)+(#t3>49)+(#t3>59)+(#t3>69)+(#t3>79)+(#t3>89)))",
+                          "target_property_name": "#t_10"
+                        },
+                        {
+                          "binding_type": "view",
                           "source_property_name": "(#t3 - #t_10)",
                           "target_property_name": "#t4"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "((#t4>0)+(#t4>1)+(#t4>2)+(#t4>3)+(#t4>4)+(#t4>5)+(#t4>6)+(#t4>7)+(#t4>8))",
+                          "target_property_name": "#t_1"
                         },
                         {
                           "binding_type": "view",
@@ -581,23 +581,13 @@
                         },
                         {
                           "binding_type": "view",
-                          "source_property_name": "(100*((#t2>99)+(#t2>199)+(#t2>299)+(#t2>399)+(#t2>499)+(#t2>599)+(#t2>699)+(#t2>799)+(#t2>899)))",
-                          "target_property_name": "#t_100"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(10*((#t3>9)+(#t3>19)+(#t3>29)+(#t3>39)+(#t3>49)+(#t3>59)+(#t3>69)+(#t3>79)+(#t3>89)))",
-                          "target_property_name": "#t_10"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "((#t4>0)+(#t4>1)+(#t4>2)+(#t4>3)+(#t4>4)+(#t4>5)+(#t4>6)+(#t4>7)+(#t4>8))",
-                          "target_property_name": "#t_1"
-                        },
-                        {
-                          "binding_type": "view",
                           "source_property_name": "(#t1 - #t_1000)",
                           "target_property_name": "#t2"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "(100*((#t2>99)+(#t2>199)+(#t2>299)+(#t2>399)+(#t2>499)+(#t2>599)+(#t2>699)+(#t2>799)+(#t2>899)))",
+                          "target_property_name": "#t_100"
                         },
                         {
                           "binding_type": "view",
@@ -606,8 +596,18 @@
                         },
                         {
                           "binding_type": "view",
+                          "source_property_name": "(10*((#t3>9)+(#t3>19)+(#t3>29)+(#t3>39)+(#t3>49)+(#t3>59)+(#t3>69)+(#t3>79)+(#t3>89)))",
+                          "target_property_name": "#t_10"
+                        },
+                        {
+                          "binding_type": "view",
                           "source_property_name": "(#t3 - #t_10)",
                           "target_property_name": "#t4"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "((#t4>0)+(#t4>1)+(#t4>2)+(#t4>3)+(#t4>4)+(#t4>5)+(#t4>6)+(#t4>7)+(#t4>8))",
+                          "target_property_name": "#t_1"
                         },
                         {
                           "binding_type": "view",
@@ -889,23 +889,13 @@
                         },
                         {
                           "binding_type": "view",
-                          "source_property_name": "(100*((#c2>99)+(#c2>199)+(#c2>299)+(#c2>399)+(#c2>499)+(#c2>599)+(#c2>699)+(#c2>799)+(#c2>899)))",
-                          "target_property_name": "#c_100"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(10*((#c3>9)+(#c3>19)+(#c3>29)+(#c3>39)+(#c3>49)+(#c3>59)+(#c3>69)+(#c3>79)+(#c3>89)))",
-                          "target_property_name": "#c_10"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "((#c4>0)+(#c4>1)+(#c4>2)+(#c4>3)+(#c4>4)+(#c4>5)+(#c4>6)+(#c4>7)+(#c4>8))",
-                          "target_property_name": "#c_1"
-                        },
-                        {
-                          "binding_type": "view",
                           "source_property_name": "(#c1 - #c_1000)",
                           "target_property_name": "#c2"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "(100*((#c2>99)+(#c2>199)+(#c2>299)+(#c2>399)+(#c2>499)+(#c2>599)+(#c2>699)+(#c2>799)+(#c2>899)))",
+                          "target_property_name": "#c_100"
                         },
                         {
                           "binding_type": "view",
@@ -914,8 +904,18 @@
                         },
                         {
                           "binding_type": "view",
+                          "source_property_name": "(10*((#c3>9)+(#c3>19)+(#c3>29)+(#c3>39)+(#c3>49)+(#c3>59)+(#c3>69)+(#c3>79)+(#c3>89)))",
+                          "target_property_name": "#c_10"
+                        },
+                        {
+                          "binding_type": "view",
                           "source_property_name": "(#c3 - #c_10)",
                           "target_property_name": "#c4"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "((#c4>0)+(#c4>1)+(#c4>2)+(#c4>3)+(#c4>4)+(#c4>5)+(#c4>6)+(#c4>7)+(#c4>8))",
+                          "target_property_name": "#c_1"
                         },
                         {
                           "binding_type": "view",
@@ -939,23 +939,13 @@
                         },
                         {
                           "binding_type": "view",
-                          "source_property_name": "(100*((#t2>99)+(#t2>199)+(#t2>299)+(#t2>399)+(#t2>499)+(#t2>599)+(#t2>699)+(#t2>799)+(#t2>899)))",
-                          "target_property_name": "#t_100"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(10*((#t3>9)+(#t3>19)+(#t3>29)+(#t3>39)+(#t3>49)+(#t3>59)+(#t3>69)+(#t3>79)+(#t3>89)))",
-                          "target_property_name": "#t_10"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "((#t4>0)+(#t4>1)+(#t4>2)+(#t4>3)+(#t4>4)+(#t4>5)+(#t4>6)+(#t4>7)+(#t4>8))",
-                          "target_property_name": "#t_1"
-                        },
-                        {
-                          "binding_type": "view",
                           "source_property_name": "(#t1 - #t_1000)",
                           "target_property_name": "#t2"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "(100*((#t2>99)+(#t2>199)+(#t2>299)+(#t2>399)+(#t2>499)+(#t2>599)+(#t2>699)+(#t2>799)+(#t2>899)))",
+                          "target_property_name": "#t_100"
                         },
                         {
                           "binding_type": "view",
@@ -964,8 +954,18 @@
                         },
                         {
                           "binding_type": "view",
+                          "source_property_name": "(10*((#t3>9)+(#t3>19)+(#t3>29)+(#t3>39)+(#t3>49)+(#t3>59)+(#t3>69)+(#t3>79)+(#t3>89)))",
+                          "target_property_name": "#t_10"
+                        },
+                        {
+                          "binding_type": "view",
                           "source_property_name": "(#t3 - #t_10)",
                           "target_property_name": "#t4"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "((#t4>0)+(#t4>1)+(#t4>2)+(#t4>3)+(#t4>4)+(#t4>5)+(#t4>6)+(#t4>7)+(#t4>8))",
+                          "target_property_name": "#t_1"
                         },
                         {
                           "binding_type": "view",
@@ -1028,23 +1028,13 @@
                         },
                         {
                           "binding_type": "view",
-                          "source_property_name": "(100*((#t2>99)+(#t2>199)+(#t2>299)+(#t2>399)+(#t2>499)+(#t2>599)+(#t2>699)+(#t2>799)+(#t2>899)))",
-                          "target_property_name": "#t_100"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(10*((#t3>9)+(#t3>19)+(#t3>29)+(#t3>39)+(#t3>49)+(#t3>59)+(#t3>69)+(#t3>79)+(#t3>89)))",
-                          "target_property_name": "#t_10"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "((#t4>0)+(#t4>1)+(#t4>2)+(#t4>3)+(#t4>4)+(#t4>5)+(#t4>6)+(#t4>7)+(#t4>8))",
-                          "target_property_name": "#t_1"
-                        },
-                        {
-                          "binding_type": "view",
                           "source_property_name": "(#t1 - #t_1000)",
                           "target_property_name": "#t2"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "(100*((#t2>99)+(#t2>199)+(#t2>299)+(#t2>399)+(#t2>499)+(#t2>599)+(#t2>699)+(#t2>799)+(#t2>899)))",
+                          "target_property_name": "#t_100"
                         },
                         {
                           "binding_type": "view",
@@ -1053,8 +1043,18 @@
                         },
                         {
                           "binding_type": "view",
+                          "source_property_name": "(10*((#t3>9)+(#t3>19)+(#t3>29)+(#t3>39)+(#t3>49)+(#t3>59)+(#t3>69)+(#t3>79)+(#t3>89)))",
+                          "target_property_name": "#t_10"
+                        },
+                        {
+                          "binding_type": "view",
                           "source_property_name": "(#t3 - #t_10)",
                           "target_property_name": "#t4"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "((#t4>0)+(#t4>1)+(#t4>2)+(#t4>3)+(#t4>4)+(#t4>5)+(#t4>6)+(#t4>7)+(#t4>8))",
+                          "target_property_name": "#t_1"
                         },
                         {
                           "binding_type": "view",
