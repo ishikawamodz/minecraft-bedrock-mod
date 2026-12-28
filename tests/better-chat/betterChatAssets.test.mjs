@@ -18,7 +18,7 @@ describe("packs/better-chat/rp — Vibrant Visuals PBR & surgical HUD assets", (
     assert.equal(manifest.format_version, 2);
     assert.deepEqual(manifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in manifest, false);
-    assert.deepEqual(manifest.header.version, [1, 0, 0]);
+    assert.deepEqual(manifest.header.version, [1, 0, 1]);
     assert.deepEqual(manifest.header.min_engine_version, [1, 21, 120]);
     assert.match(manifest.header.uuid, UUID_RE);
     assert.notEqual(manifest.header.uuid, "b5cc791a-f74f-429c-9e84-2a7539ebb57e");

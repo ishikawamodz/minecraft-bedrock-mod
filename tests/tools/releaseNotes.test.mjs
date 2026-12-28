@@ -88,105 +88,105 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     assert.equal(bySlug.get("better-chat").bp, null);
     assert.deepEqual(bySlug.get("better-chat").rp, {
       uuid: "5d72a16e-f5e0-4182-9c2b-28abe2d4cfbd",
-      version: [1, 0, 0],
-      versionString: "1.0.0",
+      version: [1, 0, 1],
+      versionString: "1.0.1",
     });
 
     assert.equal(bySlug.get("durability-viewer").bp, null);
     assert.deepEqual(bySlug.get("durability-viewer").rp, {
       uuid: "f2a1f36c-53ff-42ee-88e3-0a212df4888f",
-      version: [1, 0, 0],
-      versionString: "1.0.0",
+      version: [1, 0, 1],
+      versionString: "1.0.1",
     });
 
     assert.equal(bySlug.get("fast-loading-screen").bp, null);
     assert.deepEqual(bySlug.get("fast-loading-screen").rp, {
       uuid: "4b9fe4ee-4cbd-4515-be3c-e28131d26028",
-      version: [1, 0, 1],
-      versionString: "1.0.1",
+      version: [1, 0, 2],
+      versionString: "1.0.2",
     });
 
     assert.deepEqual(bySlug.get("heartbar").bp, {
       uuid: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
-      version: [0, 6, 5],
-      versionString: "0.6.5",
+      version: [0, 6, 6],
+      versionString: "0.6.6",
     });
     assert.deepEqual(bySlug.get("heartbar").rp, {
       uuid: "7dbb50a4-abc2-4d44-8c4a-4d6e738895a6",
-      version: [0, 6, 1],
-      versionString: "0.6.1",
+      version: [0, 6, 6],
+      versionString: "0.6.6",
     });
 
     assert.deepEqual(bySlug.get("java-saturation").bp, {
       uuid: "6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08",
-      version: [1, 1, 3],
-      versionString: "1.1.3",
+      version: [1, 1, 4],
+      versionString: "1.1.4",
     });
     assert.deepEqual(bySlug.get("java-saturation").rp, {
       uuid: "b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603",
-      version: [1, 1, 1],
-      versionString: "1.1.1",
+      version: [1, 1, 4],
+      versionString: "1.1.4",
     });
 
     assert.deepEqual(bySlug.get("no-grief-creeper").bp, {
       uuid: "3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4",
-      version: [1, 1, 1],
-      versionString: "1.1.1",
+      version: [1, 1, 2],
+      versionString: "1.1.2",
     });
     assert.equal(bySlug.get("no-grief-creeper").rp, null);
 
     assert.deepEqual(bySlug.get("reduced-visuals").bp, {
       uuid: "20d19cbc-5ae2-4eab-8053-a08cd9a689d3",
-      version: [1, 3, 4],
-      versionString: "1.3.4",
+      version: [10, 7, 2],
+      versionString: "10.7.2",
     });
     assert.deepEqual(bySlug.get("reduced-visuals").rp, {
       uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      version: [10, 7, 1],
-      versionString: "10.7.1",
+      version: [10, 7, 2],
+      versionString: "10.7.2",
     });
 
     assert.deepEqual(bySlug.get("spawn-protection").bp, {
       uuid: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
-      version: [1, 1, 2],
-      versionString: "1.1.2",
+      version: [1, 1, 3],
+      versionString: "1.1.3",
     });
     assert.deepEqual(bySlug.get("spawn-protection").rp, {
       uuid: "8c2ac0b2-aaff-4967-be8f-90746662df37",
-      version: [1, 0, 1],
-      versionString: "1.0.1",
+      version: [1, 1, 3],
+      versionString: "1.1.3",
     });
 
     assert.deepEqual(bySlug.get("torch-offhand").bp, {
       uuid: "3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a",
-      version: [1, 2, 2],
-      versionString: "1.2.2",
+      version: [1, 2, 3],
+      versionString: "1.2.3",
     });
     assert.equal(bySlug.get("torch-offhand").rp, null);
 
     assert.deepEqual(bySlug.get("world-border").bp, {
       uuid: "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c",
-      version: [1, 0, 0],
-      versionString: "1.0.0",
+      version: [1, 0, 1],
+      versionString: "1.0.1",
     });
     assert.deepEqual(bySlug.get("world-border").rp, {
       uuid: "bc81ce71-74d9-44a0-8d53-f9fd080c35ba",
-      version: [1, 0, 0],
-      versionString: "1.0.0",
+      version: [1, 0, 1],
+      versionString: "1.0.1",
     });
 
     const expectedNames = expectedArtifactNames(records);
     assert.deepEqual(expectedNames, [
-      "better-chat-v1.0.0.mcpack",
-      "durability-viewer-v1.0.0.mcpack",
-      "fast-loading-screen-v1.0.1.mcpack",
-      "heartbar-v0.6.5.mcaddon",
-      "java-saturation-v1.1.3.mcaddon",
-      "no-grief-creeper-v1.1.1.mcpack",
-      "reduced-visuals-v1.3.4.mcaddon",
-      "spawn-protection-v1.1.2.mcaddon",
-      "torch-offhand-v1.2.2.mcpack",
-      "world-border-v1.0.0.mcaddon",
+      "better-chat-v1.0.1.mcpack",
+      "durability-viewer-v1.0.1.mcpack",
+      "fast-loading-screen-v1.0.2.mcpack",
+      "heartbar-v0.6.6.mcaddon",
+      "java-saturation-v1.1.4.mcaddon",
+      "no-grief-creeper-v1.1.2.mcpack",
+      "reduced-visuals-v10.7.2.mcaddon",
+      "spawn-protection-v1.1.3.mcaddon",
+      "torch-offhand-v1.2.3.mcpack",
+      "world-border-v1.0.1.mcaddon",
     ]);
   });
 
@@ -284,35 +284,35 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(worldBehaviorPacks[0], {
       pack_id: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
-      version: [0, 6, 5],
+      version: [0, 6, 6],
     });
     assert.deepEqual(worldBehaviorPacks[6], {
       pack_id: "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c",
-      version: [1, 0, 0],
+      version: [1, 0, 1],
     });
     assert.deepEqual(worldResourcePacks[0], {
       pack_id: "5d72a16e-f5e0-4182-9c2b-28abe2d4cfbd",
-      version: [1, 0, 0],
+      version: [1, 0, 1],
     });
     assert.deepEqual(worldResourcePacks[1], {
       pack_id: "f2a1f36c-53ff-42ee-88e3-0a212df4888f",
-      version: [1, 0, 0],
+      version: [1, 0, 1],
     });
     assert.deepEqual(worldResourcePacks[2], {
       pack_id: "4b9fe4ee-4cbd-4515-be3c-e28131d26028",
-      version: [1, 0, 1],
+      version: [1, 0, 2],
     });
     assert.deepEqual(worldResourcePacks[5], {
       pack_id: "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      version: [10, 7, 1],
+      version: [10, 7, 2],
     });
     assert.deepEqual(worldResourcePacks[6], {
       pack_id: "8c2ac0b2-aaff-4967-be8f-90746662df37",
-      version: [1, 0, 1],
+      version: [1, 1, 3],
     });
     assert.deepEqual(worldResourcePacks[7], {
       pack_id: "bc81ce71-74d9-44a0-8d53-f9fd080c35ba",
-      version: [1, 0, 0],
+      version: [1, 0, 1],
     });
   });
 
@@ -420,7 +420,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       fs.unlinkSync(path.join(distDir, "heartbar-bp.mcpack"));
 
       // Missing-artifact error path: delete 1 expected versioned archive and ensure clear error
-      fs.unlinkSync(path.join(distDir, "torch-offhand-v1.2.2.mcpack"));
+      fs.unlinkSync(path.join(distDir, "torch-offhand-v1.2.3.mcpack"));
       assert.throws(
         () =>
           generateReleaseArtifacts({
@@ -429,7 +429,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
             tag: "v1.1.0",
           }),
         (err) => {
-          assert.match(err.message, /torch-offhand-v1\.2\.2\.mcpack/);
+          assert.match(err.message, /torch-offhand-v1\.2\.3\.mcpack/);
           assert.match(err.message, /npm run verify|npm run package/);
           return true;
         },

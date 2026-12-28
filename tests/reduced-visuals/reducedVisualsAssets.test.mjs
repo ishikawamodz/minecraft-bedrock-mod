@@ -83,17 +83,17 @@ function walkFiles(dir, ext) {
   return out;
 }
 
-describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.4 & RP 10.7.1 layout", () => {
-  it("preserves exact BP/RP UUIDs, versions (BP 1.3.4, RP 10.7.1), PBR capability, zero server-ui, and zero subpacks", () => {
+describe("reduced-visuals manifests, icons, pure-vanilla BP 10.7.2 & RP 10.7.2 layout", () => {
+  it("preserves exact BP/RP UUIDs, lockstep versions (BP 10.7.2, RP 10.7.2), PBR capability, zero server-ui, and zero subpacks", () => {
     const bpManifest = parseJsonc(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"), "bp/manifest.json");
     assert.equal(bpManifest.header.uuid, "20d19cbc-5ae2-4eab-8053-a08cd9a689d3");
-    assert.deepEqual(bpManifest.header.version, [1, 3, 4]);
+    assert.deepEqual(bpManifest.header.version, [10, 7, 2]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(bpManifest.modules[0].uuid, "2ab2d270-3196-4082-90de-6522e75bb2ed");
-    assert.deepEqual(bpManifest.modules[0].version, [1, 3, 4]);
+    assert.deepEqual(bpManifest.modules[0].version, [10, 7, 2]);
     assert.deepEqual(bpManifest.dependencies, [
       { module_name: "@minecraft/server", version: "2.0.0" },
-      { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 7, 1] },
+      { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 7, 2] },
     ]);
     assert.equal(fs.existsSync(path.join(BP_DIR, "README.md")), false);
     assert.equal(validatePngFile(path.join(BP_DIR, "pack_icon.png")).ok, true);
@@ -117,10 +117,10 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.4 & RP 10.7.1 la
 
     const rpManifest = parseJsonc(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"), "rp/manifest.json");
     assert.equal(rpManifest.header.uuid, "d94c08d0-020c-4110-b5f3-73de83ca8047");
-    assert.deepEqual(rpManifest.header.version, [10, 7, 1]);
+    assert.deepEqual(rpManifest.header.version, [10, 7, 2]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(rpManifest.modules[0].uuid, "4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b");
-    assert.deepEqual(rpManifest.modules[0].version, [10, 7, 1]);
+    assert.deepEqual(rpManifest.modules[0].version, [10, 7, 2]);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
     assert.equal("pack_scope" in rpManifest.header, false);

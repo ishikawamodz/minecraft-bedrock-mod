@@ -109,7 +109,7 @@ function buildValidV2Heartbar(packsDir) {
     ),
   );
   writeFile(packsDir, "heartbar/bp/texts/languages.json", '["en_US"]\n');
-  writeFile(packsDir, "heartbar/bp/texts/en_US.lang", "pack.name=HeartBar BP\npack.description=Test BP\n");
+  writeFile(packsDir, "heartbar/bp/texts/en_US.lang", "pack.name=HeartBar BP v0.1.0\npack.description=Test BP\n");
   writeFile(packsDir, "heartbar/bp/pack_icon.png", createValidPng(16, 16));
   writeFile(
     packsDir,
@@ -149,7 +149,7 @@ function buildValidV2Heartbar(packsDir) {
     ),
   );
   writeFile(packsDir, "heartbar/rp/texts/languages.json", '["en_US"]\n');
-  writeFile(packsDir, "heartbar/rp/texts/en_US.lang", "pack.name=HeartBar RP\npack.description=Test RP\n");
+  writeFile(packsDir, "heartbar/rp/texts/en_US.lang", "pack.name=HeartBar RP v0.1.0\npack.description=Test RP\n");
   writeFile(packsDir, "heartbar/rp/pack_icon.png", createValidPng(16, 16));
 
   return { bpHeaderUuid, bpDataUuid, bpScriptUuid, rpHeaderUuid, rpResUuid };
@@ -240,8 +240,8 @@ describe("Manifest verifier", () => {
           {
             format_version: 3,
             header: {
-              name: "Reduced Visuals V3 RP",
-              description: "Format version 3 SemVer RP",
+              name: "pack.name",
+              description: "pack.description",
               uuid: crypto.randomUUID(),
               version: "1.2.3",
               min_engine_version: "1.21.120",
@@ -258,6 +258,12 @@ describe("Manifest verifier", () => {
           null,
           2,
         ),
+      );
+      writeFile(packsDir, "reduced-visuals/rp/texts/languages.json", '["en_US"]\n');
+      writeFile(
+        packsDir,
+        "reduced-visuals/rp/texts/en_US.lang",
+        "pack.name=Reduced Visuals V3 RP v1.2.3\npack.description=Format version 3 SemVer RP\n",
       );
 
       // Add an empty placeholder pack folder to ensure it is cleanly ignored
@@ -283,8 +289,8 @@ describe("Manifest verifier", () => {
             {
               format_version: 2,
               header: {
-                name: `${slug} BP`,
-                description: `Standalone ${slug} behavior pack`,
+                name: "pack.name",
+                description: "pack.description",
                 uuid: crypto.randomUUID(),
                 version: [1, 0, 0],
                 min_engine_version: [1, 26, 40],
@@ -303,6 +309,12 @@ describe("Manifest verifier", () => {
             null,
             2,
           ),
+        );
+        writeFile(packsDir, `${slug}/bp/texts/languages.json`, '["en_US"]\n');
+        writeFile(
+          packsDir,
+          `${slug}/bp/texts/en_US.lang`,
+          `pack.name=${slug} BP v1.0.0\npack.description=Standalone ${slug} behavior pack\n`,
         );
         writeFile(packsDir, `${slug}/bp/scripts/main.js`, 'import { world } from "@minecraft/server";\nvoid world;\n');
       }
@@ -436,11 +448,95 @@ describe("Manifest verifier", () => {
     try {
       const packsDir = path.join(tmp, "packs");
       buildValidV2Heartbar(packsDir);
-      writeFile(packsDir, "heartbar/rp/texts/en_US.lang", "pack.name=HeartBar RP\n");
+      writeFile(packsDir, "heartbar/rp/texts/en_US.lang", "pack.name=HeartBar RP v0.1.0\n");
 
       const res = checkManifests(packsDir);
       assert.equal(res.ok, false);
       assert.ok(res.errors.some((e) => /pack\.description/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects mismatched paired BP/RP header.version even when BP dependency matches RP version", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      const bpManifestPath = path.join(packsDir, "heartbar/bp/manifest.json");
+      const bpManifest = JSON.parse(fs.readFileSync(bpManifestPath, "utf8"));
+      bpManifest.header.version = [0, 2, 0];
+      bpManifest.modules[0].version = [0, 2, 0];
+      bpManifest.modules[1].version = [0, 2, 0];
+      fs.writeFileSync(bpManifestPath, JSON.stringify(bpManifest, null, 2));
+      writeFile(packsDir, "heartbar/bp/texts/en_US.lang", "pack.name=HeartBar BP v0.2.0\npack.description=Test BP\n");
+
+      const res = checkManifests(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /paired BP\/RP header\.version must match in lockstep/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects pack.name missing or mismatched vX.Y.Z suffix in en_US.lang", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      writeFile(packsDir, "heartbar/bp/texts/en_US.lang", "pack.name=HeartBar BP\npack.description=Test BP\n");
+      writeFile(packsDir, "heartbar/rp/texts/en_US.lang", "pack.name=HeartBar RP v0.9.9\npack.description=Test RP\n");
+
+      const res = checkManifests(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /pack\.name "HeartBar BP" must end with " v0\.1\.0"/i.test(e)));
+      assert.ok(res.errors.some((e) => /pack\.name "HeartBar RP v0\.9\.9" must end with " v0\.1\.0"/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects literal non-pack.name header.name", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      const rpManifestPath = path.join(packsDir, "heartbar/rp/manifest.json");
+      const rpManifest = JSON.parse(fs.readFileSync(rpManifestPath, "utf8"));
+      rpManifest.header.name = "HeartBar RP v0.1.0";
+      fs.writeFileSync(rpManifestPath, JSON.stringify(rpManifest, null, 2));
+
+      const res = checkManifests(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /header\.name must be "pack\.name"/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("passes valid lockstep BP/RP pair with matching vX.Y.Z pack.name suffixes", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      const bpManifestPath = path.join(packsDir, "heartbar/bp/manifest.json");
+      const bpManifest = JSON.parse(fs.readFileSync(bpManifestPath, "utf8"));
+      bpManifest.header.version = [2, 3, 4];
+      bpManifest.modules[0].version = [2, 3, 4];
+      bpManifest.modules[1].version = [2, 3, 4];
+      bpManifest.dependencies[1].version = [2, 3, 4];
+      fs.writeFileSync(bpManifestPath, JSON.stringify(bpManifest, null, 2));
+      writeFile(packsDir, "heartbar/bp/texts/en_US.lang", "pack.name=HeartBar BP v2.3.4\npack.description=Test BP\n");
+
+      const rpManifestPath = path.join(packsDir, "heartbar/rp/manifest.json");
+      const rpManifest = JSON.parse(fs.readFileSync(rpManifestPath, "utf8"));
+      rpManifest.header.version = [2, 3, 4];
+      rpManifest.modules[0].version = [2, 3, 4];
+      fs.writeFileSync(rpManifestPath, JSON.stringify(rpManifest, null, 2));
+      writeFile(packsDir, "heartbar/rp/texts/en_US.lang", "pack.name=HeartBar RP v2.3.4\npack.description=Test RP\n");
+
+      const res = checkManifests(packsDir);
+      assert.equal(res.ok, true, res.errors.join("\n"));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -1610,7 +1706,7 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
       writeFile(
         packsDir,
         "fast-loading-screen/rp/texts/en_US.lang",
-        "pack.name=Fast Loading Screen\npack.description=Test RP\n",
+        "pack.name=Fast Loading Screen v1.0.0\npack.description=Test RP\n",
       );
       writeFile(packsDir, "fast-loading-screen/rp/pack_icon.png", createValidPng(64, 64));
       writeFile(

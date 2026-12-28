@@ -236,6 +236,8 @@ export function checkManifests(packsDir) {
 
     if (typeof header.name !== "string" || header.name.trim().length === 0) {
       errors.push(`${manifestPath}: header.name must be a non-empty string`);
+    } else if (header.name !== "pack.name") {
+      errors.push(`${manifestPath}: header.name must be "pack.name" (got "${header.name}")`);
     }
     if (typeof header.description !== "string" || header.description.trim().length === 0) {
       errors.push(`${manifestPath}: header.description must be a non-empty string`);
@@ -244,6 +246,7 @@ export function checkManifests(packsDir) {
     const headerUuidValid = registerUuid(header.uuid, "header.uuid", manifestPath);
 
     const headerVer = parseVersion(header.version, fmt, false);
+    const headerVersionTriple = headerVer.ok ? extractVersionTriple(header.version) : null;
     if (!headerVer.ok) {
       errors.push(`${manifestPath}: invalid header.version (${headerVer.reason})`);
     }
@@ -396,6 +399,14 @@ export function checkManifests(packsDir) {
           const val = langMap.get(key);
           if (!val || val.length === 0) {
             errors.push(`${enUsLangPath}: missing or empty localization key "${key}"`);
+          } else if (key === "pack.name" && headerVersionTriple !== null) {
+            const expectedVersion = headerVersionTriple.join(".");
+            const expectedSuffix = ` v${expectedVersion}`;
+            if (!val.endsWith(expectedSuffix)) {
+              errors.push(
+                `${enUsLangPath}: pack.name "${val}" must end with "${expectedSuffix}" to match manifest header.version ${expectedVersion}`,
+              );
+            }
           }
         }
       }
@@ -466,6 +477,7 @@ export function checkManifests(packsDir) {
       formatVersion: fmt,
       headerUuid: headerUuidValid ? header.uuid : null,
       versionCanonical: headerVer.canonical,
+      versionTriple: headerVersionTriple,
       dependencies: parsedDeps,
       manifest,
     };
@@ -553,10 +565,17 @@ export function checkManifests(packsDir) {
     }
   }
 
-  // Verify sibling bp/ + rp/ pairs link properly (BP -> RP, never RP -> BP)
+  // Verify sibling bp/ + rp/ pairs link properly (BP -> RP, never RP -> BP) and stay in lockstep version
   for (const siblings of packsByParent.values()) {
     const bp = siblings.find((p) => p.folderName === "bp" && p.isBp);
     const rp = siblings.find((p) => p.folderName === "rp" && p.isRp);
+    if (bp && rp && bp.versionTriple && rp.versionTriple) {
+      if (compareVersionTriples(bp.versionTriple, rp.versionTriple) !== 0) {
+        errors.push(
+          `${bp.manifestPath}: paired BP/RP header.version must match in lockstep (BP is ${bp.versionTriple.join(".")}, sibling RP ${rp.manifestPath} is ${rp.versionTriple.join(".")})`,
+        );
+      }
+    }
     if (bp && rp && rp.headerUuid) {
       const rpDep = bp.dependencies.find((d) => d.kind === "uuid" && d.uuid === rp.headerUuid);
       if (!rpDep) {
