@@ -60,6 +60,7 @@ const DEFAULT_PACK_POLICY = Object.freeze({
   allowVanillaParticles: false,
   allowVanillaBlockTextures: false,
   strictAnimations: true,
+  allowVanillaClientEntities: false,
 });
 
 const PACK_POLICIES = new Map([
@@ -70,6 +71,7 @@ const PACK_POLICIES = new Map([
       allowVanillaParticles: false,
       allowVanillaBlockTextures: false,
       strictAnimations: true,
+      allowVanillaClientEntities: false,
     }),
   ],
   [
@@ -79,6 +81,17 @@ const PACK_POLICIES = new Map([
       allowVanillaParticles: false,
       allowVanillaBlockTextures: false,
       strictAnimations: true,
+      allowVanillaClientEntities: false,
+    }),
+  ],
+  [
+    "entity-culling",
+    Object.freeze({
+      allowUiOverrides: false,
+      allowVanillaParticles: false,
+      allowVanillaBlockTextures: false,
+      strictAnimations: false,
+      allowVanillaClientEntities: true,
     }),
   ],
   ["heartbar", DEFAULT_PACK_POLICY],
@@ -93,6 +106,7 @@ const PACK_POLICIES = new Map([
       allowVanillaParticles: false,
       allowVanillaBlockTextures: false,
       strictAnimations: true,
+      allowVanillaClientEntities: false,
     }),
   ],
   [
@@ -102,6 +116,7 @@ const PACK_POLICIES = new Map([
       allowVanillaParticles: false,
       allowVanillaBlockTextures: false,
       strictAnimations: true,
+      allowVanillaClientEntities: false,
     }),
   ],
   [
@@ -111,6 +126,7 @@ const PACK_POLICIES = new Map([
       allowVanillaParticles: true,
       allowVanillaBlockTextures: true,
       strictAnimations: false,
+      allowVanillaClientEntities: false,
     }),
   ],
 ]);
@@ -123,7 +139,8 @@ const PACK_POLICIES = new Map([
  *   allowUiOverrides: boolean,
  *   allowVanillaParticles: boolean,
  *   allowVanillaBlockTextures: boolean,
- *   strictAnimations: boolean
+ *   strictAnimations: boolean,
+ *   allowVanillaClientEntities: boolean
  * }}
  */
 export function getPackPolicy(packSlug) {
@@ -478,9 +495,35 @@ function checkPackOverridePolicy(packDir, packSlug, policy, isBp, isRp, errors) 
         const entityId =
           parsed?.["minecraft:entity"]?.description?.identifier ??
           parsed?.["minecraft:client_entity"]?.description?.identifier;
-        if (typeof entityId === "string" && entityId.startsWith("minecraft:")) {
+        if (entityId === "minecraft:player") {
           errors.push(
-            `${fullPath}: overriding vanilla entity identifier "${entityId}" is forbidden in packs/${packSlug}/`,
+            `${fullPath}: overriding vanilla player entity identifier "minecraft:player" is forbidden in packs/${packSlug}/`,
+          );
+        } else if (typeof entityId === "string" && entityId.startsWith("minecraft:")) {
+          const allowedRpClientEntity =
+            isRp && rel.startsWith("entity/") && policy.allowVanillaClientEntities === true;
+          if (!allowedRpClientEntity) {
+            errors.push(
+              `${fullPath}: overriding vanilla entity identifier "${entityId}" is forbidden in packs/${packSlug}/`,
+            );
+          }
+        }
+      } catch {
+        // JSON syntax errors are reported by the JSONC stage
+      }
+    }
+
+    if (isRp && rel.startsWith("attachables/") && rel.endsWith(".json")) {
+      try {
+        const parsed = parseJsonc(fs.readFileSync(fullPath, "utf8"), fullPath);
+        const attachableId = parsed?.["minecraft:attachable"]?.description?.identifier;
+        if (
+          typeof attachableId === "string" &&
+          attachableId.startsWith("minecraft:") &&
+          policy.allowVanillaClientEntities !== true
+        ) {
+          errors.push(
+            `${fullPath}: overriding vanilla attachable identifier "${attachableId}" is forbidden in packs/${packSlug}/`,
           );
         }
       } catch {
@@ -843,6 +886,25 @@ export function checkXref(packsDir) {
       }
     }
 
+    const definedAnimationNamespaces = new Set();
+    for (const animId of definedAnimations) {
+      const match = animId.match(/^(?:controller\.)?animation\.([a-z0-9_]+)\./i);
+      if (match) {
+        definedAnimationNamespaces.add(match[1].toLowerCase());
+      }
+    }
+    const isCustomPackAnimRef = (animRef) => {
+      if (typeof animRef !== "string") {
+        return false;
+      }
+      const match = animRef.match(/^(?:controller\.)?animation\.([a-z0-9_]+)\./i);
+      if (!match) {
+        return false;
+      }
+      const ns = match[1].toLowerCase();
+      return ns.startsWith("ishi") || definedAnimationNamespaces.has(ns);
+    };
+
     // Validate entity/**/*.json client entities
     const entityFiles = walkFiles(path.join(packDir, "entity"), (_f, n) => n.endsWith(".json"));
     for (const eFile of entityFiles) {
@@ -851,6 +913,9 @@ export function checkXref(packsDir) {
         const parsed = parseJsonc(fs.readFileSync(eFile, "utf8"), eFile);
         const desc = parsed?.["minecraft:client_entity"]?.description;
         if (desc && typeof desc === "object") {
+          const isVanillaEntityId =
+            typeof desc.identifier === "string" && desc.identifier.startsWith("minecraft:");
+          const allowVanillaRefs = policy.allowVanillaClientEntities === true && isVanillaEntityId;
           const entityTextureKeys = new Set();
           const entityGeometryKeys = new Set();
           const entityMaterialKeys = new Set();
@@ -858,17 +923,28 @@ export function checkXref(packsDir) {
           if (desc.textures && typeof desc.textures === "object") {
             for (const [texKey, texRef] of Object.entries(desc.textures)) {
               entityTextureKeys.add(texKey);
-              if (typeof texRef !== "string" || !textureExists(packDir, texRef)) {
+              if (typeof texRef !== "string") {
                 errors.push(
                   `${eFile}: entity texture "${texKey}" references missing asset "${String(texRef)}"`,
                 );
-              } else if (texturesListSet !== null) {
-                const normalizedRef = texRef.replace(/^\/+/, "").replace(/\.(?:png|tga)$/i, "");
-                if (!texturesListSet.has(normalizedRef)) {
-                  errors.push(
-                    `${eFile}: entity texture "${texKey}" ("${texRef}") is not listed in textures/textures_list.json`,
-                  );
+              } else if (textureExists(packDir, texRef)) {
+                if (texturesListSet !== null) {
+                  const normalizedRef = texRef.replace(/^\/+/, "").replace(/\.(?:png|tga)$/i, "");
+                  if (!texturesListSet.has(normalizedRef)) {
+                    errors.push(
+                      `${eFile}: entity texture "${texKey}" ("${texRef}") is not listed in textures/textures_list.json`,
+                    );
+                  }
                 }
+              } else if (
+                allowVanillaRefs &&
+                /^\/?textures\/[a-z0-9_/-]+(?:\.(?:png|tga))?$/i.test(texRef)
+              ) {
+                // Built-in vanilla Bedrock entity texture allowed under allowVanillaClientEntities policy
+              } else {
+                errors.push(
+                  `${eFile}: entity texture "${texKey}" references missing asset "${String(texRef)}"`,
+                );
               }
             }
           }
@@ -876,7 +952,15 @@ export function checkXref(packsDir) {
           if (desc.geometry && typeof desc.geometry === "object") {
             for (const [geoKey, geoRef] of Object.entries(desc.geometry)) {
               entityGeometryKeys.add(geoKey);
-              if (typeof geoRef !== "string" || !geometries.has(geoRef)) {
+              if (typeof geoRef !== "string") {
+                errors.push(
+                  `${eFile}: entity geometry "${geoKey}" references undefined geometry "${String(geoRef)}"`,
+                );
+              } else if (geometries.has(geoRef)) {
+                // Local geometry found
+              } else if (allowVanillaRefs && geoRef.startsWith("geometry.")) {
+                // Built-in vanilla Bedrock geometry allowed under allowVanillaClientEntities policy
+              } else {
                 errors.push(
                   `${eFile}: entity geometry "${geoKey}" references undefined geometry "${String(geoRef)}"`,
                 );
@@ -887,9 +971,14 @@ export function checkXref(packsDir) {
           if (desc.materials && typeof desc.materials === "object") {
             for (const [matKey, matRef] of Object.entries(desc.materials)) {
               entityMaterialKeys.add(matKey);
-              if (
-                typeof matRef !== "string" ||
-                (!VANILLA_MATERIALS.has(matRef) && !customMaterials.has(matRef))
+              if (typeof matRef !== "string" || matRef.trim().length === 0) {
+                errors.push(
+                  `${eFile}: entity material "${matKey}" references unknown material "${String(matRef)}"`,
+                );
+              } else if (
+                !VANILLA_MATERIALS.has(matRef) &&
+                !customMaterials.has(matRef) &&
+                !allowVanillaRefs
               ) {
                 errors.push(
                   `${eFile}: entity material "${matKey}" references unknown material "${String(matRef)}"`,
@@ -898,11 +987,17 @@ export function checkXref(packsDir) {
             }
           }
 
-          if (policy.strictAnimations && desc.animations && typeof desc.animations === "object") {
+          if (desc.animations && typeof desc.animations === "object") {
             for (const [animKey, animRef] of Object.entries(desc.animations)) {
-              if (typeof animRef !== "string" || !definedAnimations.has(animRef)) {
+              if (policy.strictAnimations) {
+                if (typeof animRef !== "string" || !definedAnimations.has(animRef)) {
+                  errors.push(
+                    `${eFile}: entity animation "${animKey}" references undefined animation "${String(animRef)}"`,
+                  );
+                }
+              } else if (allowVanillaRefs && isCustomPackAnimRef(animRef) && !definedAnimations.has(animRef)) {
                 errors.push(
-                  `${eFile}: entity animation "${animKey}" references undefined animation "${String(animRef)}"`,
+                  `${eFile}: entity animation "${animKey}" references undefined custom pack animation "${String(animRef)}"`,
                 );
               }
             }
@@ -913,21 +1008,25 @@ export function checkXref(packsDir) {
             for (let i = 0; i < desc.render_controllers.length; i++) {
               const entry = desc.render_controllers[i];
               if (typeof entry === "string") {
-                if (!renderControllers.has(entry)) {
+                if (renderControllers.has(entry)) {
+                  referencedRcs.push(entry);
+                } else if (allowVanillaRefs && entry.startsWith("controller.render.")) {
+                  // Built-in vanilla Bedrock render controller allowed under allowVanillaClientEntities policy
+                } else {
                   errors.push(
                     `${eFile}: render_controllers[${i}] references undefined controller "${entry}"`,
                   );
-                } else {
-                  referencedRcs.push(entry);
                 }
               } else if (entry && typeof entry === "object" && !Array.isArray(entry)) {
                 for (const [rcName, condition] of Object.entries(entry)) {
-                  if (!renderControllers.has(rcName)) {
+                  if (renderControllers.has(rcName)) {
+                    referencedRcs.push(rcName);
+                  } else if (allowVanillaRefs && rcName.startsWith("controller.render.")) {
+                    // Built-in vanilla Bedrock render controller allowed under allowVanillaClientEntities policy
+                  } else {
                     errors.push(
                       `${eFile}: render_controllers[${i}] references undefined controller "${rcName}"`,
                     );
-                  } else {
-                    referencedRcs.push(rcName);
                   }
                   if (typeof condition === "string") {
                     const check = validateMolangExpression(condition);
@@ -975,6 +1074,49 @@ export function checkXref(packsDir) {
             scanMolangNode(desc.scripts, eFile, "minecraft:client_entity.description.scripts", false, errors);
           }
         }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    // Validate attachables/**/*.json Molang expressions and custom pack animation refs
+    const attachableFiles = walkFiles(path.join(packDir, "attachables"), (_f, n) =>
+      n.endsWith(".json"),
+    );
+    for (const aFile of attachableFiles) {
+      filesChecked += 1;
+      try {
+        const parsed = parseJsonc(fs.readFileSync(aFile, "utf8"), aFile);
+        const desc = parsed?.["minecraft:attachable"]?.description;
+        if (desc && typeof desc === "object") {
+          if (desc.animations && typeof desc.animations === "object") {
+            for (const [animKey, animRef] of Object.entries(desc.animations)) {
+              if (isCustomPackAnimRef(animRef) && !definedAnimations.has(animRef)) {
+                errors.push(
+                  `${aFile}: attachable animation "${animKey}" references undefined custom pack animation "${String(animRef)}"`,
+                );
+              }
+            }
+          }
+          if (Array.isArray(desc.render_controllers)) {
+            for (let i = 0; i < desc.render_controllers.length; i++) {
+              const entry = desc.render_controllers[i];
+              if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+                for (const [rcName, condition] of Object.entries(entry)) {
+                  if (typeof condition === "string") {
+                    const check = validateMolangExpression(condition);
+                    if (!check.ok) {
+                      errors.push(
+                        `${aFile} (render_controllers[${i}].${rcName}): invalid Molang "${condition}" (${check.reason})`,
+                      );
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        scanMolangNode(parsed, aFile, "", false, errors);
       } catch (err) {
         errors.push(err instanceof Error ? err.message : String(err));
       }

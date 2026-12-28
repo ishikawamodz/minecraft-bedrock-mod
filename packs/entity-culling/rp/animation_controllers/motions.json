@@ -1,0 +1,1311 @@
+{
+  "format_version": "1.10.0",
+  "animation_controllers": {
+    "controller.animation.ishiec.allay": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general",
+            "look_at_target",
+            "holding",
+            "dancing"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.armadillo": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target_controller",
+            "walk_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.armor_stand": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "controller.pose",
+            "controller.wiggling",
+            "controller.holding_heavy_core"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.axolotl": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general",
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.bat": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.bee": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "bee_root_controller",
+            {
+              "bee_no_stinger": "query.mark_variant == 1"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.blaze": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move.controller",
+            "flame"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.bogged": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            "move.controller",
+            "riding",
+            "holding.controller",
+            "brandish_spear.controller",
+            "charging.controller",
+            "attack",
+            "sneaking.controller",
+            "bob.controller",
+            "damage_nearby_mobs.controller",
+            "bow_and_arrow.controller",
+            "swimming.controller",
+            "use_item_progress.controller",
+            "skeleton_attack.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.breeze": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_controller",
+            "idle_controller",
+            "ground_particles_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.camel": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "idle.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.camel_husk": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "idle_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.cat": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target.controller",
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.cave_spider": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.chest_minecart": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.chicken": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general",
+            {
+              "move": "query.modified_move_speed"
+            },
+            "look_at_target"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.cod": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.command_block_minecart": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.copper_golem": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            {
+              "walk_controller": "query.property('minecraft:chest_interaction') == 'none'"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.cow": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "setup",
+            {
+              "walk": "query.modified_move_speed"
+            },
+            "look_at_target"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.creaking": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target_controller",
+            "walk_controller",
+            "attack_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.creeper": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "creeper_head_controller",
+            "creeper_legs_controller",
+            "creeper_swelling_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.dolphin": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.donkey": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "walk",
+            "look_at_player",
+            {
+              "rear": "variable.stand_anim > 0.0"
+            },
+            {
+              "eat": "!query.is_standing"
+            },
+            {
+              "tail": "variable.shake_tail"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.drowned": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            "move",
+            {
+              "riding.body": "query.is_riding"
+            },
+            {
+              "riding.arms": "query.is_riding"
+            },
+            {
+              "riding.legs": "query.is_riding"
+            },
+            "holding",
+            {
+              "charging": "query.is_charging"
+            },
+            "attack_controller",
+            {
+              "brandish_spear": "variable.is_brandishing_spear"
+            },
+            "bob",
+            {
+              "damage_nearby_mobs": "variable.damage_nearby_mobs"
+            },
+            {
+              "use_item_progress": "( variable.use_item_interval_progress > 0.0 ) || ( variable.use_item_startup_progress > 0.0 )"
+            },
+            {
+              "swimming": "variable.swim_amount > 0.0"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.enderman": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            "move.controller",
+            "attack",
+            "bob.controller",
+            "base_pose.controller",
+            "carrying.controller",
+            "scary_face.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.endermite": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.evocation_illager": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "controller_general",
+            "controller_move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.fox": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "setup",
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.frog": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general",
+            "croaking",
+            "eat_mob"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.frostbite": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target_controller",
+            "move_controller",
+            "riding_controller",
+            "holding_controller",
+            "brandish_spear_controller",
+            "charging_controller",
+            {
+              "attack_controller": "query.property('minecraft:is_ranged_mode') == false"
+            },
+            "sneaking_controller",
+            "bob_controller",
+            "damage_nearby_mobs_controller",
+            "use_item_progress_controller",
+            {
+              "frostbite_attack_controller": "!v.melee_spear_equipped"
+            },
+            "swimming_controller",
+            {
+              "melee_spear_controller": "v.melee_spear_equipped"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.ghast": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.glow_squid": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move",
+            "squid_rotate"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.goat": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "walk",
+            "look_at_target",
+            {
+              "attack": "variable.has_target && variable.attack_time >= 0.0"
+            },
+            "ram_attack"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.guardian": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "setup",
+            "spikes",
+            "swim",
+            "look_at_target",
+            "move_eye"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.happy_ghast": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move_controller",
+            "scale_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.hoglin": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target.controller",
+            "walk.controller",
+            "attack.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.hopper_minecart": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.horse": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "walk",
+            "look_at_player",
+            {
+              "rear": "variable.stand_anim > 0.0"
+            },
+            {
+              "eat": "!query.is_standing"
+            },
+            {
+              "tail": "variable.shake_tail"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.husk": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target_controller",
+            "move_controller",
+            "riding_controller",
+            "holding_controller",
+            "brandish_spear_controller",
+            "charging_controller",
+            "attack_controller",
+            "sneaking_controller",
+            "bob_controller",
+            "damage_nearby_mobs_controller",
+            {
+              "bow_and_arrow_controller": "!v.melee_spear_equipped"
+            },
+            "use_item_progress_controller",
+            {
+              "zombie_attack_bare_hand_controller": "!v.melee_spear_equipped"
+            },
+            "swimming_controller",
+            {
+              "melee_spear_controller": "v.melee_spear_equipped"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.iron_golem": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            "move_controller",
+            "arm_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.llama": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.magma_cube": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.minecart": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.mooshroom": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "setup.controller",
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.mule": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "walk",
+            "look_at_player",
+            {
+              "rear": "variable.stand_anim > 0.0"
+            },
+            {
+              "eat": "!query.is_standing"
+            },
+            {
+              "tail": "variable.shake_tail"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.nautilus": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.ocelot": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move",
+            "look_at_target.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.panda": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move",
+            "unhappy.controller",
+            "sneezing.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.parched": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target_controller",
+            "move_controller",
+            "riding_controller",
+            "holding_controller",
+            "brandish_spear_controller",
+            "charging_controller",
+            "attack_controller",
+            "sneaking_controller",
+            "bob_controller",
+            "damage_nearby_mobs_controller",
+            "bow_and_arrow_controller",
+            "swimming_controller",
+            "use_item_progress_controller",
+            "skeleton_attack_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.parrot": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "setup",
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.phantom": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "phantom_base_pose_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.pig": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "setup",
+            {
+              "walk": "query.modified_move_speed"
+            },
+            "look_at_target"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.piglin": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move",
+            "bob",
+            {
+              "admire": "query.is_admiring"
+            },
+            {
+              "celebrate_hunt": "query.is_celebrating"
+            },
+            {
+              "celebrate_hunt_special": "query.is_celebrating_special"
+            },
+            "look_at_target_controller",
+            "piglin_attack_controller",
+            "riding_controller",
+            {
+              "melee_spear_controller": "v.melee_spear_equipped && !query.is_admiring && !query.is_celebrating && !query.is_celebrating_special"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.piglin_brute": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            {
+              "humanoid_big_head": "query.is_baby"
+            },
+            "move",
+            "bob",
+            "look_at_target_controller",
+            "piglin_attack_controller",
+            "riding_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.pillager": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "pillager_root_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.polar_bear": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.pufferfish": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.rabbit": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.ravager": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move",
+            "head"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.salmon": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.sheep": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.shulker": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "facing.controller",
+            "move.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.silverfish": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.skeleton": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            "move.controller",
+            "riding",
+            "holding.controller",
+            "brandish_spear.controller",
+            "charging.controller",
+            "attack",
+            "sneaking.controller",
+            "bob.controller",
+            "damage_nearby_mobs.controller",
+            "bow_and_arrow.controller",
+            "swimming.controller",
+            "use_item_progress.controller",
+            "skeleton_attack.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.skeleton_horse": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "walk",
+            "look_at_player",
+            {
+              "rear": "variable.stand_anim > 0.0"
+            },
+            {
+              "eat": "!query.is_standing"
+            },
+            {
+              "tail": "variable.shake_tail"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.sniffer": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general",
+            "walk.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.snow_golem": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.spider": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.squid": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move",
+            "squid_rotate"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.stray": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            "move.controller",
+            "riding",
+            "holding.controller",
+            "brandish_spear.controller",
+            "charging.controller",
+            "attack",
+            "sneaking.controller",
+            "bob.controller",
+            "damage_nearby_mobs.controller",
+            "bow_and_arrow.controller",
+            "swimming.controller",
+            "use_item_progress.controller",
+            "skeleton_attack.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.strider": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            {
+              "walk": "!query.is_baby"
+            },
+            {
+              "walk_baby": "query.is_baby"
+            },
+            {
+              "bristle_flow": "!query.is_baby"
+            },
+            {
+              "bristle_flow_baby": "query.is_baby"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.sulfur_cube": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "sulfur_cube_offset_controller",
+            "sulfur_cube_swelling_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.tadpole": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.tnt_minecart": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.trader_llama": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.tropicalfish": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.turtle": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general.controller",
+            "move.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.vex": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            "vex_charge.controller",
+            "vex_idle.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.villager": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general.controller",
+            "move.controller",
+            "baby"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.villager_v2": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general.controller",
+            "move.controller",
+            "raise_arms.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.vindicator": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "vindicator_base",
+            "vindicator_walk",
+            "controller_look_at_target",
+            "controller_vindicator_base",
+            "controller_riding"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.wandering_trader": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general.controller",
+            "raise_arms.controller",
+            "move.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.witch": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general.controller",
+            "move.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.wither_skeleton": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            "move.controller",
+            "riding",
+            "holding.controller",
+            "brandish_spear.controller",
+            "charging.controller",
+            "attack",
+            "sneaking.controller",
+            "damage_nearby_mobs.controller",
+            "bow_and_arrow.controller",
+            "use_item_progress.controller",
+            "wither_skeleton_attack.controller",
+            "swimming.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.wolf": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "wolf_setup.controller",
+            "wolf_look_at.controller",
+            "wolf_head_rot_z.controller",
+            "wolf_tail_default.controller",
+            "wolf_angry.controller",
+            "wolf_sitting.controller",
+            "wolf_shaking.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.zoglin": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "walk",
+            "look_at_target",
+            {
+              "attack": "variable.has_target && variable.attack_time >= 0.0"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.zombie": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target_controller",
+            "move_controller",
+            "riding_controller",
+            "holding_controller",
+            "brandish_spear_controller",
+            "charging_controller",
+            "attack_controller",
+            "sneaking_controller",
+            "bob_controller",
+            "damage_nearby_mobs_controller",
+            {
+              "bow_and_arrow_controller": "!v.melee_spear_equipped"
+            },
+            "use_item_progress_controller",
+            {
+              "zombie_attack_bare_hand_controller": "!v.melee_spear_equipped"
+            },
+            "swimming_controller",
+            {
+              "melee_spear_controller": "v.melee_spear_equipped"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.zombie_horse": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "walk",
+            "look_at_player",
+            {
+              "rear": "variable.stand_anim > 0.0"
+            },
+            {
+              "eat": "!query.is_standing"
+            },
+            {
+              "tail": "variable.shake_tail"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.zombie_nautilus": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.zombie_pigman": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "humanoid_base_pose_controller",
+            "look_at_target_controller",
+            "move_controller",
+            "riding_controller",
+            "holding_controller",
+            "brandish_spear_controller",
+            "charging_controller",
+            "attack_controller",
+            "sneaking_controller",
+            "bob_controller",
+            "damage_nearby_mobs_controller",
+            {
+              "bow_and_arrow_controller": "!v.melee_spear_equipped"
+            },
+            "swimming_controller",
+            "use_item_progress_controller",
+            {
+              "zombie_attack_bare_hand_controller": "!v.melee_spear_equipped"
+            },
+            {
+              "melee_spear_controller": "v.melee_spear_equipped"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.zombie_villager": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "humanoid_baby_big_head",
+            "humanoid_base_pose.controller",
+            "look_at_target",
+            "move.controller",
+            "riding",
+            "holding.controller",
+            "brandish_spear.controller",
+            "charging.controller",
+            "attack",
+            "sneaking.controller",
+            "bob.controller",
+            "damage_nearby_mobs.controller",
+            "bow_and_arrow.controller",
+            "use_item_progress.controller",
+            "zombie_attack_bare_hand.controller",
+            "swimming.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiec.zombie_villager_v2": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "humanoid_base_pose_controller",
+            "look_at_target_controller",
+            "move_controller",
+            "riding_controller",
+            "holding_controller",
+            "brandish_spear_controller",
+            "charging_controller",
+            "attack_controller",
+            "sneaking_controller",
+            "bob_controller",
+            "damage_nearby_mobs_controller",
+            {
+              "bow_and_arrow_controller": "!v.melee_spear_equipped"
+            },
+            "use_item_progress_controller",
+            {
+              "zombie_attack_bare_hand_controller": "!v.melee_spear_equipped"
+            },
+            "swimming_controller",
+            {
+              "melee_spear_controller": "v.melee_spear_equipped"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

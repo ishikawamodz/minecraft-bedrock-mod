@@ -1746,5 +1746,250 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("allows valid non-player vanilla RP entities, attachables, and local ishiec animation refs under entity-culling policy", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      writeFile(
+        packsDir,
+        "entity-culling/rp/manifest.json",
+        JSON.stringify({
+          format_version: 2,
+          header: {
+            name: "pack.name",
+            description: "pack.description",
+            uuid: crypto.randomUUID(),
+            version: [1, 0, 0],
+            min_engine_version: [1, 21, 120],
+          },
+          modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
+          capabilities: ["pbr"],
+        }),
+      );
+      writeFile(
+        packsDir,
+        "entity-culling/rp/animation_controllers/motions.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          animation_controllers: {
+            "controller.animation.ishiec.zombie": {
+              initial_state: "default",
+              states: { default: { animations: ["move"] } },
+            },
+          },
+        }),
+      );
+      writeFile(
+        packsDir,
+        "entity-culling/rp/animations/lease.animation.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          animations: {
+            "animation.ishiec.show": {
+              animation_length: 0.05,
+              timeline: { "0.0": "v.ishiec_hide_until = 0; v.ishiec_hide_at = 0;" },
+            },
+          },
+        }),
+      );
+      writeFile(
+        packsDir,
+        "entity-culling/rp/entity/zombie.entity.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          "minecraft:client_entity": {
+            description: {
+              identifier: "minecraft:zombie",
+              materials: { default: "zombie" },
+              textures: { default: "textures/entity/zombie/zombie" },
+              geometry: { default: "geometry.zombie.v1.8" },
+              animations: {
+                move: "animation.zombie.move",
+                ishiec_motions: "controller.animation.ishiec.zombie",
+              },
+              scripts: {
+                pre_animation: ["v.ishiec_gone = q.distance_from_camera > 209;"],
+                animate: [{ ishiec_motions: "!v.ishiec_gone" }],
+                scale: "v.ishiec_gone ? 0 : (1)",
+              },
+              render_controllers: [{ "controller.render.zombie": "!v.ishiec_gone" }],
+            },
+          },
+        }),
+      );
+      writeFile(
+        packsDir,
+        "entity-culling/rp/attachables/shield.entity.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          "minecraft:attachable": {
+            description: {
+              identifier: "minecraft:shield",
+              render_controllers: [
+                { "controller.render.shield": "!(c.owning_entity -> v.ishiec_lod)" },
+              ],
+            },
+          },
+        }),
+      );
+
+      const res = checkXref(packsDir);
+      assert.equal(res.ok, true, res.errors.join("\n"));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("unconditionally rejects minecraft:player by filename or identifier even with allowVanillaClientEntities", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      writeFile(
+        packsDir,
+        "entity-culling/rp/manifest.json",
+        JSON.stringify({
+          format_version: 2,
+          header: {
+            name: "pack.name",
+            description: "pack.description",
+            uuid: crypto.randomUUID(),
+            version: [1, 0, 0],
+            min_engine_version: [1, 21, 120],
+          },
+          modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
+          capabilities: ["pbr"],
+        }),
+      );
+      writeFile(
+        packsDir,
+        "entity-culling/rp/entity/player.entity.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          "minecraft:client_entity": {
+            description: { identifier: "minecraft:zombie" },
+          },
+        }),
+      );
+      writeFile(
+        packsDir,
+        "entity-culling/rp/entity/disguised_player.entity.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          "minecraft:client_entity": {
+            description: { identifier: "minecraft:player" },
+          },
+        }),
+      );
+
+      const res = checkXref(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /entity\/player\.entity\.json.*forbidden/i.test(e)));
+      assert.ok(res.errors.some((e) => /disguised_player\.entity\.json.*"minecraft:player".*forbidden/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects broken custom pack animation.ishiec.* / controller.animation.ishiec.* refs in entity-culling", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      writeFile(
+        packsDir,
+        "entity-culling/rp/manifest.json",
+        JSON.stringify({
+          format_version: 2,
+          header: {
+            name: "pack.name",
+            description: "pack.description",
+            uuid: crypto.randomUUID(),
+            version: [1, 0, 0],
+            min_engine_version: [1, 21, 120],
+          },
+          modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
+          capabilities: ["pbr"],
+        }),
+      );
+      writeFile(
+        packsDir,
+        "entity-culling/rp/entity/zombie.entity.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          "minecraft:client_entity": {
+            description: {
+              identifier: "minecraft:zombie",
+              animations: {
+                ishiec_motions: "controller.animation.ishiec.missing_typo",
+                lease: "animation.ishiec.missing_show",
+              },
+            },
+          },
+        }),
+      );
+
+      const res = checkXref(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /controller\.animation\.ishiec\.missing_typo/i.test(e)));
+      assert.ok(res.errors.some((e) => /animation\.ishiec\.missing_show/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("still rejects vanilla minecraft:* entities and attachables in reduced-visuals and other packs", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      for (const slug of ["reduced-visuals", "heartbar"]) {
+        writeFile(
+          packsDir,
+          `${slug}/rp/manifest.json`,
+          JSON.stringify({
+            format_version: 2,
+            header: {
+              name: "pack.name",
+              description: "pack.description",
+              uuid: crypto.randomUUID(),
+              version: [1, 0, 0],
+              min_engine_version: [1, 21, 120],
+            },
+            modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
+            capabilities: ["pbr"],
+          }),
+        );
+        writeFile(
+          packsDir,
+          `${slug}/rp/entity/zombie.entity.json`,
+          JSON.stringify({
+            format_version: "1.10.0",
+            "minecraft:client_entity": {
+              description: { identifier: "minecraft:zombie" },
+            },
+          }),
+        );
+        writeFile(
+          packsDir,
+          `${slug}/rp/attachables/shield.entity.json`,
+          JSON.stringify({
+            format_version: "1.10.0",
+            "minecraft:attachable": {
+              description: { identifier: "minecraft:shield" },
+            },
+          }),
+        );
+      }
+
+      const res = checkXref(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /reduced-visuals.*minecraft:zombie.*forbidden/i.test(e)));
+      assert.ok(res.errors.some((e) => /reduced-visuals.*minecraft:shield.*forbidden/i.test(e)));
+      assert.ok(res.errors.some((e) => /heartbar.*minecraft:zombie.*forbidden/i.test(e)));
+      assert.ok(res.errors.some((e) => /heartbar.*minecraft:shield.*forbidden/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
+
 

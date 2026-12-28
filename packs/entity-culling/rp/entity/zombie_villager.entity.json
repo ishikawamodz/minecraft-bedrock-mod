@@ -1,0 +1,93 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "minecraft:zombie_villager",
+      "min_engine_version": "1.8.0",
+      "materials": {
+        "default": "zombie_villager"
+      },
+      "textures": {
+        "smith": "textures/entity/zombie_villager/zombie_smith",
+        "butcher": "textures/entity/zombie_villager/zombie_butcher",
+        "librarian": "textures/entity/zombie_villager/zombie_librarian",
+        "priest": "textures/entity/zombie_villager/zombie_priest",
+        "farmer": "textures/entity/zombie_villager/zombie_farmer"
+      },
+      "geometry": {
+        "default": "geometry.zombie.villager.v1.8"
+      },
+      "scripts": {
+        "pre_animation": [
+          "t.slow = q.average_frame_time(29); v.ishiec_reach = math.clamp(v.ishiec_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.ishiec_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 209 * v.ishiec_reach || (q.life_time < v.ishiec_hide_until && math.abs(q.distance_from_camera - v.ishiec_hide_at) < 10);",
+          "v.ishiec_lod = v.ishiec_gone || q.distance_from_camera > 40 * v.ishiec_reach;",
+          "variable.tcos0 = (Math.cos(query.modified_distance_moved * 38.17) * query.modified_move_speed / variable.gliding_speed_value) * 57.3;"
+        ],
+        "animate": [
+          {
+            "ishiec_motions": "!v.ishiec_gone"
+          }
+        ],
+        "initialize": [
+          "v.ishiec_reach = 1; v.ishiec_gone = 0; v.ishiec_lod = 0; v.ishiec_hide_until = 0; v.ishiec_hide_at = 0;"
+        ],
+        "variables": {
+          "variable.ishiec_gone": "public",
+          "variable.ishiec_lod": "public"
+        },
+        "scale": "v.ishiec_gone ? 0 : (1)"
+      },
+      "animations": {
+        "humanoid_big_head": "animation.humanoid.big_head",
+        "humanoid_base_pose": "animation.humanoid.base_pose",
+        "look_at_target_default": "animation.humanoid.look_at_target.default",
+        "look_at_target_gliding": "animation.humanoid.look_at_target.gliding",
+        "look_at_target_swimming": "animation.humanoid.look_at_target.swimming",
+        "move": "animation.humanoid.move",
+        "riding.arms": "animation.humanoid.riding.arms",
+        "riding.legs": "animation.humanoid.riding.legs",
+        "riding.body": "animation.humanoid.riding.body",
+        "holding": "animation.humanoid.holding",
+        "brandish_spear": "animation.humanoid.brandish_spear",
+        "charging": "animation.humanoid.charging",
+        "attack.rotations": "animation.humanoid.attack.rotations",
+        "sneaking": "animation.humanoid.sneaking",
+        "bob": "animation.humanoid.bob",
+        "damage_nearby_mobs": "animation.humanoid.damage_nearby_mobs",
+        "bow_and_arrow": "animation.humanoid.bow_and_arrow",
+        "use_item_progress": "animation.humanoid.use_item_progress",
+        "zombie_attack_bare_hand": "animation.zombie.attack_bare_hand",
+        "baby_zombie_attack_bare_hand": "animation.zombie.baby_attack_bare_hand",
+        "swimming": "animation.zombie.swimming",
+        "humanoid_baby_big_head": "controller.animation.humanoid.baby_big_head",
+        "humanoid_base_pose.controller": "controller.animation.humanoid.base_pose",
+        "look_at_target": "controller.animation.humanoid.look_at_target",
+        "move.controller": "controller.animation.humanoid.move",
+        "riding": "controller.animation.humanoid.riding",
+        "holding.controller": "controller.animation.humanoid.holding",
+        "brandish_spear.controller": "controller.animation.humanoid.brandish_spear",
+        "charging.controller": "controller.animation.humanoid.charging",
+        "attack": "controller.animation.humanoid.attack",
+        "sneaking.controller": "controller.animation.humanoid.sneaking",
+        "bob.controller": "controller.animation.humanoid.bob",
+        "damage_nearby_mobs.controller": "controller.animation.humanoid.damage_nearby_mobs",
+        "bow_and_arrow.controller": "controller.animation.humanoid.bow_and_arrow",
+        "use_item_progress.controller": "controller.animation.humanoid.use_item_progress",
+        "zombie_attack_bare_hand.controller": "controller.animation.zombie.attack_bare_hand",
+        "swimming.controller": "controller.animation.zombie.swimming",
+        "ishiec_motions": "controller.animation.ishiec.zombie_villager"
+      },
+      "render_controllers": [
+        {
+          "controller.render.zombie_villager": "!v.ishiec_gone"
+        }
+      ],
+      "enable_attachables": true,
+      "spawn_egg": {
+        "texture": "spawn_egg",
+        "texture_index": 42
+      }
+    }
+  }
+}
