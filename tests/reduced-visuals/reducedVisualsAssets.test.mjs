@@ -43,12 +43,14 @@ const FORBIDDEN_RP_PATHS = [
   "entity",
   "attachables",
   "animations",
+  "animation_controllers",
   "models",
-  "fogs",
   "water",
   "subpacks",
+  "ui",
   "blocks.json",
   "biomes_client.json",
+  "biomes",
   "sounds.json",
   "contents.json",
   "textures/entity",
@@ -60,6 +62,51 @@ const FORBIDDEN_RP_PATHS = [
   "textures/particle/campfire_smoke.png",
   "textures/environment/rain_splash.png",
   "textures/environment/weather.png",
+];
+
+const EXPECTED_FOGS = [
+  {
+    file: "clearer_overworld.json",
+    identifier: "ishirv:clearer_overworld",
+    distance: {
+      air: {
+        fog_start: 0.95,
+        fog_end: 1.15,
+        fog_color: "#ABD2FF",
+        render_distance_type: "render",
+      },
+      weather: {
+        fog_start: 0.65,
+        fog_end: 1.05,
+        fog_color: "#7E94AB",
+        render_distance_type: "render",
+      },
+    },
+  },
+  {
+    file: "clearer_nether.json",
+    identifier: "ishirv:clearer_nether",
+    distance: {
+      air: {
+        fog_start: 0.65,
+        fog_end: 1.15,
+        fog_color: "#330808",
+        render_distance_type: "render",
+      },
+    },
+  },
+  {
+    file: "clearer_end.json",
+    identifier: "ishirv:clearer_end",
+    distance: {
+      air: {
+        fog_start: 0.75,
+        fog_end: 1.15,
+        fog_color: "#14101A",
+        render_distance_type: "render",
+      },
+    },
+  },
 ];
 
 const FORBIDDEN_BP_SCRIPTS = [
@@ -83,17 +130,17 @@ function walkFiles(dir, ext) {
   return out;
 }
 
-describe("reduced-visuals manifests, icons, pure-vanilla BP 10.7.2 & RP 10.7.2 layout", () => {
-  it("preserves exact BP/RP UUIDs, lockstep versions (BP 10.7.2, RP 10.7.2), PBR capability, zero server-ui, and zero subpacks", () => {
+describe("reduced-visuals manifests, icons, pure-vanilla BP 10.7.3 & RP 10.7.3 layout", () => {
+  it("preserves exact BP/RP UUIDs, lockstep versions (BP 10.7.3, RP 10.7.3), PBR capability, zero server-ui, and zero subpacks", () => {
     const bpManifest = parseJsonc(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"), "bp/manifest.json");
     assert.equal(bpManifest.header.uuid, "20d19cbc-5ae2-4eab-8053-a08cd9a689d3");
-    assert.deepEqual(bpManifest.header.version, [10, 7, 2]);
+    assert.deepEqual(bpManifest.header.version, [10, 7, 3]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(bpManifest.modules[0].uuid, "2ab2d270-3196-4082-90de-6522e75bb2ed");
-    assert.deepEqual(bpManifest.modules[0].version, [10, 7, 2]);
+    assert.deepEqual(bpManifest.modules[0].version, [10, 7, 3]);
     assert.deepEqual(bpManifest.dependencies, [
       { module_name: "@minecraft/server", version: "2.0.0" },
-      { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 7, 2] },
+      { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 7, 3] },
     ]);
     assert.equal(fs.existsSync(path.join(BP_DIR, "README.md")), false);
     assert.equal(validatePngFile(path.join(BP_DIR, "pack_icon.png")).ok, true);
@@ -104,7 +151,7 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 10.7.2 & RP 10.7.2 l
 
     // All BP scripts must be strictly 7-bit ASCII UTF-8 LF with zero .remove() in xpClumper.js
     const bpScripts = walkFiles(path.join(BP_DIR, "scripts"), ".js");
-    assert.equal(bpScripts.length, 6);
+    assert.equal(bpScripts.length, 7);
     for (const scriptPath of bpScripts) {
       const raw = fs.readFileSync(scriptPath);
       assert.equal(raw.includes(0x0d), false, `${scriptPath}: must use LF line endings`);
@@ -117,10 +164,10 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 10.7.2 & RP 10.7.2 l
 
     const rpManifest = parseJsonc(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"), "rp/manifest.json");
     assert.equal(rpManifest.header.uuid, "d94c08d0-020c-4110-b5f3-73de83ca8047");
-    assert.deepEqual(rpManifest.header.version, [10, 7, 2]);
+    assert.deepEqual(rpManifest.header.version, [10, 7, 3]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(rpManifest.modules[0].uuid, "4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b");
-    assert.deepEqual(rpManifest.modules[0].version, [10, 7, 2]);
+    assert.deepEqual(rpManifest.modules[0].version, [10, 7, 3]);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
     assert.equal("pack_scope" in rpManifest.header, false);
@@ -132,6 +179,42 @@ describe("reduced-visuals manifests, icons, pure-vanilla BP 10.7.2 & RP 10.7.2 l
   it("drops all dead/non-FPS RP directories, entity overrides, local textures/entity, and particle/weather overrides", () => {
     for (const rel of FORBIDDEN_RP_PATHS) {
       assert.equal(fs.existsSync(path.join(RP_DIR, rel)), false, `RP must NOT contain ${rel}`);
+    }
+  });
+
+  it("ships exactly 3 custom-namespaced 1.16.100 clearer fog JSON files omitting water, lava, lava_resistance, powder_snow, and volumetric", () => {
+    const fogsDir = path.join(RP_DIR, "fogs");
+    const fogFiles = walkFiles(fogsDir, ".json");
+    assert.equal(fogFiles.length, 3);
+    assert.deepEqual(
+      fogFiles.map((f) => path.basename(f)),
+      EXPECTED_FOGS.map((e) => e.file).sort(),
+    );
+
+    const omittedDistanceKeys = ["water", "lava", "lava_resistance", "powder_snow"];
+    for (const expected of EXPECTED_FOGS) {
+      const fullPath = path.join(fogsDir, expected.file);
+      const raw = fs.readFileSync(fullPath);
+      assert.equal(raw.includes(0x0d), false, `${expected.file}: must use LF line endings`);
+      for (let i = 0; i < raw.length; i++) {
+        assert.ok(raw[i] <= 0x7f, `${expected.file}: contains non-ASCII byte 0x${raw[i].toString(16)} at offset ${i}`);
+      }
+
+      const doc = parseJsonc(raw.toString("utf8"), fullPath);
+      assert.equal(doc.format_version, "1.16.100");
+      const settings = doc["minecraft:fog_settings"];
+      assert.ok(settings && typeof settings === "object");
+      assert.equal(settings.description?.identifier, expected.identifier);
+      assert.equal(settings.description.identifier.startsWith("minecraft:"), false);
+      assert.equal("volumetric" in settings, false, `${expected.file} must omit volumetric`);
+      assert.deepEqual(settings.distance, expected.distance);
+      for (const forbiddenKey of omittedDistanceKeys) {
+        assert.equal(
+          forbiddenKey in settings.distance,
+          false,
+          `${expected.file} must omit distance.${forbiddenKey}`,
+        );
+      }
     }
   });
 

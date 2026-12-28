@@ -1,0 +1,22 @@
+{
+  "format_version": "1.16.100",
+  "minecraft:fog_settings": {
+    "description": {
+      "identifier": "ishirv:clearer_overworld"
+    },
+    "distance": {
+      "air": {
+        "fog_start": 0.95,
+        "fog_end": 1.15,
+        "fog_color": "#ABD2FF",
+        "render_distance_type": "render"
+      },
+      "weather": {
+        "fog_start": 0.65,
+        "fog_end": 1.05,
+        "fog_color": "#7E94AB",
+        "render_distance_type": "render"
+      }
+    }
+  }
+}

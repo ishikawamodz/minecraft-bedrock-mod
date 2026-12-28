@@ -150,13 +150,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("reduced-visuals").bp, {
       uuid: "20d19cbc-5ae2-4eab-8053-a08cd9a689d3",
-      version: [10, 7, 2],
-      versionString: "10.7.2",
+      version: [10, 7, 3],
+      versionString: "10.7.3",
     });
     assert.deepEqual(bySlug.get("reduced-visuals").rp, {
       uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      version: [10, 7, 2],
-      versionString: "10.7.2",
+      version: [10, 7, 3],
+      versionString: "10.7.3",
     });
 
     assert.deepEqual(bySlug.get("server-optimizer").bp, {
@@ -204,7 +204,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "heartbar-v0.6.6.mcaddon",
       "java-saturation-v1.1.4.mcaddon",
       "no-grief-creeper-v1.1.2.mcpack",
-      "reduced-visuals-v10.7.2.mcaddon",
+      "reduced-visuals-v10.7.3.mcaddon",
       "server-optimizer-v1.0.0.mcpack",
       "spawn-protection-v1.1.3.mcaddon",
       "torch-offhand-v1.2.3.mcpack",
@@ -338,7 +338,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldResourcePacks[6], {
       pack_id: "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      version: [10, 7, 2],
+      version: [10, 7, 3],
     });
     assert.deepEqual(worldResourcePacks[7], {
       pack_id: "8c2ac0b2-aaff-4967-be8f-90746662df37",

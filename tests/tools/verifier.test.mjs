@@ -1990,6 +1990,63 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("allows custom-namespaced fogs/*.json while rejecting reserved minecraft:* fog identifiers repo-wide", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      writeFile(
+        packsDir,
+        "reduced-visuals/rp/manifest.json",
+        JSON.stringify({
+          format_version: 2,
+          header: {
+            name: "pack.name",
+            description: "pack.description",
+            uuid: crypto.randomUUID(),
+            version: [10, 7, 3],
+            min_engine_version: [1, 21, 120],
+          },
+          modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [10, 7, 3] }],
+          capabilities: ["pbr"],
+        }),
+      );
+      writeFile(
+        packsDir,
+        "reduced-visuals/rp/fogs/clearer_overworld.json",
+        JSON.stringify({
+          format_version: "1.16.100",
+          "minecraft:fog_settings": {
+            description: { identifier: "ishirv:clearer_overworld" },
+            distance: {
+              air: { fog_start: 0.95, fog_end: 1.15, fog_color: "#ABD2FF", render_distance_type: "render" },
+            },
+          },
+        }),
+      );
+
+      let res = checkXref(packsDir);
+      assert.equal(res.ok, true, res.errors.join("\n"));
+
+      writeFile(
+        packsDir,
+        "reduced-visuals/rp/fogs/bad_vanilla.json",
+        JSON.stringify({
+          format_version: "1.16.100",
+          "minecraft:fog_settings": {
+            description: { identifier: "minecraft:fog_default" },
+            distance: {
+              air: { fog_start: 0.95, fog_end: 1.15, fog_color: "#ABD2FF", render_distance_type: "render" },
+            },
+          },
+        }),
+      );
+
+      res = checkXref(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /minecraft:fog_default.*reserved "minecraft:" namespace/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
-
-
