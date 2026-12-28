@@ -22,6 +22,7 @@
 - [x] **M4H — HeartBar Villager News 1.1 `inanimate` Fix & Optimizations (`0.6.4`), Reduced Visuals Tier 1 75% Cut + Particle Floor & Pool-Cap Fixes (`10.7.1` / `1.3.4`), All-6-Pack Runtime Audit (`java-saturation` `1.1.3`, `torch-offhand` `1.2.2`), and Standalone PBR Pack #6 `fast-loading-screen` Synced Progress Bar (`1.0.1`)** (`feat/m4h-inanimate-particles-perf-fastload`)
 - [x] **M5 — Paired Vibrant Visuals PBR Pack #7 `spawn-protection` (BP `1.1.2` + RP `1.0.1`, `spawn-protection-v1.1.2.mcaddon`): Survival Member Placement & Cross-Border Guard Fix (Allowing Empty-Hand Terrain Taps), Demand-Driven 30s/20s Buffs & Operator-Safe Hostile Sweeps, 3-Phase `\u00a7`-Colored Hotbar HUD, Staggered 2-Part Join Guide, Bounded `<= 400`-Read Nether-Safe `/sp:unstuck` + Ocean-Safe `/sp:spawn`, and Dual-Layer `ishisp:border_marker` RP Wall Grid + Vanilla Fallback** (`fix/spawn-protection-v1-1-2`)
 - [x] **M6 — Standalone Vibrant Visuals PBR Packs #8 & #9: `better-chat` (`1.0.0`, `better-chat-v1.0.0.mcpack`) & `durability-viewer` (`1.0.0`, `durability-viewer-v1.0.0.mcpack`) — Surgical HUD Modifications, Namespaced UI Defs, Migrated 9-Slice Textures & Conflict-Free Stacking** (`feat/better-chat-and-durability-viewer`)
+- [x] **M7 — Paired Vibrant Visuals PBR Pack #10: `world-border` (BP `1.0.0` + RP `1.0.0`, `world-border-v1.0.0.mcaddon`) — Java-Style Adjustable Chebyshev World Border (Overworld `24000` / Nether `3000` 8:1 / End Disabled), Survival Op Enforcement, Mount/Portal/Explosion Hard Clamping, Full-Bright `ishiwb:border_wall` Diagonal Barrier Wall + Vanilla Fallback & `/wb:*` Commands** (`feat/world-border`)
 
 ---
 
@@ -241,19 +242,50 @@
 │   │           └── ishisp/
 │   │               ├── border_marker.png
 │   │               └── border_marker.texture_set.json
-│   └── torch-offhand/
-│       └── bp/
+│   ├── torch-offhand/
+│   │   └── bp/
+│   │       ├── manifest.json
+│   │       ├── pack_icon.png
+│   │       ├── scripts/
+│   │       │   ├── main.js
+│   │       │   ├── core/
+│   │       │   │   └── torchLightLogic.js
+│   │       │   └── runtime/
+│   │       │       └── torchOffhandController.js
+│   │       └── texts/
+│   │           ├── languages.json
+│   │           └── en_US.lang
+│   └── world-border/
+│       ├── bp/
+│       │   ├── manifest.json
+│       │   ├── pack_icon.png
+│       │   ├── scripts/
+│       │   │   ├── config.js
+│       │   │   ├── main.js
+│       │   │   ├── core/
+│       │   │   │   └── borderMath.js
+│       │   │   └── runtime/
+│       │   │       ├── borderLoops.js
+│       │   │       ├── borderStore.js
+│       │   │       ├── commands.js
+│       │   │       └── enforcementHandlers.js
+│       │   └── texts/
+│       │       ├── languages.json
+│       │       └── en_US.lang
+│       └── rp/
 │           ├── manifest.json
 │           ├── pack_icon.png
-│           ├── scripts/
-│           │   ├── main.js
-│           │   ├── core/
-│           │   │   └── torchLightLogic.js
-│           │   └── runtime/
-│           │       └── torchOffhandController.js
-│           └── texts/
-│               ├── languages.json
-│               └── en_US.lang
+│           ├── particles/
+│           │   └── ishiwb/
+│           │       └── border_wall.particle.json
+│           ├── texts/
+│           │   ├── languages.json
+│           │   └── en_US.lang
+│           └── textures/
+│               ├── textures_list.json
+│               └── ishiwb/
+│                   ├── border_wall.png
+│                   └── border_wall.texture_set.json
 ├── tests/
 │   ├── better-chat/
 │   │   └── betterChatAssets.test.mjs
@@ -283,8 +315,10 @@
 │   │   ├── particleScaler.test.mjs
 │   │   ├── releaseNotes.test.mjs
 │   │   └── verifier.test.mjs
-│   └── torch-offhand/
-│       └── torchLightLogic.test.mjs
+│   ├── torch-offhand/
+│   │   └── torchLightLogic.test.mjs
+│   └── world-border/
+│       └── worldBorder.test.mjs
 └── tools/
     ├── verify.mjs
     ├── package.mjs
@@ -334,18 +368,22 @@
 | `packs/spawn-protection/rp` | RP `resources` Module | `1.0.1` (`[1, 0, 1]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
 | `packs/torch-offhand/bp` | BP Header | `1.2.2` (`[1, 2, 2]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
 | `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.2.2` (`[1, 2, 2]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
+| `packs/world-border/bp` | BP Header | `1.0.0` (`[1, 0, 0]`) | `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` |
+| `packs/world-border/bp` | BP `script` Module | `1.0.0` (`[1, 0, 0]`) | `a0880f29-b152-48f7-9137-8974375c386b` |
+| `packs/world-border/rp` | RP Header | `1.0.0` (`[1, 0, 0]`) | `bc81ce71-74d9-44a0-8d53-f9fd080c35ba` |
+| `packs/world-border/rp` | RP `resources` Module | `1.0.0` (`[1, 0, 0]`) | `05b2482c-a200-4760-bed6-4d4e404b3030` |
 
 ---
 
-## Verification & Test Summary (M5)
+## Verification & Test Summary (M7)
 
-- **Stage 1 — JSON / JSONC Syntax:** PASS (233 files checked, 0 errors)
-- **Stage 2 — Manifests & Localization:** PASS (11 manifests checked, 0 errors)
-- **Stage 3 — Script ESM & Imports:** PASS (34 scripts checked, 0 errors)
-- **Stage 4 — XRef, PNG & Molang:** PASS (41 PNGs, 210 asset files checked, 0 errors)
-- **Stage 5 — Unit Test Suite:** PASS (184/184 tests passed, 0 failed, 0 skipped)
-- **Stage 6 — Packaging & ZIP Readback:** PASS (7 versioned artifacts verified: `dist/fast-loading-screen-v1.0.1.mcpack`, `dist/heartbar-v0.6.4.mcaddon`, `dist/java-saturation-v1.1.3.mcaddon`, `dist/no-grief-creeper-v1.1.1.mcpack`, `dist/reduced-visuals-v1.3.4.mcaddon`, `dist/spawn-protection-v1.1.2.mcaddon`, `dist/torch-offhand-v1.2.2.mcpack`)
-- **Release Generator (`npm run release:prepare -- --tag v1.3.0`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [Unreleased]`; 7/7 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
+- **Stage 1 — JSON / JSONC Syntax:** PASS (254 files checked, 0 errors)
+- **Stage 2 — Manifests & Localization:** PASS (15 manifests checked, 0 errors)
+- **Stage 3 — Script ESM & Imports:** PASS (41 scripts checked, 0 errors)
+- **Stage 4 — XRef, PNG & Molang:** PASS (48 PNGs, 221 asset files checked, 0 errors)
+- **Stage 5 — Unit Test Suite:** PASS (204/204 tests passed, 0 failed, 0 skipped)
+- **Stage 6 — Packaging & ZIP Readback:** PASS (10 versioned artifacts verified: `dist/better-chat-v1.0.0.mcpack`, `dist/durability-viewer-v1.0.0.mcpack`, `dist/fast-loading-screen-v1.0.1.mcpack`, `dist/heartbar-v0.6.4.mcaddon`, `dist/java-saturation-v1.1.3.mcaddon`, `dist/no-grief-creeper-v1.1.1.mcpack`, `dist/reduced-visuals-v1.3.4.mcaddon`, `dist/spawn-protection-v1.1.2.mcaddon`, `dist/torch-offhand-v1.2.2.mcpack`, `dist/world-border-v1.0.0.mcaddon`)
+- **Release Generator (`npm run release:prepare -- --tag v1.3.0`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [Unreleased]`; 10/10 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
 
 ---
 
