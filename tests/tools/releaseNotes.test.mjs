@@ -64,9 +64,9 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     assert.equal(buildSha256Sums([]), "");
   });
 
-  it("collectPackMetadata and expectedArtifactNames match all 11 live first-party packs with versioned filenames", () => {
+  it("collectPackMetadata and expectedArtifactNames match all 12 live first-party packs with versioned filenames", () => {
     const records = collectPackMetadata(LIVE_PACKS_DIR);
-    assert.equal(records.length, 11);
+    assert.equal(records.length, 12);
     assert.deepEqual(
       records.map((r) => r.slug),
       [
@@ -78,6 +78,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
         "java-saturation",
         "no-grief-creeper",
         "reduced-visuals",
+        "server-optimizer",
         "spawn-protection",
         "torch-offhand",
         "world-border",
@@ -158,6 +159,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       versionString: "10.7.2",
     });
 
+    assert.deepEqual(bySlug.get("server-optimizer").bp, {
+      uuid: "e5dfde57-f8ea-48b4-9261-e22fa0fc0a55",
+      version: [1, 0, 0],
+      versionString: "1.0.0",
+    });
+    assert.equal(bySlug.get("server-optimizer").rp, null);
+
     assert.deepEqual(bySlug.get("spawn-protection").bp, {
       uuid: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
       version: [1, 1, 3],
@@ -197,6 +205,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "java-saturation-v1.1.4.mcaddon",
       "no-grief-creeper-v1.1.2.mcpack",
       "reduced-visuals-v10.7.2.mcaddon",
+      "server-optimizer-v1.0.0.mcpack",
       "spawn-protection-v1.1.3.mcaddon",
       "torch-offhand-v1.2.3.mcpack",
       "world-border-v1.0.1.mcaddon",
@@ -280,7 +289,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     const records = collectPackMetadata(LIVE_PACKS_DIR);
     const { worldBehaviorPacks, worldResourcePacks } = buildBdsWorldPackConfigs(records);
 
-    assert.equal(worldBehaviorPacks.length, 8);
+    assert.equal(worldBehaviorPacks.length, 9);
     assert.equal(worldResourcePacks.length, 9);
 
     for (const entry of [...worldBehaviorPacks, ...worldResourcePacks]) {
@@ -303,7 +312,11 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       pack_id: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
       version: [0, 6, 6],
     });
-    assert.deepEqual(worldBehaviorPacks[7], {
+    assert.deepEqual(worldBehaviorPacks[5], {
+      pack_id: "e5dfde57-f8ea-48b4-9261-e22fa0fc0a55",
+      version: [1, 0, 0],
+    });
+    assert.deepEqual(worldBehaviorPacks[8], {
       pack_id: "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c",
       version: [1, 0, 1],
     });
@@ -351,13 +364,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 });
 
 describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration", () => {
-  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md with injected changelog for exact 11 versioned archives and rejects missing or stale archives", () => {
+  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md with injected changelog for exact 12 versioned archives and rejects missing or stale archives", () => {
     const tmp = makeTempDir();
     try {
       const distDir = path.join(tmp, "dist");
       const pkg = packagePacks(LIVE_PACKS_DIR, distDir);
       assert.equal(pkg.ok, true, pkg.errors.join("\n"));
-      assert.equal(pkg.artifacts.length, 11);
+      assert.equal(pkg.artifacts.length, 12);
 
       const res = generateReleaseArtifacts({
         packsDir: LIVE_PACKS_DIR,
@@ -366,7 +379,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       });
 
       assert.equal(res.tag, "v1.1.0");
-      assert.equal(res.artifactCount, 11);
+      assert.equal(res.artifactCount, 12);
       assert.equal(fs.existsSync(res.sumsPath), true);
       assert.equal(fs.existsSync(res.notesPath), true);
       assert.ok(
@@ -385,7 +398,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
 
       // Verify every line in SHA256SUMS.txt matches actual file digest
       const sumLines = sumsText.trim().split("\n");
-      assert.equal(sumLines.length, 11);
+      assert.equal(sumLines.length, 12);
       for (const line of sumLines) {
         const match = line.match(/^([0-9a-f]{64})  (.+)$/);
         assert.ok(match, `Invalid SHA256SUMS line: ${line}`);
@@ -410,6 +423,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       assert.ok(notesText.includes('"pack_id": "9b6c2619-7b07-4bfc-bed7-244e016421b3"'));
       assert.ok(notesText.includes('"pack_id": "983ebe03-b935-4911-ad9d-ca1b8222ea68"'));
       assert.ok(notesText.includes('"pack_id": "4b9fe4ee-4cbd-4515-be3c-e28131d26028"'));
+      assert.ok(notesText.includes('"pack_id": "e5dfde57-f8ea-48b4-9261-e22fa0fc0a55"'));
       assert.ok(notesText.includes('"pack_id": "81ad2f86-e04e-4c50-8e14-399d48144ab9"'));
       assert.ok(notesText.includes('"pack_id": "8c2ac0b2-aaff-4967-be8f-90746662df37"'));
       assert.ok(notesText.includes('"pack_id": "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c"'));
@@ -479,7 +493,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       assert.equal(fs.existsSync(staleSums), false, "stale SHA256SUMS.txt must be deleted");
       assert.equal(fs.existsSync(staleNotes), false, "stale RELEASE_NOTES.md must be deleted");
       assert.equal(fs.existsSync(staleArchive), false, "stale .mcpack must be deleted");
-      assert.equal(pkg.artifacts.length, 11);
+      assert.equal(pkg.artifacts.length, 12);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -503,7 +517,7 @@ describe(".github/workflows/release.yml — workflow hygiene & security checks",
     assert.match(yaml, /npm run release:prepare/);
     assert.match(yaml, /sha256sum -c SHA256SUMS\.txt/);
     assert.match(yaml, /wc -l < dist\/SHA256SUMS\.txt/);
-    assert.match(yaml, /\$\{#assets\[@\]\} < 11/);
+    assert.match(yaml, /\$\{#assets\[@\]\} < 12/);
     assert.match(yaml, /gh release view/);
     assert.match(yaml, /gh release edit/);
     assert.match(yaml, /gh release upload/);

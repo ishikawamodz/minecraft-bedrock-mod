@@ -96,6 +96,7 @@ const PACK_POLICIES = new Map([
   ],
   ["heartbar", DEFAULT_PACK_POLICY],
   ["no-grief-creeper", DEFAULT_PACK_POLICY],
+  ["server-optimizer", DEFAULT_PACK_POLICY],
   ["spawn-protection", DEFAULT_PACK_POLICY],
   ["torch-offhand", DEFAULT_PACK_POLICY],
   ["world-border", DEFAULT_PACK_POLICY],
