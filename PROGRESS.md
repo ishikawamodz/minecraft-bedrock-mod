@@ -21,6 +21,7 @@
 - [x] **M4G (v1.2.0) — Pure Mainhand & Offhand Dynamic Lighting + Persistent Unloaded-Chunk Ghost-Light Fix (`torch-offhand` `1.2.0`), HeartBar 16-ID C++ Scan Exclusions (`0.6.3`), and Reduced Visuals `10.6.0` / `1.3.2` (Zero-Blend Heavy Flipbooks & Balanced 3-Tier Vanilla Particles)** (`feat/m4g-tiered-particles-flipbooks-and-cleanup`)
 - [x] **M4H — HeartBar Villager News 1.1 `inanimate` Fix & Optimizations (`0.6.4`), Reduced Visuals Tier 1 75% Cut + Particle Floor & Pool-Cap Fixes (`10.7.1` / `1.3.4`), All-6-Pack Runtime Audit (`java-saturation` `1.1.3`, `torch-offhand` `1.2.2`), and Standalone PBR Pack #6 `fast-loading-screen` Synced Progress Bar (`1.0.1`)** (`feat/m4h-inanimate-particles-perf-fastload`)
 - [x] **M5 — Paired Vibrant Visuals PBR Pack #7 `spawn-protection` (BP `1.1.2` + RP `1.0.1`, `spawn-protection-v1.1.2.mcaddon`): Survival Member Placement & Cross-Border Guard Fix (Allowing Empty-Hand Terrain Taps), Demand-Driven 30s/20s Buffs & Operator-Safe Hostile Sweeps, 3-Phase `\u00a7`-Colored Hotbar HUD, Staggered 2-Part Join Guide, Bounded `<= 400`-Read Nether-Safe `/sp:unstuck` + Ocean-Safe `/sp:spawn`, and Dual-Layer `ishisp:border_marker` RP Wall Grid + Vanilla Fallback** (`fix/spawn-protection-v1-1-2`)
+- [x] **M6 — Standalone Vibrant Visuals PBR Packs #8 & #9: `better-chat` (`1.0.0`, `better-chat-v1.0.0.mcpack`) & `durability-viewer` (`1.0.0`, `durability-viewer-v1.0.0.mcpack`) — Surgical HUD Modifications, Namespaced UI Defs, Migrated 9-Slice Textures & Conflict-Free Stacking** (`feat/better-chat-and-durability-viewer`)
 
 ---
 
@@ -40,6 +41,40 @@
 ├── README.md
 ├── package.json
 ├── packs/
+│   ├── better-chat/
+│   │   └── rp/
+│   │       ├── manifest.json
+│   │       ├── pack_icon.png
+│   │       ├── texts/
+│   │       │   ├── languages.json
+│   │       │   └── en_US.lang
+│   │       ├── textures/
+│   │       │   ├── textures_list.json
+│   │       │   └── better_chat/
+│   │       │       ├── white.json
+│   │       │       └── white.png
+│   │       └── ui/
+│   │           ├── _ui_defs.json
+│   │           ├── hud_screen.json
+│   │           └── better_chat/
+│   │               └── chat_hud.json
+│   ├── durability-viewer/
+│   │   └── rp/
+│   │       ├── manifest.json
+│   │       ├── pack_icon.png
+│   │       ├── texts/
+│   │       │   ├── languages.json
+│   │       │   └── en_US.lang
+│   │       ├── textures/
+│   │       │   ├── textures_list.json
+│   │       │   └── durability_viewer/
+│   │       │       ├── rounded.json
+│   │       │       └── rounded.png
+│   │       └── ui/
+│   │           ├── _ui_defs.json
+│   │           ├── hud_screen.json
+│   │           └── durability_viewer/
+│   │               └── durability_hud.json
 │   ├── fast-loading-screen/
 │   │   └── rp/
 │   │       ├── manifest.json
@@ -220,6 +255,10 @@
 │               ├── languages.json
 │               └── en_US.lang
 ├── tests/
+│   ├── better-chat/
+│   │   └── betterChatAssets.test.mjs
+│   ├── durability-viewer/
+│   │   └── durabilityViewerAssets.test.mjs
 │   ├── fast-loading-screen/
 │   │   └── fastLoadingScreenAssets.test.mjs
 │   ├── heartbar/
@@ -267,6 +306,10 @@
 
 | Pack | Role | Version | UUID |
 | --- | --- | --- | --- |
+| `packs/better-chat/rp` | RP Header | `1.0.0` (`[1, 0, 0]`) | `5d72a16e-f5e0-4182-9c2b-28abe2d4cfbd` |
+| `packs/better-chat/rp` | RP `resources` Module | `1.0.0` (`[1, 0, 0]`) | `1d3d1b81-e5be-4a3a-ac58-b7890035c38a` |
+| `packs/durability-viewer/rp` | RP Header | `1.0.0` (`[1, 0, 0]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
+| `packs/durability-viewer/rp` | RP `resources` Module | `1.0.0` (`[1, 0, 0]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
 | `packs/fast-loading-screen/rp` | RP Header | `1.0.1` (`[1, 0, 1]`) | `4b9fe4ee-4cbd-4515-be3c-e28131d26028` |
 | `packs/fast-loading-screen/rp` | RP `resources` Module | `1.0.1` (`[1, 0, 1]`) | `8fb4ec92-4b57-456f-a34e-6e4b57411267` |
 | `packs/heartbar/bp` | BP Header | `0.6.4` (`[0, 6, 4]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |

@@ -1,0 +1,16 @@
+{
+  "namespace": "hud",
+  "root_panel": {
+    "modifications": [
+      {
+        "array_name": "controls",
+        "operation": "insert_front",
+        "value": [
+          {
+            "dv_main_panel@durability_viewer.main_panel": {}
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -63,6 +63,24 @@ const DEFAULT_PACK_POLICY = Object.freeze({
 });
 
 const PACK_POLICIES = new Map([
+  [
+    "better-chat",
+    Object.freeze({
+      allowUiOverrides: true,
+      allowVanillaParticles: false,
+      allowVanillaBlockTextures: false,
+      strictAnimations: true,
+    }),
+  ],
+  [
+    "durability-viewer",
+    Object.freeze({
+      allowUiOverrides: true,
+      allowVanillaParticles: false,
+      allowVanillaBlockTextures: false,
+      strictAnimations: true,
+    }),
+  ],
   ["heartbar", DEFAULT_PACK_POLICY],
   ["no-grief-creeper", DEFAULT_PACK_POLICY],
   ["spawn-protection", DEFAULT_PACK_POLICY],
