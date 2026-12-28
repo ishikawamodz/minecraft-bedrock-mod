@@ -25,6 +25,7 @@ import {
   computeApartStep,
   computeNextRayBudget,
   getLeaseAnimationName,
+  isSpectatorGameMode,
   parseHoldTicks,
   runIfPlayersOnline,
   vecAdd,
@@ -140,11 +141,17 @@ function tellEntity(mob, player, hideDistance, now) {
   if (!mob.e.isValid) {
     return;
   }
-  mob.e.playAnimation(getLeaseAnimationName(hideDistance), {
-    players: [player],
-    controller: "ishiec",
-    blendOutTime: 0,
-  });
+  try {
+    mob.e.playAnimation(getLeaseAnimationName(hideDistance), {
+      players: [player],
+      controller: "ishiec",
+      blendOutTime: 0,
+    });
+  } catch (err) {
+    if (!isExpectedAwayError(err)) {
+      console.warn(`ishiec: ${err} ${err?.stack}`);
+    }
+  }
 }
 
 function showEntity(mob, player, state, now, center) {
@@ -244,7 +251,7 @@ function updatePlayerLook(player, state, now) {
   state.dir = dir;
   state.moving = stepLen > 0.02;
 
-  if (now < state.hold || player.getGameMode() === "Spectator") {
+  if (now < state.hold || isSpectatorGameMode(player.getGameMode())) {
     showAll(player, state);
     state.list = [];
     return;
@@ -385,18 +392,22 @@ function startOcclusionEngine() {
   since = Date.now();
 
   world.afterEvents.playerBreakBlock.subscribe(({ block }) => {
-    wakeNear(block.location);
+    if (block?.location) {
+      wakeNear(block.location);
+    }
   });
 
   world.afterEvents.explosion.subscribe((event) => {
     const first = event.getImpactedBlocks()[0];
-    if (first) {
+    if (first?.location) {
       wakeNear(first.location);
     }
   });
 
   world.afterEvents.pistonActivate.subscribe(({ block }) => {
-    wakeNear(block.location);
+    if (block?.location) {
+      wakeNear(block.location);
+    }
   });
 
   world.afterEvents.playerLeave.subscribe(({ playerId }) => {
@@ -433,6 +444,9 @@ function startOcclusionEngine() {
       budget.left = rays;
       for (let n = 0; n < players.length; n++) {
         const player = players[(n + now) % players.length];
+        if (!player?.isValid) {
+          continue;
+        }
         let state = watching.get(player.id);
         if (!state) {
           state = {

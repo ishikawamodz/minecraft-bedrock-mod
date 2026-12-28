@@ -32,7 +32,7 @@
   "dependencies": [
     {
       "module_name": "@minecraft/server",
-      "version": "2.0.0"
+      "version": "2.6.0"
     },
     {
       "uuid": "9b6c2619-7b07-4bfc-bed7-244e016421b3",

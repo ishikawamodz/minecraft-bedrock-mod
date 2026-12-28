@@ -15,6 +15,7 @@ import {
   computeNextRayBudget,
   getLeaseAnimationName,
   isSeeThroughBlock,
+  isSpectatorGameMode,
   parseHoldTicks,
   runIfPlayersOnline,
 } from "../../packs/entity-culling/bp/scripts/core/occlusionLogic.js";
@@ -187,6 +188,8 @@ describe("packs/entity-culling RP invariants", () => {
   it("uses fresh UUIDs distinct from Lightstep and contains zero residual Lightstep or .bak artifacts", () => {
     const bpManifest = JSON.parse(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"));
     const rpManifest = JSON.parse(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"));
+    const serverDep = bpManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
+    assert.deepEqual(serverDep, { module_name: "@minecraft/server", version: "2.6.0" });
     const ourUuids = [
       bpManifest.header.uuid,
       ...bpManifest.modules.map((m) => m.uuid),
@@ -335,5 +338,13 @@ describe("packs/entity-culling BP pure helpers", () => {
     });
     assert.equal(ranActive, true);
     assert.equal(called, true);
+  });
+
+  it("matches Spectator game mode case-insensitively", () => {
+    assert.equal(isSpectatorGameMode("Spectator"), true);
+    assert.equal(isSpectatorGameMode("spectator"), true);
+    assert.equal(isSpectatorGameMode("Survival"), false);
+    assert.equal(isSpectatorGameMode("Creative"), false);
+    assert.equal(isSpectatorGameMode(undefined), false);
   });
 });

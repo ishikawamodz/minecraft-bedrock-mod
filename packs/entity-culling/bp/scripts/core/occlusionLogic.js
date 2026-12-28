@@ -341,3 +341,13 @@ export function runIfPlayersOnline(players, onActive) {
   onActive();
   return true;
 }
+
+/**
+ * Case-insensitive check for Spectator game mode (matches GameMode.Spectator in @minecraft/server 2.6.0).
+ *
+ * @param {unknown} gameMode
+ * @returns {boolean}
+ */
+export function isSpectatorGameMode(gameMode) {
+  return typeof gameMode === "string" && gameMode.toLowerCase() === "spectator";
+}
