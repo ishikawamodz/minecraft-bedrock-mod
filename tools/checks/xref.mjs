@@ -531,6 +531,20 @@ function checkPackOverridePolicy(packDir, packSlug, policy, isBp, isRp, errors) 
         // JSON syntax errors are reported by the JSONC stage
       }
     }
+
+    if (isRp && rel.startsWith("fogs/") && rel.endsWith(".json")) {
+      try {
+        const parsed = parseJsonc(fs.readFileSync(fullPath, "utf8"), fullPath);
+        const fogId = parsed?.["minecraft:fog_settings"]?.description?.identifier;
+        if (typeof fogId === "string" && fogId.startsWith("minecraft:")) {
+          errors.push(
+            `${fullPath}: custom fog identifier "${fogId}" must not use the reserved "minecraft:" namespace in packs/${packSlug}/`,
+          );
+        }
+      } catch {
+        // JSON syntax errors are reported by the JSONC stage
+      }
+    }
   }
 }
 
