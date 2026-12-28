@@ -1,0 +1,51 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "minecraft:slime",
+      "materials": {
+        "default": "slime",
+        "outer": "slime_outer"
+      },
+      "textures": {
+        "default": "textures/entity/slime/slime"
+      },
+      "geometry": {
+        "default": "geometry.slime",
+        "armor": "geometry.slime.armor"
+      },
+      "scripts": {
+        "pre_animation": [
+          "t.slow = q.average_frame_time(29); v.ishiec_reach = math.clamp(v.ishiec_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.ishiec_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 110 * v.ishiec_reach || (q.life_time < v.ishiec_hide_until && math.abs(q.distance_from_camera - v.ishiec_hide_at) < 10);",
+          "v.ishiec_lod = v.ishiec_gone || q.distance_from_camera > 40 * v.ishiec_reach;",
+          "variable.squish_factor = (query.previous_squish_value + (query.current_squish_value - query.previous_squish_value) * query.frame_alpha);",
+          "variable.bounce = 1 / ((variable.squish_factor / (query.variant * 0.5 + 1)) + 1);",
+          "variable.horizontal_scale_amount = variable.bounce * query.variant;",
+          "variable.vertical_scale_amount = (1 / variable.bounce) * query.variant;"
+        ],
+        "scaleX": "v.ishiec_gone ? 0 : (variable.horizontal_scale_amount)",
+        "scaleY": "v.ishiec_gone ? 0 : (variable.vertical_scale_amount)",
+        "scaleZ": "v.ishiec_gone ? 0 : (variable.horizontal_scale_amount)",
+        "initialize": [
+          "v.ishiec_reach = 1; v.ishiec_gone = 0; v.ishiec_lod = 0; v.ishiec_hide_until = 0; v.ishiec_hide_at = 0;"
+        ],
+        "variables": {
+          "variable.ishiec_gone": "public",
+          "variable.ishiec_lod": "public"
+        }
+      },
+      "render_controllers": [
+        {
+          "controller.render.slime": "!v.ishiec_gone"
+        },
+        {
+          "controller.render.slime_armor": "!v.ishiec_gone"
+        }
+      ],
+      "spawn_egg": {
+        "texture": "spawn_egg_slime"
+      }
+    }
+  }
+}

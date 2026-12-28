@@ -1,0 +1,61 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "minecraft:frog",
+      "materials": {
+        "default": "frog"
+      },
+      "textures": {
+        "temperate": "textures/entity/frog/temperate_frog",
+        "cold": "textures/entity/frog/cold_frog",
+        "warm": "textures/entity/frog/warm_frog"
+      },
+      "geometry": {
+        "default": "geometry.frog"
+      },
+      "spawn_egg": {
+        "texture": "spawn_egg_frog"
+      },
+      "scripts": {
+        "pre_animation": [
+          "t.slow = q.average_frame_time(29); v.ishiec_reach = math.clamp(v.ishiec_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.ishiec_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 55 * v.ishiec_reach || (q.life_time < v.ishiec_hide_until && math.abs(q.distance_from_camera - v.ishiec_hide_at) < 10);",
+          "v.ishiec_lod = v.ishiec_gone || q.distance_from_camera > 33 * v.ishiec_reach;",
+          "variable.moving = query.ground_speed > 0 || query.vertical_speed > 0;"
+        ],
+        "animate": [
+          {
+            "ishiec_motions": "!v.ishiec_gone"
+          }
+        ],
+        "initialize": [
+          "v.ishiec_reach = 1; v.ishiec_gone = 0; v.ishiec_lod = 0; v.ishiec_hide_until = 0; v.ishiec_hide_at = 0;"
+        ],
+        "variables": {
+          "variable.ishiec_gone": "public",
+          "variable.ishiec_lod": "public"
+        },
+        "scale": "v.ishiec_gone ? 0 : (1)"
+      },
+      "animations": {
+        "croak": "animation.frog.croak",
+        "jump": "animation.frog.jump",
+        "tongue": "animation.frog.tongue",
+        "walk": "animation.frog.walk",
+        "swim": "animation.frog.swim",
+        "idle_water": "animation.frog.idle.water",
+        "look_at_target": "animation.common.look_at_target",
+        "general": "controller.animation.frog.general",
+        "croaking": "controller.animation.frog.croaking",
+        "eat_mob": "controller.animation.frog.eat_mob",
+        "ishiec_motions": "controller.animation.ishiec.frog"
+      },
+      "render_controllers": [
+        {
+          "controller.render.frog": "!v.ishiec_gone"
+        }
+      ]
+    }
+  }
+}

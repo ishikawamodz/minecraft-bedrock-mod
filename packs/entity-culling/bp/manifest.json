@@ -1,0 +1,53 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "pack.name",
+    "description": "pack.description",
+    "uuid": "4b94719f-1863-458e-a70d-c5040cf36b21",
+    "version": [
+      1,
+      0,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      120
+    ]
+  },
+  "modules": [
+    {
+      "description": "Entity Culling occlusion-lease scripts by ishikawamodz and TheDemonTuan",
+      "type": "script",
+      "language": "javascript",
+      "uuid": "614c7dd8-6059-4b09-8bd2-7206d5af7dfc",
+      "entry": "scripts/main.js",
+      "version": [
+        1,
+        0,
+        0
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "module_name": "@minecraft/server",
+      "version": "2.6.0"
+    },
+    {
+      "uuid": "9b6c2619-7b07-4bfc-bed7-244e016421b3",
+      "version": [
+        1,
+        0,
+        0
+      ]
+    }
+  ],
+  "metadata": {
+    "authors": [
+      "ishikawamodz",
+      "TheDemonTuan"
+    ],
+    "product_type": "addon"
+  }
+}

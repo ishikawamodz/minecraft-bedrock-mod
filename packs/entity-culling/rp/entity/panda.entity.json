@@ -1,0 +1,75 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "minecraft:panda",
+      "materials": {
+        "default": "panda"
+      },
+      "textures": {
+        "default": "textures/entity/panda/panda",
+        "lazy": "textures/entity/panda/panda_lazy",
+        "worried": "textures/entity/panda/panda_worried",
+        "playful": "textures/entity/panda/panda_playful",
+        "brown": "textures/entity/panda/panda_brown",
+        "weak": "textures/entity/panda/panda_sneezy",
+        "aggressive": "textures/entity/panda/panda_aggressive",
+        "baby_default": "textures/entity/panda/panda_baby",
+        "baby_lazy": "textures/entity/panda/panda_lazy_baby",
+        "baby_worried": "textures/entity/panda/panda_worried_baby",
+        "baby_playful": "textures/entity/panda/panda_playful_baby",
+        "baby_brown": "textures/entity/panda/panda_brown_baby",
+        "baby_weak": "textures/entity/panda/panda_weak_baby",
+        "baby_aggressive": "textures/entity/panda/panda_aggressive_baby"
+      },
+      "geometry": {
+        "default": "geometry.panda",
+        "baby": "geometry.panda.baby"
+      },
+      "animations": {
+        "unhappy": "animation.panda.unhappy",
+        "sneezing": "animation.panda.sneezing",
+        "walk": "animation.quadruped.walk",
+        "look_at_target": "animation.common.look_at_target",
+        "sitting": "animation.panda.sitting",
+        "baby_sitting": "animation.panda.baby_sitting",
+        "rolling": "animation.panda.rolling",
+        "baby_rolling": "animation.panda.baby_rolling",
+        "lying": "animation.panda.lying",
+        "baby_lying": "animation.panda.baby_lying",
+        "move": "controller.animation.panda.move",
+        "unhappy.controller": "controller.animation.panda.unhappy",
+        "sneezing.controller": "controller.animation.panda.sneezing",
+        "ishiec_motions": "controller.animation.ishiec.panda"
+      },
+      "scripts": {
+        "scale": "v.ishiec_gone ? 0 : (query.is_baby ? (1 / 0.4) : 1.0)",
+        "animate": [
+          {
+            "ishiec_motions": "!v.ishiec_gone"
+          }
+        ],
+        "initialize": [
+          "v.ishiec_reach = 1; v.ishiec_gone = 0; v.ishiec_lod = 0; v.ishiec_hide_until = 0; v.ishiec_hide_at = 0;"
+        ],
+        "variables": {
+          "variable.ishiec_gone": "public",
+          "variable.ishiec_lod": "public"
+        },
+        "pre_animation": [
+          "t.slow = q.average_frame_time(29); v.ishiec_reach = math.clamp(v.ishiec_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.ishiec_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 143 * v.ishiec_reach || (q.life_time < v.ishiec_hide_until && math.abs(q.distance_from_camera - v.ishiec_hide_at) < 10);",
+          "v.ishiec_lod = v.ishiec_gone || q.distance_from_camera > 40 * v.ishiec_reach;"
+        ]
+      },
+      "render_controllers": [
+        {
+          "controller.render.panda.v2": "!v.ishiec_gone"
+        }
+      ],
+      "spawn_egg": {
+        "texture": "spawn_egg_panda"
+      }
+    }
+  }
+}

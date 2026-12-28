@@ -1,0 +1,67 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "minecraft:tropicalfish",
+      "materials": {
+        "default": "tropicalfish"
+      },
+      "textures": {
+        "typeA": "textures/entity/fish/tropical_a",
+        "typeB": "textures/entity/fish/tropical_b",
+        "aPattern1": "textures/entity/fish/tropical_a_pattern_1",
+        "aPattern2": "textures/entity/fish/tropical_a_pattern_2",
+        "aPattern3": "textures/entity/fish/tropical_a_pattern_3",
+        "aPattern4": "textures/entity/fish/tropical_a_pattern_4",
+        "aPattern5": "textures/entity/fish/tropical_a_pattern_5",
+        "aPattern6": "textures/entity/fish/tropical_a_pattern_6",
+        "bPattern1": "textures/entity/fish/tropical_b_pattern_1",
+        "bPattern2": "textures/entity/fish/tropical_b_pattern_2",
+        "bPattern3": "textures/entity/fish/tropical_b_pattern_3",
+        "bPattern4": "textures/entity/fish/tropical_b_pattern_4",
+        "bPattern5": "textures/entity/fish/tropical_b_pattern_5",
+        "bPattern6": "textures/entity/fish/tropical_b_pattern_6"
+      },
+      "scripts": {
+        "pre_animation": [
+          "t.slow = q.average_frame_time(29); v.ishiec_reach = math.clamp(v.ishiec_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.ishiec_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 44 * v.ishiec_reach || (q.life_time < v.ishiec_hide_until && math.abs(q.distance_from_camera - v.ishiec_hide_at) < 10);",
+          "v.ishiec_lod = v.ishiec_gone || q.distance_from_camera > 26 * v.ishiec_reach;",
+          "variable.ZRot = !query.is_in_water ? Math.cos((query.time_stamp + query.frame_alpha) * 0.25) * 90 : 0.0;",
+          "variable.AnimationAmountBlend = Math.lerp(variable.AnimationAmountPrev, variable.AnimationAmount, query.frame_alpha);"
+        ],
+        "animate": [
+          {
+            "ishiec_motions": "!v.ishiec_gone"
+          }
+        ],
+        "initialize": [
+          "v.ishiec_reach = 1; v.ishiec_gone = 0; v.ishiec_lod = 0; v.ishiec_hide_until = 0; v.ishiec_hide_at = 0;"
+        ],
+        "variables": {
+          "variable.ishiec_gone": "public",
+          "variable.ishiec_lod": "public"
+        },
+        "scale": "v.ishiec_gone ? 0 : (1)"
+      },
+      "geometry": {
+        "typeA": "geometry.tropicalfish_a",
+        "typeB": "geometry.tropicalfish_b"
+      },
+      "animations": {
+        "flop": "animation.tropicalfish.flop",
+        "swim": "animation.tropicalfish.swim",
+        "general": "controller.animation.fish.general",
+        "ishiec_motions": "controller.animation.ishiec.tropicalfish"
+      },
+      "render_controllers": [
+        {
+          "controller.render.tropicalfish": "!v.ishiec_gone"
+        }
+      ],
+      "spawn_egg": {
+        "texture": "spawn_egg_tropicalfish"
+      }
+    }
+  }
+}
