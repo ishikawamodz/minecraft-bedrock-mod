@@ -22,6 +22,7 @@
 - [x] **M4H — HeartBar Villager News 1.1 `inanimate` Fix & Optimizations (`0.6.4`), Reduced Visuals Tier 1 75% Cut + Particle Floor & Pool-Cap Fixes (`10.7.1` / `1.3.4`), All-6-Pack Runtime Audit (`java-saturation` `1.1.3`, `torch-offhand` `1.2.2`), and Standalone PBR Pack #6 `fast-loading-screen` Synced Progress Bar (`1.0.1`)** (`feat/m4h-inanimate-particles-perf-fastload`)
 - [x] **M5 — Paired Vibrant Visuals PBR Pack #7 `spawn-protection` (BP `1.1.2` + RP `1.0.1`, `spawn-protection-v1.1.2.mcaddon`): Survival Member Placement & Cross-Border Guard Fix (Allowing Empty-Hand Terrain Taps), Demand-Driven 30s/20s Buffs & Operator-Safe Hostile Sweeps, 3-Phase `\u00a7`-Colored Hotbar HUD, Staggered 2-Part Join Guide, Bounded `<= 400`-Read Nether-Safe `/sp:unstuck` + Ocean-Safe `/sp:spawn`, and Dual-Layer `ishisp:border_marker` RP Wall Grid + Vanilla Fallback** (`fix/spawn-protection-v1-1-2`)
 - [x] **M6 — Standalone Vibrant Visuals PBR Packs #8 & #9: `better-chat` (`1.0.0`, `better-chat-v1.0.0.mcpack`) & `durability-viewer` (`1.0.0`, `durability-viewer-v1.0.0.mcpack`) — Surgical HUD Modifications, Namespaced UI Defs, Migrated 9-Slice Textures & Conflict-Free Stacking** (`feat/better-chat-and-durability-viewer`)
+- [x] **M6.1 — HeartBar `0.6.5` (`heartbar-v0.6.5.mcaddon`): Villager News 1.1 Ghost Villager Fix (`oreville_vn:ulaaut` / `oreville_vn:xvahmf`), Server-Side LOS Occlusion Culling (`dimension.getBlockFromRay`, 2-Scan Grace, Unloaded-Chunk Fail-Closed), 20-Mob Cap, 5 Hz Stationary Backoff & Cached Player `headLocation` Snapshot** (`feat/heartbar-v0-6-5`)
 - [x] **M7 — Paired Vibrant Visuals PBR Pack #10: `world-border` (BP `1.0.0` + RP `1.0.0`, `world-border-v1.0.0.mcaddon`) — Java-Style Adjustable Chebyshev World Border (Overworld `24000` / Nether `3000` 8:1 / End Disabled), Survival Op Enforcement, Mount/Portal/Explosion Hard Clamping, Full-Bright `ishiwb:border_wall` Diagonal Barrier Wall + Vanilla Fallback & `/wb:*` Commands** (`feat/world-border`)
 
 ---
@@ -346,9 +347,9 @@
 | `packs/durability-viewer/rp` | RP `resources` Module | `1.0.0` (`[1, 0, 0]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
 | `packs/fast-loading-screen/rp` | RP Header | `1.0.1` (`[1, 0, 1]`) | `4b9fe4ee-4cbd-4515-be3c-e28131d26028` |
 | `packs/fast-loading-screen/rp` | RP `resources` Module | `1.0.1` (`[1, 0, 1]`) | `8fb4ec92-4b57-456f-a34e-6e4b57411267` |
-| `packs/heartbar/bp` | BP Header | `0.6.4` (`[0, 6, 4]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
-| `packs/heartbar/bp` | BP `data` Module | `0.6.4` (`[0, 6, 4]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
-| `packs/heartbar/bp` | BP `script` Module | `0.6.4` (`[0, 6, 4]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
+| `packs/heartbar/bp` | BP Header | `0.6.5` (`[0, 6, 5]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
+| `packs/heartbar/bp` | BP `data` Module | `0.6.5` (`[0, 6, 5]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
+| `packs/heartbar/bp` | BP `script` Module | `0.6.5` (`[0, 6, 5]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
 | `packs/heartbar/rp` | RP Header | `0.6.1` (`[0, 6, 1]`) | `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` |
 | `packs/heartbar/rp` | RP `resources` Module | `0.6.1` (`[0, 6, 1]`) | `be48bf5f-187a-4cca-ba0f-5cf9269ebf33` |
 | `packs/java-saturation/bp` | BP Header | `1.1.3` (`[1, 1, 3]`) | `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` |

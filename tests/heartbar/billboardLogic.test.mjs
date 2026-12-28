@@ -7,6 +7,8 @@ import {
   CLOSE_SYNC_DISTANCE,
   CLOSE_SYNC_DIST_SQ,
   HEARTBEAT_INTERVAL_TICKS,
+  LOS_GRACE_SCANS,
+  LOS_MELEE_BYPASS_DIST_SQ,
   MAX_ACTIVE_BILLBOARDS,
   MAX_BILLBOARD_HP,
   MOB_BILLBOARD_MAX_DISTANCE,
@@ -14,25 +16,30 @@ import {
   RANGE_SCAN_EXCLUDE_TYPES,
   RANGE_SCAN_INTERVAL_TICKS,
   RECONCILE_INTERVAL_TICKS,
+  STATIONARY_IDLE_TICKS,
+  STATIONARY_SYNC_INTERVAL_TICKS,
   TELEPORT_EPSILON_SQ,
   clampBillboardHealth,
   computeAnchorFromHeightOffset,
   computeAnchorY,
   computeBillboardAnchor,
+  computeLosRayParams,
   hasMovedEnough,
+  isTransparentLosBlock,
   nextHeartbeatEvent,
   packBillboardGlyphSlots,
   resolveMobHeightOffset,
   selectBillboardsWithinCap,
   shouldEvictBillboard,
   shouldMobHaveBillboard,
+  shouldRetainAfterLosMiss,
   shouldSyncBillboardOnTick,
   sortBillboardCandidates,
 } from "../../packs/heartbar/bp/scripts/core/billboardLogic.js";
 import { isEntityInanimate } from "../../packs/heartbar/bp/scripts/runtime/healthReader.js";
 
 describe("billboardLogic", () => {
-  it("exports expected M3.2 billboard constants and boss height offsets", () => {
+  it("exports expected billboard constants, LOS constants, stationary backoff constants, and boss height offsets", () => {
     assert.equal(BILLBOARD_ENTITY_ID, "ishihb:health_billboard");
     assert.equal(MOB_BILLBOARD_MAX_DISTANCE, 32);
     assert.equal(CLOSE_SYNC_DISTANCE, 16);
@@ -41,9 +48,13 @@ describe("billboardLogic", () => {
     assert.equal(CACHE_REFRESH_INTERVAL_TICKS, 20);
     assert.equal(HEARTBEAT_INTERVAL_TICKS, 20);
     assert.equal(RECONCILE_INTERVAL_TICKS, 40);
-    assert.equal(MAX_ACTIVE_BILLBOARDS, 32);
+    assert.equal(MAX_ACTIVE_BILLBOARDS, 20);
     assert.equal(MAX_BILLBOARD_HP, 9999);
     assert.equal(TELEPORT_EPSILON_SQ, 0.0004);
+    assert.equal(STATIONARY_IDLE_TICKS, 20);
+    assert.equal(STATIONARY_SYNC_INTERVAL_TICKS, 4);
+    assert.equal(LOS_GRACE_SCANS, 2);
+    assert.equal(LOS_MELEE_BYPASS_DIST_SQ, 16);
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:ender_dragon"], 4.5);
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:ghast"], 4.1);
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:wither"], 3.1);
@@ -368,14 +379,163 @@ describe("billboardLogic", () => {
     assert.ok(Math.abs(ceilingMob.y - 319.9) < 1e-9);
   });
 
-  it("throttles distant 16-32b billboards to 10 Hz while syncing close <=16b billboards at 20 Hz", () => {
-    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 0 }), true);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 1 }), true);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 2 }), true);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 0 }), true);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 1 }), false);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 2 }), true);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 3 }), false);
+  it("throttles distant 16-32b billboards to 10 Hz, close <=16b billboards to 20 Hz, and stationary billboards to 5 Hz", () => {
+    // Moving close: 20 Hz (every tick)
+    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 0, isStationary: false }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 1, isStationary: false }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 2, isStationary: false }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 3, isStationary: false }), true);
+
+    // Moving distant: 10 Hz (even ticks)
+    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 0, isStationary: false }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 1, isStationary: false }), false);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 2, isStationary: false }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 3, isStationary: false }), false);
+
+    // Stationary (close or distant): 5 Hz (every 4th tick)
+    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 0, isStationary: true }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 1, isStationary: true }), false);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 2, isStationary: true }), false);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 3, isStationary: true }), false);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 4, isStationary: true }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 8, isStationary: true }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 10, isStationary: true }), false);
+  });
+
+  it("identifies transparent non-occluding LOS blocks accurately while rejecting solid terrain blocks", () => {
+    const transparent = [
+      "minecraft:glass",
+      "minecraft:stained_glass",
+      "minecraft:white_stained_glass",
+      "minecraft:glass_pane",
+      "minecraft:stained_glass_pane",
+      "minecraft:blue_stained_glass_pane",
+      "minecraft:iron_bars",
+      "minecraft:copper_bars",
+      "minecraft:leaves",
+      "minecraft:oak_leaves",
+      "minecraft:cherry_leaves",
+      "minecraft:fence",
+      "minecraft:oak_fence",
+      "minecraft:fence_gate",
+      "minecraft:spruce_fence_gate",
+      "minecraft:wall",
+      "minecraft:cobblestone_wall",
+      "minecraft:ice",
+      "minecraft:barrier",
+      "minecraft:copper_grate",
+      "minecraft:waxed_weathered_copper_grate",
+      "minecraft:spawner",
+      "minecraft:trial_spawner",
+      "minecraft:mob_spawner",
+      "minecraft:scaffolding",
+      "minecraft:bamboo",
+      "minecraft:chain",
+      "minecraft:iron_chain",
+      "minecraft:copper_chain",
+      "minecraft:vine",
+      "minecraft:cave_vines",
+      "minecraft:glow_lichen",
+      "minecraft:web",
+      "minecraft:trapdoor",
+      "minecraft:oak_trapdoor",
+      "minecraft:door",
+      "minecraft:iron_door",
+      "minecraft:bars",
+      "glass",
+    ];
+    for (const id of transparent) {
+      assert.equal(isTransparentLosBlock(id), true, `expected ${id} to be transparent for LOS`);
+    }
+
+    const opaque = [
+      "minecraft:stone",
+      "minecraft:dirt",
+      "minecraft:deepslate",
+      "minecraft:cobblestone",
+      "minecraft:oak_planks",
+      "minecraft:obsidian",
+      "minecraft:bedrock",
+      "minecraft:packed_ice",
+      "minecraft:blue_ice",
+      "minecraft:sand",
+      "",
+      null,
+      undefined,
+    ];
+    for (const id of opaque) {
+      assert.equal(isTransparentLosBlock(id), false, `expected ${id} to be opaque for LOS`);
+    }
+  });
+
+  it("computes normalized LOS ray parameters with 0.5-block clip and <=0.6 melee null bypass", () => {
+    // 10 blocks along +X -> unit (1,0,0), maxDistance = 9.5
+    const ray = computeLosRayParams({ x: 0, y: 65, z: 0 }, { x: 10, y: 65, z: 0 });
+    assert.ok(ray !== null);
+    assert.ok(Math.abs(ray.direction.x - 1) < 1e-9);
+    assert.ok(Math.abs(ray.direction.y) < 1e-9);
+    assert.ok(Math.abs(ray.direction.z) < 1e-9);
+    assert.ok(Math.abs(ray.maxDistance - 9.5) < 1e-9);
+
+    // 3-4-5 diagonal -> dist 5, maxDistance 4.5, unit vector length 1
+    const diag = computeLosRayParams({ x: 1, y: 2, z: 3 }, { x: 4, y: 6, z: 3 });
+    assert.ok(diag !== null);
+    assert.ok(Math.abs(diag.direction.x - 0.6) < 1e-9);
+    assert.ok(Math.abs(diag.direction.y - 0.8) < 1e-9);
+    assert.ok(Math.abs(diag.direction.z) < 1e-9);
+    assert.ok(Math.abs(diag.maxDistance - 4.5) < 1e-9);
+
+    // <= 0.6 blocks or invalid coordinates return null (visible / bypass)
+    assert.equal(computeLosRayParams({ x: 0, y: 0, z: 0 }, { x: 0.6, y: 0, z: 0 }), null);
+    assert.equal(computeLosRayParams({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }), null);
+    assert.equal(computeLosRayParams(null, { x: 10, y: 0, z: 0 }), null);
+    assert.equal(computeLosRayParams({ x: Number.NaN, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }), null);
+  });
+
+  it("enforces 2-scan LOS hysteresis grace on already-tracked billboards via shouldRetainAfterLosMiss", () => {
+    assert.equal(shouldRetainAfterLosMiss(0), true);
+    assert.equal(shouldRetainAfterLosMiss(1), true);
+    assert.equal(shouldRetainAfterLosMiss(2), false);
+    assert.equal(shouldRetainAfterLosMiss(3), false);
+    assert.equal(shouldRetainAfterLosMiss(2, 3), true);
+    assert.equal(shouldRetainAfterLosMiss(3, 3), false);
+    assert.equal(shouldRetainAfterLosMiss(Number.NaN), false);
+  });
+
+  it("excludes verified Villager News 1.1 ghost villager while keeping vanilla villagers eligible in shouldMobHaveBillboard", () => {
+    assert.equal(
+      shouldMobHaveBillboard({
+        typeId: "oreville_vn:ulaaut",
+        isInvisible: false,
+        isInanimate: false,
+        currentHealth: 20,
+        maxHealth: 20,
+        nearestPlayerDistSq: 4,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldMobHaveBillboard({
+        typeId: "oreville_vn:xvahmf",
+        isInvisible: false,
+        isInanimate: false,
+        currentHealth: 20,
+        maxHealth: 20,
+        nearestPlayerDistSq: 4,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldMobHaveBillboard({
+        typeId: "minecraft:villager",
+        isInvisible: false,
+        isInanimate: false,
+        currentHealth: 20,
+        maxHealth: 20,
+        nearestPlayerDistSq: 4,
+      }),
+      true,
+    );
   });
 
   it("gates teleport updates using squared movement epsilon", () => {
@@ -405,16 +565,16 @@ describe("billboardLogic", () => {
     assert.deepEqual(sortBillboardCandidates(null), []);
   });
 
-  it("caps active billboards to the 32 nearest mobs with deterministic tie-breaking", () => {
+  it("caps active billboards to the 20 nearest mobs with deterministic tie-breaking", () => {
     const candidates = [];
     for (let i = 0; i < 50; i++) {
       candidates.push({ id: `mob_${String(i).padStart(2, "0")}`, distSq: (50 - i) * 10 });
     }
     const selected = selectBillboardsWithinCap(candidates);
-    assert.equal(selected.size, 32);
+    assert.equal(selected.size, 20);
     assert.equal(selected.has("mob_49"), true);
-    assert.equal(selected.has("mob_18"), true);
-    assert.equal(selected.has("mob_17"), false);
+    assert.equal(selected.has("mob_30"), true);
+    assert.equal(selected.has("mob_29"), false);
     assert.equal(selected.has("mob_00"), false);
 
     const tied = selectBillboardsWithinCap(

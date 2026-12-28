@@ -30,6 +30,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Extended `tools/checks/xref.mjs`, `tools/package.mjs`, `tools/release-notes.mjs`, and `.github/workflows/release.yml` for standalone RP-only packs with direct vanilla `ui/*.json` overrides (without requiring `ui/_ui_defs.json`).
 
 ### Changed
+- **`heartbar` (BP `0.6.5` / RP `0.6.1`) — Server-Side LOS Occlusion Culling & Hot-Path Optimizations (`heartbar-v0.6.5.mcaddon`):**
+  - Tightened `MAX_ACTIVE_BILLBOARDS` from `32` to `20` (37.5% fewer worst-case billboard entities & client draw calls while preserving the 20 nearest visible mobs).
+  - Added stationary-mob `tickSync()` backoff (`STATIONARY_IDLE_TICKS = 20`, `STATIONARY_SYNC_INTERVAL_TICKS = 4`) stepping idle mobs down from `20 Hz` to `5 Hz` and waking immediately on movement or damage (`entityHealthChanged`).
+  - Cached player `headLocation` (with `loc.y + 1.62` fallback) inside `runtime/playerSnapshot.js` so server-side LOS raycasts make zero redundant `getHeadLocation()` bridge calls.
 - **`heartbar` (BP `0.6.4` / RP `0.6.1`) — Hot-Path Runtime Optimizations:**
   - Inlined `anchorY`, `dx`, `dy`, `dz` against `entry.lastPos` in `billboardController.js` (`tickSync()`) so stationary mobs allocate zero `{ x, y, z }` objects per tick.
   - Added 40-tick tracked reconciliation (`RECONCILE_INTERVAL_TICKS`) in `tickRangeScan()` so already-tracked mobs skip redundant `isEntityInvisible` / `readEntityHealth` reads between event updates.
@@ -44,6 +48,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Reuses the already-fetched `targetBlock` on light placement (halving block lookups per step), caches dimension `heightRange` and per-player spectator mode (`playerGameModeChange` + 40-tick reconcile), eliminates redundant per-poll `getItemLightLevel` lookups and object-rest spread clones in `tickPlayer`, and adds zero-allocation stationary/empty fast paths in `LightRegistry.setHolderLight` and `PendingCleanupQueue.delete`/`has`.
 
 ### Fixed
+- **`heartbar` (BP `0.6.5`) — Villager News 1.1 Ghost Villager Fix & Unloaded-Chunk X-Ray Occlusion Culling:**
+  - Excluded verified Villager News 1.1 non-inanimate invulnerable ghost villager (`oreville_vn:ulaaut`) and invulnerable interactive prop (`oreville_vn:xvahmf`) in `core/entityFilter.js` across `tickRangeScan()`, `entitySpawn`, `entityHealthChanged`, and `deltaPopupController.js` while keeping vanilla `minecraft:villager` / `minecraft:villager_v2` and living Villager News NPCs eligible.
+  - Added server-side line-of-sight occlusion culling (`dimension.getBlockFromRay`, melee `<= 4`-block bypass, transparent block pass-through via `isTransparentLosBlock`, fail-closed unloaded-chunk handling, and 2-scan `LOS_GRACE_SCANS = 2` hysteresis grace on already-tracked billboards) across `tickRangeScan()`, `entitySpawn`, and untracked `entityHealthChanged` to eliminate unloaded-chunk X-ray and behind-wall billboards.
 - **`spawn-protection` (BP `1.1.2`):** Eliminated single-tick watchdog risk in Nether `/sp:unstuck` (3-slot sliding cache, `netherSearchRadius: 8`, `±16` Y priority, hard `<= 400` `getBlock` cap), stopped false-positive deny spam on empty-hand non-griefable terrain taps inside spawn, ensured hostile walk-in sweeps still run when only an exempt Operator is inside spawn, synced `insideSpawnPlayerIds`/`buffIntervalId`/entry buffs immediately on `/sp:spawn` landing, and guarded `findLoadedSpawnLanding` against ocean-floor fallback when world spawn is underwater.
 - **`fast-loading-screen` (`1.0.1`):** Removed `$screen_content`/`$screen_bg_content` `common.empty_panel` blanking, `force_render_below: true`, `is_showing_menu: false`, `should_steal_mouse: true`, and `absorbs_input: false` from all 4 terrain/dimension loading screens so the real vanilla progress bar stays visible and synced with actual loading instead of showing a half-loaded world behind a blank overlay.
 - **`heartbar` (BP `0.6.4`) — Villager News 1.1 Duplicate Bar Fix:**

@@ -9,9 +9,13 @@ export const RANGE_SCAN_INTERVAL_TICKS = 10;
 export const CACHE_REFRESH_INTERVAL_TICKS = 20;
 export const HEARTBEAT_INTERVAL_TICKS = 20;
 export const RECONCILE_INTERVAL_TICKS = 40;
-export const MAX_ACTIVE_BILLBOARDS = 32;
+export const MAX_ACTIVE_BILLBOARDS = 20;
 export const MAX_BILLBOARD_HP = 9999;
 export const TELEPORT_EPSILON_SQ = 0.0004;
+export const STATIONARY_IDLE_TICKS = 20;
+export const STATIONARY_SYNC_INTERVAL_TICKS = 4;
+export const LOS_GRACE_SCANS = 2;
+export const LOS_MELEE_BYPASS_DIST_SQ = 16;
 
 /**
  * Entity type families excluded at the C++ spatial query layer (`dimension.getEntities`)
@@ -234,14 +238,136 @@ export function computeBillboardAnchor({
 
 /**
  * Determines whether an active billboard should synchronize its position on `currentTick`.
- * Close (<=16 blocks) billboards update at full 20 Hz; distant billboards (16-32 blocks)
- * update at 10 Hz (even ticks) to halve server teleport traffic.
+ * Moving close (<=16 blocks) billboards update at full 20 Hz; moving distant billboards
+ * (16-32 blocks) update at 10 Hz (even ticks); stationary billboards (unmoved for
+ * `STATIONARY_IDLE_TICKS`) back off to 5 Hz (every 4th tick).
  *
- * @param {{ isClose?: boolean, currentTick?: number }} [params]
+ * @param {{ isClose?: boolean, currentTick?: number, isStationary?: boolean }} [params]
  * @returns {boolean}
  */
-export function shouldSyncBillboardOnTick({ isClose = true, currentTick = 0 } = {}) {
+export function shouldSyncBillboardOnTick({
+  isClose = true,
+  currentTick = 0,
+  isStationary = false,
+} = {}) {
+  if (isStationary) {
+    return (currentTick & (STATIONARY_SYNC_INTERVAL_TICKS - 1)) === 0;
+  }
   return Boolean(isClose || (currentTick & 1) === 0);
+}
+
+const TRANSPARENT_LOS_EXACT = new Set([
+  "glass",
+  "stained_glass",
+  "glass_pane",
+  "stained_glass_pane",
+  "iron_bars",
+  "bars",
+  "leaves",
+  "leaves2",
+  "fence",
+  "fence_gate",
+  "wall",
+  "ice",
+  "barrier",
+  "copper_grate",
+  "spawner",
+  "trial_spawner",
+  "mob_spawner",
+  "scaffolding",
+  "bamboo",
+  "chain",
+  "iron_chain",
+  "vine",
+  "glow_lichen",
+  "web",
+  "trapdoor",
+  "door",
+]);
+
+const TRANSPARENT_LOS_SUFFIXES = [
+  "_glass",
+  "_glass_pane",
+  "_bars",
+  "_leaves",
+  "_fence",
+  "_fence_gate",
+  "_wall",
+  "_copper_grate",
+  "_spawner",
+  "_chain",
+  "_vine",
+  "_vines",
+  "_trapdoor",
+  "_door",
+];
+
+/**
+ * Returns true if a block `typeId` is visually transparent / non-occluding for server-side
+ * line-of-sight billboard checks (glass, bars, leaves, fences, walls, grates, doors, etc.).
+ *
+ * @param {unknown} typeId
+ * @returns {boolean}
+ */
+export function isTransparentLosBlock(typeId) {
+  if (typeof typeId !== "string" || typeId.length === 0) {
+    return false;
+  }
+  const colon = typeId.indexOf(":");
+  const name = (colon >= 0 ? typeId.slice(colon + 1) : typeId).toLowerCase();
+  if (TRANSPARENT_LOS_EXACT.has(name)) {
+    return true;
+  }
+  for (let i = 0; i < TRANSPARENT_LOS_SUFFIXES.length; i++) {
+    if (name.endsWith(TRANSPARENT_LOS_SUFFIXES[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Computes the normalized unit ray direction and clipped `maxDistance` (`dist - 0.5`)
+ * from `eyePos` to `targetPos` for `dimension.getBlockFromRay`.
+ * Returns `null` when `dist <= 0.6` (treat as immediately visible) or coordinates are invalid.
+ *
+ * @param {{ x: number, y: number, z: number } | null | undefined} eyePos
+ * @param {{ x: number, y: number, z: number } | null | undefined} targetPos
+ * @returns {{ direction: { x: number, y: number, z: number }, maxDistance: number } | null}
+ */
+export function computeLosRayParams(eyePos, targetPos) {
+  if (!eyePos || !targetPos) {
+    return null;
+  }
+  const dx = targetPos.x - eyePos.x;
+  const dy = targetPos.y - eyePos.y;
+  const dz = targetPos.z - eyePos.z;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) {
+    return null;
+  }
+  const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (dist <= 0.6) {
+    return null;
+  }
+  return {
+    direction: { x: dx / dist, y: dy / dist, z: dz / dist },
+    maxDistance: Math.max(0, dist - 0.5),
+  };
+}
+
+/**
+ * Returns true while an already-tracked billboard remains within the LOS occlusion grace window
+ * (`consecutiveMisses < graceScans`), preventing flicker when mobs briefly cross pillars/trees.
+ *
+ * @param {number} consecutiveMisses
+ * @param {number} [graceScans=LOS_GRACE_SCANS]
+ * @returns {boolean}
+ */
+export function shouldRetainAfterLosMiss(consecutiveMisses, graceScans = LOS_GRACE_SCANS) {
+  if (!Number.isFinite(consecutiveMisses) || !Number.isFinite(graceScans)) {
+    return false;
+  }
+  return consecutiveMisses < graceScans;
 }
 
 /**
