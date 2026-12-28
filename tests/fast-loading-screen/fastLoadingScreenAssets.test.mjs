@@ -25,7 +25,7 @@ const FORBIDDEN_UI_FILES = [
   "ui/_ui_defs.json",
 ];
 
-describe("fast-loading-screen standalone RP 1.0.1 manifest & JSON-UI hygiene", () => {
+describe("fast-loading-screen standalone RP 1.0.2 manifest & JSON-UI hygiene", () => {
   it("declares valid Vibrant Visuals PBR manifest, localization, and crisp pack_icon.png", () => {
     const manifestPath = path.join(RP_DIR, "manifest.json");
     const manifest = parseJsonc(fs.readFileSync(manifestPath, "utf8"), manifestPath);
@@ -34,13 +34,13 @@ describe("fast-loading-screen standalone RP 1.0.1 manifest & JSON-UI hygiene", (
     assert.equal(manifest.header.name, "pack.name");
     assert.equal(manifest.header.description, "pack.description");
     assert.equal(manifest.header.uuid, "4b9fe4ee-4cbd-4515-be3c-e28131d26028");
-    assert.deepEqual(manifest.header.version, [1, 0, 1]);
+    assert.deepEqual(manifest.header.version, [1, 0, 2]);
     assert.deepEqual(manifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(manifest.modules, [
       {
         type: "resources",
         uuid: "8fb4ec92-4b57-456f-a34e-6e4b57411267",
-        version: [1, 0, 1],
+        version: [1, 0, 2],
       },
     ]);
     assert.deepEqual(manifest.capabilities, ["pbr"]);

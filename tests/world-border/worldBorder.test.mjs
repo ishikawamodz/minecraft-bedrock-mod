@@ -305,8 +305,8 @@ describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", 
 
     assert.equal(bpManifest.format_version, 2);
     assert.equal(rpManifest.format_version, 2);
-    assert.deepEqual(bpManifest.header.version, [1, 0, 0]);
-    assert.deepEqual(rpManifest.header.version, [1, 0, 0]);
+    assert.deepEqual(bpManifest.header.version, [1, 0, 1]);
+    assert.deepEqual(rpManifest.header.version, [1, 0, 1]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
 
@@ -318,7 +318,7 @@ describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", 
     );
 
     const rpLink = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
-    assert.deepEqual(rpLink, { uuid: rpManifest.header.uuid, version: [1, 0, 0] });
+    assert.deepEqual(rpLink, { uuid: rpManifest.header.uuid, version: [1, 0, 1] });
 
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
