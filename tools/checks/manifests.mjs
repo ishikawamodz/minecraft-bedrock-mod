@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseJsonc } from "../lib/jsonc.mjs";
 import { assertValidUtf8Text } from "../lib/textHygiene.mjs";
+import { ALLOWED_STABLE_SERVER_VERSIONS } from "./scripts.mjs";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SEMVER_REGEX = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -436,6 +437,11 @@ export function checkManifests(packsDir) {
           }
 
           if (hasModuleName) {
+            if (dep.module_name === "@minecraft/server-ui") {
+              errors.push(
+                `${manifestPath}: module dependency "@minecraft/server-ui" is forbidden in first-party packs`,
+              );
+            }
             // Explicitly allow SemVer string version on module_name dependencies in BOTH v2 and v3
             const depVer = parseVersion(dep.version, fmt, true);
             if (!depVer.ok) {
@@ -445,6 +451,14 @@ export function checkManifests(packsDir) {
             } else if (depVer.canonical && depVer.canonical.toLowerCase().includes("-beta")) {
               errors.push(
                 `${manifestPath}: module dependency "${dep.module_name}" must not use beta version "${depVer.canonical}" (stable releases only)`,
+              );
+            } else if (
+              dep.module_name === "@minecraft/server" &&
+              depVer.canonical &&
+              !ALLOWED_STABLE_SERVER_VERSIONS.has(depVer.canonical)
+            ) {
+              errors.push(
+                `${manifestPath}: module dependency "@minecraft/server" version "${depVer.canonical}" is not in allowed stable versions (${[...ALLOWED_STABLE_SERVER_VERSIONS].join(", ")})`,
               );
             }
             parsedDeps.push({ kind: "module", moduleName: dep.module_name, version: depVer.canonical });

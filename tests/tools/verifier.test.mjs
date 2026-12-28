@@ -371,6 +371,150 @@ describe("Manifest verifier", () => {
     }
   });
 
+  it("passes @minecraft/server 2.12.0 while rejecting 2.13.0-beta, 2.14.0-beta, and @minecraft/server-ui", () => {
+    const tmp = makeTempDir();
+    try {
+      const okPacksDir = path.join(tmp, "ok-packs");
+      writeFile(
+        okPacksDir,
+        "anti-exploit/bp/manifest.json",
+        JSON.stringify(
+          {
+            format_version: 2,
+            header: {
+              name: "pack.name",
+              description: "pack.description",
+              uuid: crypto.randomUUID(),
+              version: [1, 0, 0],
+              min_engine_version: [1, 21, 120],
+            },
+            modules: [
+              {
+                type: "script",
+                language: "javascript",
+                uuid: crypto.randomUUID(),
+                entry: "scripts/main.js",
+                version: [1, 0, 0],
+              },
+            ],
+            dependencies: [{ module_name: "@minecraft/server", version: "2.12.0" }],
+          },
+          null,
+          2,
+        ),
+      );
+      writeFile(okPacksDir, "anti-exploit/bp/texts/languages.json", '["en_US"]\n');
+      writeFile(
+        okPacksDir,
+        "anti-exploit/bp/texts/en_US.lang",
+        "pack.name=Anti-Exploit v1.0.0\npack.description=Test pack\n",
+      );
+      writeFile(
+        okPacksDir,
+        "anti-exploit/bp/scripts/main.js",
+        'import { world } from "@minecraft/server";\nvoid world;\n',
+      );
+      const okRes = checkManifests(okPacksDir);
+      assert.equal(okRes.ok, true, okRes.errors.join("\n"));
+      const okScripts = checkScripts(okPacksDir);
+      assert.equal(okScripts.ok, true, okScripts.errors.join("\n"));
+
+      for (const badVer of ["2.13.0-beta", "2.14.0-beta"]) {
+        const badPacksDir = path.join(tmp, `bad-${badVer}`);
+        writeFile(
+          badPacksDir,
+          "anti-exploit/bp/manifest.json",
+          JSON.stringify(
+            {
+              format_version: 2,
+              header: {
+                name: "pack.name",
+                description: "pack.description",
+                uuid: crypto.randomUUID(),
+                version: [1, 0, 0],
+                min_engine_version: [1, 21, 120],
+              },
+              modules: [
+                {
+                  type: "script",
+                  language: "javascript",
+                  uuid: crypto.randomUUID(),
+                  entry: "scripts/main.js",
+                  version: [1, 0, 0],
+                },
+              ],
+              dependencies: [{ module_name: "@minecraft/server", version: badVer }],
+            },
+            null,
+            2,
+          ),
+        );
+        writeFile(badPacksDir, "anti-exploit/bp/texts/languages.json", '["en_US"]\n');
+        writeFile(
+          badPacksDir,
+          "anti-exploit/bp/texts/en_US.lang",
+          "pack.name=Anti-Exploit v1.0.0\npack.description=Test pack\n",
+        );
+        writeFile(badPacksDir, "anti-exploit/bp/scripts/main.js", "export const ok = true;\n");
+        const badRes = checkManifests(badPacksDir);
+        assert.equal(badRes.ok, false, `Expected ${badVer} to fail`);
+        assert.ok(badRes.errors.some((e) => /beta/i.test(e)));
+      }
+
+      const uiPacksDir = path.join(tmp, "bad-ui");
+      writeFile(
+        uiPacksDir,
+        "anti-exploit/bp/manifest.json",
+        JSON.stringify(
+          {
+            format_version: 2,
+            header: {
+              name: "pack.name",
+              description: "pack.description",
+              uuid: crypto.randomUUID(),
+              version: [1, 0, 0],
+              min_engine_version: [1, 21, 120],
+            },
+            modules: [
+              {
+                type: "script",
+                language: "javascript",
+                uuid: crypto.randomUUID(),
+                entry: "scripts/main.js",
+                version: [1, 0, 0],
+              },
+            ],
+            dependencies: [
+              { module_name: "@minecraft/server", version: "2.12.0" },
+              { module_name: "@minecraft/server-ui", version: "2.0.0" },
+            ],
+          },
+          null,
+          2,
+        ),
+      );
+      writeFile(uiPacksDir, "anti-exploit/bp/texts/languages.json", '["en_US"]\n');
+      writeFile(
+        uiPacksDir,
+        "anti-exploit/bp/texts/en_US.lang",
+        "pack.name=Anti-Exploit v1.0.0\npack.description=Test pack\n",
+      );
+      writeFile(
+        uiPacksDir,
+        "anti-exploit/bp/scripts/main.js",
+        'import { ActionFormData } from "@minecraft/server-ui";\nvoid ActionFormData;\n',
+      );
+      const uiManifestRes = checkManifests(uiPacksDir);
+      assert.equal(uiManifestRes.ok, false);
+      assert.ok(uiManifestRes.errors.some((e) => /@minecraft\/server-ui/i.test(e)));
+      const uiScriptsRes = checkScripts(uiPacksDir);
+      assert.equal(uiScriptsRes.ok, false);
+      assert.ok(uiScriptsRes.errors.some((e) => /@minecraft\/server-ui/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it("rejects PBR RP with min_engine_version below [1, 21, 120]", () => {
     const tmp = makeTempDir();
     try {
