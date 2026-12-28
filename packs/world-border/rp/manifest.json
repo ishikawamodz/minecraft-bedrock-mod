@@ -1,0 +1,25 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "pack.name",
+    "description": "pack.description",
+    "uuid": "bc81ce71-74d9-44a0-8d53-f9fd080c35ba",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 120]
+  },
+  "modules": [
+    {
+      "description": "World Border barrier wall particle resources by ishikawamodz",
+      "type": "resources",
+      "uuid": "05b2482c-a200-4760-bed6-4d4e404b3030",
+      "version": [1, 0, 0]
+    }
+  ],
+  "capabilities": [
+    "pbr"
+  ],
+  "metadata": {
+    "authors": ["ishikawamodz"],
+    "product_type": "addon"
+  }
+}

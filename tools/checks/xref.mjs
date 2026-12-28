@@ -85,6 +85,7 @@ const PACK_POLICIES = new Map([
   ["no-grief-creeper", DEFAULT_PACK_POLICY],
   ["spawn-protection", DEFAULT_PACK_POLICY],
   ["torch-offhand", DEFAULT_PACK_POLICY],
+  ["world-border", DEFAULT_PACK_POLICY],
   [
     "fast-loading-screen",
     Object.freeze({
