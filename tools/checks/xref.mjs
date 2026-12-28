@@ -64,6 +64,7 @@ const DEFAULT_PACK_POLICY = Object.freeze({
 });
 
 const PACK_POLICIES = new Map([
+  ["anti-exploit", DEFAULT_PACK_POLICY],
   [
     "better-chat",
     Object.freeze({
