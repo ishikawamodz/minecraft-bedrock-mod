@@ -141,7 +141,7 @@ export function resolveDurabilityColorCode(current, max) {
 /**
  * Encodes a slot's current durability into a fixed-prefix title payload:
  * - Empty / non-durable: `"!dv<Tag>:0"`
- * - Durable: `"!dv<Tag>:<ICON><BUCKET>\u00a7<color><current>\u00a77/<max>"` (7-char prefix)
+ * - Durable: `"!dv<Tag>:<ICON><BUCKET>\u00a7<color><current>"` (7-char prefix, remaining-only)
  *
  * @param {string} slotKey
  * @param {{ typeId?: string, current: number, max: number } | null | undefined} itemInfo
@@ -160,7 +160,7 @@ export function encodeSlotPayload(slotKey, itemInfo) {
   const icon = classifyIconCode(itemInfo.typeId, slotKey);
   const bucket = computeBarBucket(current, max);
   const color = resolveDurabilityColorCode(current, max);
-  return `${tag}${icon}${bucket}${color}${current}\u00a77/${max}`;
+  return `${tag}${icon}${bucket}${color}${current}`;
 }
 
 /**
