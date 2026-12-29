@@ -12,5 +12,17 @@
         ]
       }
     ]
+  },
+  "hud_title_text/title_frame": {
+    "bindings": [
+      {
+        "binding_name": "#hud_title_text_string"
+      },
+      {
+        "binding_type": "view",
+        "source_property_name": "(not (('%.3s' * #hud_title_text_string) = '!dv'))",
+        "target_property_name": "#visible"
+      }
+    ]
   }
 }

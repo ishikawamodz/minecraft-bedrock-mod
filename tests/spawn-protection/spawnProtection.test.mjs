@@ -122,14 +122,14 @@ describe("spawn-protection config.js defaults", () => {
     assert.equal(CONFIG.joinGuide.secondDelayTicks, 120);
 
     assert.equal(CONFIG.visualBorder.enabled, true);
-    assert.equal(CONFIG.visualBorder.viewDistance, 28);
+    assert.equal(CONFIG.visualBorder.viewDistance, 12);
     assert.equal(CONFIG.visualBorder.particleId, "ishisp:border_marker");
-    assert.equal(CONFIG.visualBorder.intervalTicks, 10);
+    assert.equal(CONFIG.visualBorder.intervalTicks, 20);
     assert.equal(CONFIG.visualBorder.primaryMaxParticles, 36);
     assert.equal(CONFIG.visualBorder.primarySpacing, 3.0);
     assert.equal(CONFIG.visualBorder.primaryHalfSpan, 14);
     assert.deepEqual(CONFIG.visualBorder.primaryRowOffsets, [0.5, 2.8, 5.1]);
-    assert.equal(CONFIG.visualBorder.dualFallbackEnabled, true);
+    assert.equal(CONFIG.visualBorder.dualFallbackEnabled, false);
     assert.equal(CONFIG.visualBorder.fallbackParticleId, "minecraft:rising_border_dust_particle");
     assert.equal(CONFIG.visualBorder.fallbackIntervalTicks, 14);
     assert.equal(CONFIG.visualBorder.fallbackMaxParticles, 16);
@@ -1164,15 +1164,15 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     const [major, minor] = serverDep.version.split(".").map(Number);
     assert.ok(major > 2 || (major === 2 && minor >= 6), `Expected >= 2.6.0, got ${serverDep.version}`);
 
-    assert.deepEqual(bpManifest.header.version, [1, 1, 3]);
-    assert.deepEqual(bpManifest.modules[0].version, [1, 1, 3]);
+    assert.deepEqual(bpManifest.header.version, [1, 1, 4]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 1, 4]);
 
     const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
     assert.ok(rpDep, "BP must depend on paired RP header UUID");
-    assert.deepEqual(rpDep.version, [1, 1, 3]);
+    assert.deepEqual(rpDep.version, [1, 1, 4]);
 
     assert.equal(rpManifest.format_version, 2);
-    assert.deepEqual(rpManifest.header.version, [1, 1, 3]);
+    assert.deepEqual(rpManifest.header.version, [1, 1, 4]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest.header, false);
@@ -1233,7 +1233,7 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     }
   });
 
-  it("bundles valid PBR RP texture, texture_set, textures_list, pack_icon, and full-bright zero-Molang border_marker particle", () => {
+  it("bundles valid PBR RP texture, texture_set, textures_list, pack_icon, and full-bright static border_marker particle", () => {
     const iconCheck = validatePngFile(path.join(PACK_RP_DIR, "pack_icon.png"));
     assert.equal(iconCheck.ok, true, iconCheck.error);
 
@@ -1266,14 +1266,14 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     assert.equal("minecraft:particle_appearance_lighting" in comps, false, "must omit lighting for full-bright visibility");
     assert.equal(comps["minecraft:emitter_rate_instant"].num_particles, 1);
     assert.equal(comps["minecraft:emitter_lifetime_once"].active_time, 0.1);
-    assert.equal(comps["minecraft:particle_lifetime_expression"].max_lifetime, 0.7);
+    assert.equal(comps["minecraft:particle_lifetime_expression"].max_lifetime, 1.0);
     assert.equal(comps["minecraft:particle_appearance_billboard"].facing_camera_mode, "rotate_xyz");
-    assert.equal(comps["minecraft:particle_appearance_billboard"].size.every((s) => String(s).startsWith("0.85 *")), true);
+    assert.deepEqual(comps["minecraft:particle_appearance_billboard"].size, [0.42, 0.42]);
     const rawParticleText = JSON.stringify(particle);
     assert.equal(
-      /variable\.(?!particle_age\b|particle_lifetime\b)/.test(rawParticleText),
+      /variable\./.test(rawParticleText),
       false,
-      "must not require any custom MolangVariableMap variables",
+      "must have zero grow/shrink or custom Molang variables",
     );
   });
 });

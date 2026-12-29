@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.3.1] - 2026-12-29
+
+### Changed
+- **`durability-viewer` (BP `1.0.3` / RP `1.0.3`, `durability-viewer-v1.0.3.mcaddon`):** Converted into a paired Vibrant Visuals PBR Behavior + Resource Pack `.mcaddon` (`@minecraft/server` `"2.6.0"`) displaying all 6 durable slots (`Offhand`, `Mainhand`, `Helmet`, `Chestplate`, `Leggings`, `Boots`) in a bottom-right 2-column auto-collapsing HUD with 10 crisp `16x16` RGBA pixel icons, 8 static-width tier bars (zero `#size_binding_x`), flat direct-sibling `data_control` bindings (`always_when_visible`), 2-tick demand-driven title flushing (`stayDuration: 4`, zero actionbar conflicts), and 40-tick post-spawn/dimension re-hydration (#36).
+
+### Fixed
+- **`better-chat` (`1.0.3`, `better-chat-v1.0.3.mcpack`):** Fixed Bedrock `26.70` chat rendering by removing broken `#size_binding_x` / lookup panels / `chat_size_anim_1` height-0 trap / non-vanilla `collection_name` on `chat_sp_factory` / dead `bc_main_panel_top`, and anchoring `bottom_chat` with whole-property `"size": "$bc_size"` (`["42%", 132]`) (#36).
+- **`spawn-protection` (`1.1.4`, `spawn-protection-v1.1.4.mcaddon`) & `world-border` (`1.0.2`, `world-border-v1.0.2.mcaddon`):** Removed grow/shrink particle animations and double-layer strobe flicker by switching `ishisp:border_marker` (`[0.42, 0.42]`) and `ishiwb:border_wall` (`[0.48, 0.48]`) to calm static billboards with `max_lifetime: 1.0`, aligning pulse intervals to `20` ticks, disabling `dualFallbackEnabled` by default, and tightening `spawn-protection` `viewDistance` to `12` blocks (#36).
+
 ## [v1.3.0] - 2026-12-29
 
 ### Added
