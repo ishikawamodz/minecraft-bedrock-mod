@@ -129,6 +129,8 @@ export const BACK_CACHE_POS_EPS = 0.05;
 export const BACK_CACHE_DIR_DOT = 0.995;
 export const DEFAULT_HOLD_TICKS = 200;
 export const MAX_HOLD_TICKS = 72000;
+export const MAX_WALL_CACHE_ENTRIES = 192;
+export const SPECTATOR_RECONCILE_TICKS = 40;
 
 const CLEAR_BLOCK_REGEX =
   /glass|leaves|door|bars|grate|fence|_wall$|spawner|vault|beacon|slime|honey_block|scaffold|chain|roots|azalea|dripleaf|chorus|cactus|hopper|cauldron|brewing|campfire|(?<!sea_|_o_)lantern|anvil|bell|lectern|grindstone|stonecutter|enchanting|conduit|rod|barrier|structure_void|light_block|border|invisible|allow|deny|piston|moving|skull|head|bed$|chest|(?<!book)shelf|frame|cake|egg|candle|pot$|sensor|shrieker|bamboo|coral|pickle|sign|banner|golem|heart|^minecraft:(ice|frosted_ice|web|air|unknown)$/;
@@ -145,6 +147,17 @@ export function isSeeThroughBlock(typeId) {
     seeThroughCache.set(typeId, cached);
   }
   return cached;
+}
+
+export function distSq3(ax, ay, az, bx, by, bz) {
+  const dx = ax - bx;
+  const dy = ay - by;
+  const dz = az - bz;
+  return dx * dx + dy * dy + dz * dz;
+}
+
+export function dist3(ax, ay, az, bx, by, bz) {
+  return Math.hypot(ax - bx, ay - by, az - bz);
 }
 
 export function vecAdd(a, b, k = 1) {
@@ -232,7 +245,10 @@ export function canReuseBackCameraSpot(prevEye, prevDir, curEye, curDir) {
   if (!prevEye || !prevDir) {
     return false;
   }
-  if (vecLen(vecSub(curEye, prevEye)) > BACK_CACHE_POS_EPS) {
+  if (
+    distSq3(curEye.x, curEye.y, curEye.z, prevEye.x, prevEye.y, prevEye.z) >
+    BACK_CACHE_POS_EPS * BACK_CACHE_POS_EPS
+  ) {
     return false;
   }
   return vecDot(curDir, prevDir) >= BACK_CACHE_DIR_DOT;
