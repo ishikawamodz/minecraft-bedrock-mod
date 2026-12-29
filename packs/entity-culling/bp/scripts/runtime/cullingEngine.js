@@ -52,6 +52,7 @@ export class OcclusionEngine {
     this.rays = INITIAL_RAYS;
     this.spent = 0;
     this.since = 0;
+    this.windowTicks = 0;
     this.lastAvgMsPerTick = 0;
     this.started = false;
   }
@@ -429,7 +430,9 @@ export class OcclusionEngine {
       return;
     }
     this.started = true;
-    this.since = Date.now();
+    this.since = 0;
+    this.spent = 0;
+    this.windowTicks = 0;
 
     world.afterEvents.playerBreakBlock.subscribe((event) => {
       const block = event.block;
@@ -488,15 +491,10 @@ export class OcclusionEngine {
 
     system.runInterval(() => {
       const players = world.getPlayers();
-      runIfPlayersOnline(players, () => {
+      const ran = runIfPlayersOnline(players, () => {
         const now = system.currentTick;
         const begin = Date.now();
-        if (now % 40 === 0) {
-          const avgMs = this.spent / 40;
-          const isLagging = this.since > 0 && begin - this.since > 40 * 54;
-          this.lastAvgMsPerTick = avgMs;
-          this.rays = computeNextRayBudget(this.rays, avgMs, isLagging);
-          this.spent = 0;
+        if (this.since === 0) {
           this.since = begin;
         }
 
@@ -560,7 +558,22 @@ export class OcclusionEngine {
           }
         }
         this.spent += Date.now() - begin;
+        this.windowTicks += 1;
+        if (this.windowTicks >= 40) {
+          const avgMs = this.spent / this.windowTicks;
+          const isLagging = begin - this.since > this.windowTicks * 54;
+          this.lastAvgMsPerTick = avgMs;
+          this.rays = computeNextRayBudget(this.rays, avgMs, isLagging);
+          this.spent = 0;
+          this.windowTicks = 0;
+          this.since = begin;
+        }
       });
+      if (!ran) {
+        this.since = 0;
+        this.spent = 0;
+        this.windowTicks = 0;
+      }
     }, 1);
   }
 }

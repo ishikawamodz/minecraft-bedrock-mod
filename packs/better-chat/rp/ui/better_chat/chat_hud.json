@@ -2,7 +2,6 @@
   "namespace": "better_chat",
   "main_panel_top": {
     "type": "panel",
-    "ignored": "$bc_bottom_chat",
     "$bc_x_size|default": 28,
     "$bc_y_size|default": 12,
     "$bc_vertical_padding_size|default": 20,
@@ -14,20 +13,27 @@
     "$bc_profanity_filter|default": false,
     "controls": [
       {
-        "animated@better_chat.top_chat_factory_content": {
-          "ignored": "(not $bc_animations)"
-        }
-      },
-      {
-        "static@better_chat.top_chat_without_anims_factory_content": {
-          "ignored": "$bc_animations"
+        "top_wrapper": {
+          "type": "panel",
+          "ignored": "$bc_bottom_chat",
+          "controls": [
+            {
+              "animated@better_chat.top_chat_factory_content": {
+                "ignored": "(not $bc_animations)"
+              }
+            },
+            {
+              "static@better_chat.top_chat_without_anims_factory_content": {
+                "ignored": "$bc_animations"
+              }
+            }
+          ]
         }
       }
     ]
   },
   "main_panel_bottom": {
     "type": "panel",
-    "ignored": "(not $bc_bottom_chat)",
     "$bc_x_size|default": 28,
     "$bc_y_size|default": 12,
     "$bc_vertical_padding_size|default": 20,
@@ -39,13 +45,21 @@
     "$bc_profanity_filter|default": false,
     "controls": [
       {
-        "animated@better_chat.bottom_chat_factory_content": {
-          "ignored": "(not $bc_animations)"
-        }
-      },
-      {
-        "static@better_chat.bottom_chat_without_anims_factory_content": {
-          "ignored": "$bc_animations"
+        "bottom_wrapper": {
+          "type": "panel",
+          "ignored": "(not $bc_bottom_chat)",
+          "controls": [
+            {
+              "animated@better_chat.bottom_chat_factory_content": {
+                "ignored": "(not $bc_animations)"
+              }
+            },
+            {
+              "static@better_chat.bottom_chat_without_anims_factory_content": {
+                "ignored": "$bc_animations"
+              }
+            }
+          ]
         }
       }
     ]
@@ -1185,6 +1199,11 @@
                               {
                                 "chat_text_label": {
                                   "type": "label",
+                                  "$chat_text_color|default": [
+                                    1.0,
+                                    1.0,
+                                    1.0
+                                  ],
                                   "enable_profanity_filter": "$bc_profanity_filter",
                                   "anchor_from": "left_middle",
                                   "anchor_to": "left_middle",
@@ -1340,6 +1359,11 @@
                         {
                           "chat_text_label": {
                             "type": "label",
+                            "$chat_text_color|default": [
+                              1.0,
+                              1.0,
+                              1.0
+                            ],
                             "enable_profanity_filter": "$bc_profanity_filter",
                             "anchor_from": "left_middle",
                             "anchor_to": "left_middle",
