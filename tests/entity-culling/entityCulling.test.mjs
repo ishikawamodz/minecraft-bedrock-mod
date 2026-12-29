@@ -7,18 +7,23 @@ import {
   CULLABLE_ENTITY_IDS,
   MAX_RAYS,
   MAX_TRANSPARENT_STEPS,
+  MAX_WALL_CACHE_ENTRIES,
   MIN_RAYS,
+  SPECTATOR_RECONCILE_TICKS,
   canReuseBackCameraSpot,
   castTransparentRay,
   clampHideBucket,
   clampRayMaxDistance,
   computeNextRayBudget,
+  dist3,
+  distSq3,
   getLeaseAnimationName,
   isSeeThroughBlock,
   isSpectatorGameMode,
   parseHoldTicks,
   runIfPlayersOnline,
 } from "../../packs/entity-culling/bp/scripts/core/occlusionLogic.js";
+import { WallCache } from "../../packs/entity-culling/bp/scripts/runtime/wallCache.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PACK_ROOT = path.join(REPO_ROOT, "packs", "entity-culling");
@@ -212,7 +217,7 @@ describe("packs/entity-culling RP invariants", () => {
   });
 });
 
-describe("packs/entity-culling BP pure helpers", () => {
+describe("packs/entity-culling BP pure helpers & WallCache", () => {
   it("clamps hide buckets to [5, 80] in steps of 5 and formats lease animation names", () => {
     assert.equal(clampHideBucket(0), 5);
     assert.equal(clampHideBucket(2), 5);
@@ -229,13 +234,18 @@ describe("packs/entity-culling BP pure helpers", () => {
     assert.equal(getLeaseAnimationName(150), "animation.ishiec.hide_80");
   });
 
-  it("clamps getBlockFromRay maxDistance to integer >= 1", () => {
+  it("clamps getBlockFromRay maxDistance to integer >= 1 and computes scalar distances accurately", () => {
     assert.equal(clampRayMaxDistance(0), 1);
     assert.equal(clampRayMaxDistance(0.1), 1);
     assert.equal(clampRayMaxDistance(-5), 1);
     assert.equal(clampRayMaxDistance(Number.NaN), 1);
     assert.equal(clampRayMaxDistance(1.2), 2);
     assert.equal(clampRayMaxDistance(10), 10);
+
+    assert.equal(MAX_WALL_CACHE_ENTRIES, 192);
+    assert.equal(SPECTATOR_RECONCILE_TICKS, 40);
+    assert.equal(distSq3(1, 2, 3, 4, 6, 3), 25);
+    assert.equal(dist3(1, 2, 3, 4, 6, 3), 5);
   });
 
   it("caps transparent ray penetration at 3 steps and always passes maxDistance >= 1", () => {
@@ -347,19 +357,60 @@ describe("packs/entity-culling BP pure helpers", () => {
     assert.equal(isSpectatorGameMode("Creative"), false);
     assert.equal(isSpectatorGameMode(undefined), false);
   });
+
+  it("enforces WallCache 192-entry bounded oldest-first eviction and tracks hits/misses", () => {
+    const cache = new WallCache();
+    cache.at = { x: 0, y: 64, z: 0 };
+    cache.slack = 0.7;
+
+    const dim = {
+      getBlockFromRay() {
+        return {
+          block: {
+            typeId: "minecraft:stone",
+            location: { x: 10, y: 64, z: 0 },
+          },
+        };
+      },
+    };
+    const budget = { left: 500 };
+
+    // Insert 220 distinct yaw angles -> must cap strictly at 192 entries
+    for (let yaw = 0; yaw < 220; yaw++) {
+      cache.query(dim, yaw, 0, 100, budget);
+    }
+    assert.equal(cache.walls.size, MAX_WALL_CACHE_ENTRIES);
+    assert.equal(cache.misses, 220);
+    assert.equal(cache.hits, 0);
+
+    // Oldest entries (yaw 0..27) were evicted; newest (yaw 28..219) remain
+    const firstKey = 0 * 256 + 128;
+    const newestKey = 219 * 256 + 128;
+    assert.equal(cache.walls.has(firstKey), false, "oldest entry must be evicted");
+    assert.equal(cache.walls.has(newestKey), true, "newest entry must remain");
+
+    // Re-querying a retained angle at tick 105 hits cache without consuming ray budget
+    const budgetBeforeHit = budget.left;
+    cache.query(dim, 219, 0, 105, budget);
+    assert.equal(cache.hits, 1);
+    assert.equal(budget.left, budgetBeforeHit);
+  });
 });
 
-describe("packs/entity-culling BP runtime hardening", () => {
-  it("passes a non-frozen excludeTypes array to getEntities and scopes wakeNear to the event dimension", async () => {
+describe("packs/entity-culling BP runtime hardening, spectator caching, and /ec:status", () => {
+  it("verifies non-frozen excludeTypes, cross-dimension wakeNear, event-cached spectator mode, and /ec:status permissions", async () => {
     const nodeModule = await import("node:module");
     const signals = {
+      startup: [],
       worldLoad: [],
       playerBreakBlock: [],
       explosion: [],
       pistonActivate: [],
       playerLeave: [],
+      playerGameModeChange: [],
       scriptEventReceive: [],
     };
+    const registeredCommands = new Map();
     let intervalFn = null;
     const stateMock = {
       currentTick: 20,
@@ -368,6 +419,7 @@ describe("packs/entity-culling BP runtime hardening", () => {
 
     const recordedExcludeArgs = [];
     const owRayCalls = [];
+    const playedAnimations = [];
     const makeDim = (id) => ({
       id,
       getEntities(opts) {
@@ -378,7 +430,9 @@ describe("packs/entity-culling BP runtime hardening", () => {
           isValid: true,
           location: { x: 15, y: 64, z: 0 },
           getAABB: () => ({ center: { x: 15, y: 64.5, z: 0 }, extent: { x: 0.45, y: 0.7, z: 0.45 } }),
-          playAnimation() {},
+          playAnimation(animName) {
+            playedAnimations.push({ id: `${id}-cow-${idx}`, animName });
+          },
         }));
       },
       getBlockFromRay(_origin, _dir, _opts) {
@@ -397,9 +451,19 @@ describe("packs/entity-culling BP runtime hardening", () => {
     const overworld = makeDim("minecraft:overworld");
     const nether = makeDim("minecraft:nether");
 
+    const CommandPermissionLevel = { Any: 0, GameDirectors: 1, Admin: 2, Host: 3, Owner: 4 };
+    const CustomCommandStatus = { Success: 0, Failure: 1 };
+    const PlayerPermissionLevel = { Visitor: 0, Member: 1, Operator: 2 };
+
     globalThis.__MOCK_EC_MC_SERVER__ = {
+      CommandPermissionLevel,
+      CustomCommandStatus,
+      PlayerPermissionLevel,
       system: {
         get currentTick() { return stateMock.currentTick; },
+        beforeEvents: {
+          startup: { subscribe: (fn) => signals.startup.push(fn) },
+        },
         afterEvents: {
           scriptEventReceive: { subscribe: (fn) => signals.scriptEventReceive.push(fn) },
         },
@@ -415,6 +479,7 @@ describe("packs/entity-culling BP runtime hardening", () => {
           explosion: { subscribe: (fn) => signals.explosion.push(fn) },
           pistonActivate: { subscribe: (fn) => signals.pistonActivate.push(fn) },
           playerLeave: { subscribe: (fn) => signals.playerLeave.push(fn) },
+          playerGameModeChange: { subscribe: (fn) => signals.playerGameModeChange.push(fn) },
         },
         getPlayers: () => stateMock.players,
       },
@@ -434,6 +499,9 @@ describe("packs/entity-culling BP runtime hardening", () => {
             shortCircuit: true,
             source: [
               "const m = globalThis.__MOCK_EC_MC_SERVER__;",
+              "export const CommandPermissionLevel = m.CommandPermissionLevel;",
+              "export const CustomCommandStatus = m.CustomCommandStatus;",
+              "export const PlayerPermissionLevel = m.PlayerPermissionLevel;",
               "export const system = m.system;",
               "export const world = m.world;",
             ].join("\n"),
@@ -444,16 +512,52 @@ describe("packs/entity-culling BP runtime hardening", () => {
     });
 
     await import("../../packs/entity-culling/bp/scripts/main.js");
+    for (const fn of signals.startup) {
+      fn({
+        customCommandRegistry: {
+          registerCommand(def, handler) {
+            registeredCommands.set(def.name, { def, handler });
+          },
+        },
+      });
+    }
     for (const fn of signals.worldLoad) fn();
     assert.ok(intervalFn, "occlusion interval must be registered");
 
+    // Verify /ec:status command registration & permission gating
+    const statusCmd = registeredCommands.get("ec:status");
+    assert.ok(statusCmd, "/ec:status must be registered during startup");
+    assert.equal(statusCmd.def.permissionLevel, CommandPermissionLevel.GameDirectors);
+    assert.equal(statusCmd.def.cheatsRequired, false);
+
+    const nonOpResult = statusCmd.handler({
+      sourceEntity: {
+        isValid: true,
+        playerPermissionLevel: PlayerPermissionLevel.Member,
+        commandPermissionLevel: CommandPermissionLevel.Any,
+      },
+    });
+    assert.equal(nonOpResult.status, CustomCommandStatus.Failure);
+
+    const invalidPlayerResult = statusCmd.handler({
+      sourceEntity: {
+        isValid: false,
+        playerPermissionLevel: PlayerPermissionLevel.Operator,
+      },
+    });
+    assert.equal(invalidPlayerResult.status, CustomCommandStatus.Failure);
+
+    let getGameModeCalls = 0;
     const player = {
       id: "ec-p1",
       isValid: true,
       dimension: overworld,
       getHeadLocation: () => ({ x: 0, y: 65, z: 0 }),
       getViewDirection: () => ({ x: 1, y: 0, z: 0 }),
-      getGameMode: () => "Survival",
+      getGameMode: () => {
+        getGameModeCalls += 1;
+        return "Survival";
+      },
     };
     stateMock.players = [player];
 
@@ -489,6 +593,48 @@ describe("packs/entity-culling BP runtime hardening", () => {
     assert.ok(
       owRayCalls.length > raysBeforeNetherBreak,
       "same-dimension block break must invalidate Overworld wall cache",
+    );
+
+    // Advance several ticks (24..35) so occluded mobs get culled; getGameMode() must remain cached (called only once on init)
+    for (let t = 24; t <= 35; t++) {
+      stateMock.currentTick = t;
+      intervalFn();
+    }
+    assert.equal(
+      getGameModeCalls,
+      1,
+      "event-cached spectator check must not call player.getGameMode() at 20 Hz",
+    );
+    assert.ok(
+      playedAnimations.some((a) => a.animName.startsWith("animation.ishiec.hide_")),
+      "occluded mobs should have been culled before spectator switch",
+    );
+
+    // Verify /ec:status succeeds for Op player and server console with live telemetry
+    const opResult = statusCmd.handler({
+      sourceEntity: {
+        isValid: true,
+        playerPermissionLevel: PlayerPermissionLevel.Operator,
+      },
+    });
+    assert.equal(opResult.status, CustomCommandStatus.Success);
+    assert.match(opResult.message, /Rays:.*\d+\u00a77\/\[12\.\.48\]/);
+    assert.match(opResult.message, /Culled:/);
+    assert.match(opResult.message, /Cache:.*\d+%/);
+
+    const consoleResult = statusCmd.handler({ sourceEntity: undefined });
+    assert.equal(consoleResult.status, CustomCommandStatus.Success);
+    assert.match(consoleResult.message, /Rays:/);
+
+    // Switching to Spectator via playerGameModeChange must immediately un-cull without polling getGameMode()
+    playedAnimations.length = 0;
+    for (const fn of signals.playerGameModeChange) {
+      fn({ player, fromGameMode: "Survival", toGameMode: "Spectator" });
+    }
+    assert.equal(getGameModeCalls, 1, "playerGameModeChange must update cache without extra getGameMode() call");
+    assert.ok(
+      playedAnimations.some((a) => a.animName === "animation.ishiec.show"),
+      "switching to Spectator must immediately un-cull hidden mobs",
     );
   });
 });

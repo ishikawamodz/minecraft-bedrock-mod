@@ -2,225 +2,241 @@
   "namespace": "durability_viewer",
   "main_panel": {
     "type": "panel",
-    "size": [
-      "100% - 4px",
-      "100% - 4px"
-    ],
-    "$dv_use_icon|default": true,
+    "size": ["100%", "100%"],
+    "$dv_offset|default": [-6, -6],
+    "$dv_opacity|default": 0.88,
     "$dv_use_colored_text|default": true,
-    "$dv_x_offset|default": 40,
-    "$dv_y_offset|default": 40,
-    "$dv_opacity|default": 0.6,
     "controls": [
       {
-        "without_icon": {
-          "ignored": "$dv_use_icon",
+        "hotbar_host": {
           "type": "panel",
+          "anchor_from": "bottom_right",
+          "anchor_to": "bottom_right",
+          "offset": "$dv_offset",
+          "layer": 10,
+          "size": ["100%cm", "100%cm"],
+          "collection_name": "hotbar_items",
           "controls": [
-            {
-              "sp_holder": {
-                "type": "stack_panel",
-                "anchor_from": "top_left",
-                "anchor_to": "top_left",
-                "size": [
-                  "100%",
-                  "100% - 14px"
-                ],
-                "layer": 10,
-                "controls": [
-                  {
-                    "binding_y": {
-                      "type": "panel",
-                      "size": [
-                        "50%",
-                        "100%"
-                      ],
-                      "$float": 1,
-                      "property_bag": {
-                        "#by": "$dv_y_offset"
-                      },
-                      "bindings": [
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "((#by * $float) / 40)",
-                          "target_property_name": "#size_binding_y"
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "sp": {
-                      "type": "stack_panel",
-                      "orientation": "horizontal",
-                      "size": [
-                        "100%",
-                        "100%cm"
-                      ],
-                      "controls": [
-                        {
-                          "c@durability_viewer.without_icon_template": {
-                            "alpha": 0,
-                            "propagate_alpha": true
-                          }
-                        },
-                        {
-                          "fill_coords": {
-                            "type": "panel",
-                            "size": [
-                              "fill",
-                              "100%c"
-                            ],
-                            "controls": [
-                              {
-                                "holder": {
-                                  "type": "panel",
-                                  "size": [
-                                    "100%",
-                                    "100%c"
-                                  ],
-                                  "controls": [
-                                    {
-                                      "align_holder": {
-                                        "type": "panel",
-                                        "anchor_from": "left_middle",
-                                        "anchor_to": "left_middle",
-                                        "size": [
-                                          "100%",
-                                          "100%c"
-                                        ],
-                                        "controls": [
-                                          {
-                                            "c@durability_viewer.without_icon_template": {}
-                                          }
-                                        ],
-                                        "$float": 1,
-                                        "property_bag": {
-                                          "#bx": "$dv_x_offset"
-                                        },
-                                        "bindings": [
-                                          {
-                                            "binding_type": "view",
-                                            "source_property_name": "((#bx * $float) / 40)",
-                                            "target_property_name": "#size_binding_x"
-                                          }
-                                        ]
-                                      }
-                                    }
-                                  ]
-                                }
-                              }
-                            ]
-                          }
-                        }
-                      ]
-                    }
-                  }
-                ]
-              }
-            }
+            { "0@durability_viewer.slot_card": { "collection_index": 0 } },
+            { "1@durability_viewer.slot_card": { "collection_index": 1 } },
+            { "2@durability_viewer.slot_card": { "collection_index": 2 } },
+            { "3@durability_viewer.slot_card": { "collection_index": 3 } },
+            { "4@durability_viewer.slot_card": { "collection_index": 4 } },
+            { "5@durability_viewer.slot_card": { "collection_index": 5 } },
+            { "6@durability_viewer.slot_card": { "collection_index": 6 } },
+            { "7@durability_viewer.slot_card": { "collection_index": 7 } },
+            { "8@durability_viewer.slot_card": { "collection_index": 8 } }
           ]
         }
+      }
+    ]
+  },
+  "slot_card": {
+    "type": "image",
+    "texture": "textures/durability_viewer/card_frame",
+    "anchor_from": "bottom_right",
+    "anchor_to": "bottom_right",
+    "min_size": [48, 0],
+    "size": ["100%c + 10px", "100%c + 8px"],
+    "alpha": "$dv_opacity",
+    "layer": 10,
+    "bindings": [
+      {
+        "binding_name": "#item_durability_total_amount",
+        "binding_type": "collection",
+        "binding_collection_name": "hotbar_items"
       },
       {
-        "with_icon": {
-          "ignored": "(not $dv_use_icon)",
-          "type": "panel",
+        "binding_name": "#slot_selected",
+        "binding_type": "collection",
+        "binding_collection_name": "hotbar_items"
+      },
+      {
+        "binding_type": "view",
+        "source_property_name": "((#item_durability_total_amount > 0) and #slot_selected)",
+        "target_property_name": "#visible"
+      }
+    ],
+    "controls": [
+      {
+        "card_content": {
+          "type": "stack_panel",
+          "orientation": "vertical",
+          "anchor_from": "center",
+          "anchor_to": "center",
+          "size": ["100%cm", "100%c"],
+          "layer": 2,
           "controls": [
             {
-              "sp_holder": {
-                "type": "stack_panel",
-                "anchor_from": "top_left",
-                "anchor_to": "top_left",
-                "size": [
-                  "100%",
-                  "100% - 17px"
-                ],
-                "layer": 10,
+              "icon_slot": {
+                "type": "image",
+                "texture": "textures/durability_viewer/bar_fill",
+                "color": [0.06, 0.08, 0.12],
+                "alpha": 0.72,
+                "size": [18, 18],
+                "anchor_from": "top_middle",
+                "anchor_to": "top_middle",
                 "controls": [
                   {
-                    "binding_y": {
-                      "type": "panel",
-                      "size": [
-                        "100%",
-                        "100%"
-                      ],
-                      "$float": 1,
+                    "hotbar_hud_item_icon@common.item_renderer": {
+                      "size": [16, 16],
+                      "anchor_from": "center",
+                      "anchor_to": "center",
+                      "layer": 2,
+                      "$item_collection_name": "hotbar_items",
                       "property_bag": {
-                        "#by": "$dv_y_offset"
-                      },
-                      "bindings": [
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "((#by * $float) / 40)",
-                          "target_property_name": "#size_binding_y"
-                        }
-                      ]
+                        "force_update": true
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "spacer_top": {
+                "type": "panel",
+                "size": [0, 2]
+              }
+            },
+            {
+              "bar_track": {
+                "type": "panel",
+                "size": [38, 3],
+                "clips_children": true,
+                "anchor_from": "top_middle",
+                "anchor_to": "top_middle",
+                "controls": [
+                  {
+                    "bar_track_bg": {
+                      "type": "image",
+                      "texture": "textures/durability_viewer/bar_fill",
+                      "color": [0.09, 0.11, 0.15],
+                      "alpha": 0.9,
+                      "size": ["100%", "100%"],
+                      "layer": 1
                     }
                   },
                   {
-                    "sp": {
-                      "type": "stack_panel",
-                      "orientation": "horizontal",
-                      "size": [
-                        "100%",
-                        "100%cm"
+                    "bar_fill_scaler": {
+                      "type": "panel",
+                      "anchor_from": "left_middle",
+                      "anchor_to": "left_middle",
+                      "size": ["100%", "100%"],
+                      "layer": 2,
+                      "bindings": [
+                        {
+                          "binding_name": "#item_durability_current_amount",
+                          "binding_type": "collection",
+                          "binding_collection_name": "hotbar_items"
+                        },
+                        {
+                          "binding_name": "#item_durability_total_amount",
+                          "binding_type": "collection",
+                          "binding_collection_name": "hotbar_items"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "((#item_durability_current_amount * 1.0) / (#item_durability_total_amount + (#item_durability_total_amount = 0)))",
+                          "target_property_name": "#size_binding_x"
+                        }
                       ],
                       "controls": [
                         {
-                          "c@durability_viewer.with_icon_template": {
-                            "alpha": 0,
-                            "propagate_alpha": true,
-                            "$offset": [
-                              1000000000000,
-                              0
+                          "bar_tier_high": {
+                            "type": "image",
+                            "texture": "textures/durability_viewer/bar_fill",
+                            "color": [0.18, 0.92, 0.72],
+                            "size": ["100%", "100%"],
+                            "bindings": [
+                              {
+                                "binding_name": "#item_durability_current_amount",
+                                "binding_type": "collection",
+                                "binding_collection_name": "hotbar_items"
+                              },
+                              {
+                                "binding_name": "#item_durability_total_amount",
+                                "binding_type": "collection",
+                                "binding_collection_name": "hotbar_items"
+                              },
+                              {
+                                "binding_type": "view",
+                                "source_property_name": "((#item_durability_current_amount * 4) >= (#item_durability_total_amount * 3))",
+                                "target_property_name": "#visible"
+                              }
                             ]
                           }
                         },
                         {
-                          "fill_coords": {
-                            "type": "panel",
-                            "size": [
-                              "fill",
-                              "100%c"
-                            ],
-                            "controls": [
+                          "bar_tier_mid": {
+                            "type": "image",
+                            "texture": "textures/durability_viewer/bar_fill",
+                            "color": [0.56, 0.94, 0.3],
+                            "size": ["100%", "100%"],
+                            "bindings": [
                               {
-                                "holder": {
-                                  "type": "panel",
-                                  "size": [
-                                    "100%",
-                                    "100%c"
-                                  ],
-                                  "controls": [
-                                    {
-                                      "align_holder": {
-                                        "type": "panel",
-                                        "anchor_from": "left_middle",
-                                        "anchor_to": "left_middle",
-                                        "size": [
-                                          "100%",
-                                          "100%c"
-                                        ],
-                                        "controls": [
-                                          {
-                                            "c@durability_viewer.with_icon_template": {}
-                                          }
-                                        ],
-                                        "$float": 1,
-                                        "property_bag": {
-                                          "#bx": "$dv_x_offset"
-                                        },
-                                        "bindings": [
-                                          {
-                                            "binding_type": "view",
-                                            "source_property_name": "((#bx * $float) / 40)",
-                                            "target_property_name": "#size_binding_x"
-                                          }
-                                        ]
-                                      }
-                                    }
-                                  ]
-                                }
+                                "binding_name": "#item_durability_current_amount",
+                                "binding_type": "collection",
+                                "binding_collection_name": "hotbar_items"
+                              },
+                              {
+                                "binding_name": "#item_durability_total_amount",
+                                "binding_type": "collection",
+                                "binding_collection_name": "hotbar_items"
+                              },
+                              {
+                                "binding_type": "view",
+                                "source_property_name": "(((#item_durability_current_amount * 4) < (#item_durability_total_amount * 3)) and ((#item_durability_current_amount * 2) >= #item_durability_total_amount))",
+                                "target_property_name": "#visible"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "bar_tier_low": {
+                            "type": "image",
+                            "texture": "textures/durability_viewer/bar_fill",
+                            "color": [1.0, 0.72, 0.16],
+                            "size": ["100%", "100%"],
+                            "bindings": [
+                              {
+                                "binding_name": "#item_durability_current_amount",
+                                "binding_type": "collection",
+                                "binding_collection_name": "hotbar_items"
+                              },
+                              {
+                                "binding_name": "#item_durability_total_amount",
+                                "binding_type": "collection",
+                                "binding_collection_name": "hotbar_items"
+                              },
+                              {
+                                "binding_type": "view",
+                                "source_property_name": "(((#item_durability_current_amount * 2) < #item_durability_total_amount) and ((#item_durability_current_amount * 4) >= #item_durability_total_amount))",
+                                "target_property_name": "#visible"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "bar_tier_crit": {
+                            "type": "image",
+                            "texture": "textures/durability_viewer/bar_fill",
+                            "color": [1.0, 0.28, 0.28],
+                            "size": ["100%", "100%"],
+                            "bindings": [
+                              {
+                                "binding_name": "#item_durability_current_amount",
+                                "binding_type": "collection",
+                                "binding_collection_name": "hotbar_items"
+                              },
+                              {
+                                "binding_name": "#item_durability_total_amount",
+                                "binding_type": "collection",
+                                "binding_collection_name": "hotbar_items"
+                              },
+                              {
+                                "binding_type": "view",
+                                "source_property_name": "((#item_durability_current_amount * 4) < #item_durability_total_amount)",
+                                "target_property_name": "#visible"
                               }
                             ]
                           }
@@ -230,199 +246,36 @@
                   }
                 ]
               }
-            }
-          ]
-        }
-      }
-    ]
-  },
-  "without_icon_template": {
-    "type": "panel",
-    "anchor_from": "right_middle",
-    "anchor_to": "right_middle",
-    "size": [
-      "100%c",
-      14
-    ],
-    "controls": [
-      {
-        "wrapper": {
-          "type": "image",
-          "size": [
-            "100%c",
-            "100%"
-          ],
-          "alpha": 0.5,
-          "$hotbar_collection_name|default": "hotbar_items",
-          "controls": [
+            },
             {
-              "inner": {
+              "spacer_bottom": {
                 "type": "panel",
-                "size": [
-                  "100%c",
-                  "100%"
-                ],
-                "controls": [
-                  {
-                    "sp": {
-                      "type": "stack_panel",
-                      "size": [
-                        "100%c",
-                        10
-                      ],
-                      "collection_name": "$hotbar_collection_name",
-                      "offset": [
-                        0.5,
-                        0
-                      ],
-                      "controls": [
-                        {
-                          "0@durability_viewer.without_icon_grid_item": {
-                            "collection_index": 0
-                          }
-                        },
-                        {
-                          "1@durability_viewer.without_icon_grid_item": {
-                            "collection_index": 1
-                          }
-                        },
-                        {
-                          "2@durability_viewer.without_icon_grid_item": {
-                            "collection_index": 2
-                          }
-                        },
-                        {
-                          "3@durability_viewer.without_icon_grid_item": {
-                            "collection_index": 3
-                          }
-                        },
-                        {
-                          "4@durability_viewer.without_icon_grid_item": {
-                            "collection_index": 4
-                          }
-                        },
-                        {
-                          "5@durability_viewer.without_icon_grid_item": {
-                            "collection_index": 5
-                          }
-                        },
-                        {
-                          "6@durability_viewer.without_icon_grid_item": {
-                            "collection_index": 6
-                          }
-                        },
-                        {
-                          "7@durability_viewer.without_icon_grid_item": {
-                            "collection_index": 7
-                          }
-                        },
-                        {
-                          "8@durability_viewer.without_icon_grid_item": {
-                            "collection_index": 8
-                          }
-                        }
-                      ]
-                    }
-                  }
-                ]
+                "size": [0, 2]
               }
-            }
-          ]
-        }
-      }
-    ]
-  },
-  "without_icon_grid_item": {
-    "type": "panel",
-    "layer": 10,
-    "size": [
-      "100%c",
-      0
-    ],
-    "$item_collection_name": "$hotbar_collection_name",
-    "controls": [
-      {
-        "img_wrapper": {
-          "type": "image",
-          "offset": [
-            0,
-            5
-          ],
-          "size": [
-            "100%c + 7px",
-            14
-          ],
-          "texture": "textures/durability_viewer/rounded",
-          "alpha": "$dv_opacity",
-          "bindings": [
-            {
-              "binding_name": "#item_durability_total_amount",
-              "binding_type": "collection",
-              "binding_collection_name": "hotbar_items"
             },
             {
-              "binding_type": "view",
-              "source_property_name": "(#item_durability_total_amount > 0)",
-              "target_property_name": "#c1"
-            },
-            {
-              "binding_name": "#slot_selected",
-              "binding_name_override": "#c2",
-              "binding_type": "collection",
-              "binding_collection_name": "hotbar_items"
-            },
-            {
-              "binding_type": "view",
-              "source_property_name": "(#c1 and #c2)",
-              "target_property_name": "#visible"
-            }
-          ],
-          "controls": [
-            {
-              "holder": {
+              "readout_row": {
                 "type": "stack_panel",
                 "orientation": "horizontal",
-                "offset": [
-                  0.5,
-                  0
-                ],
-                "layer": 10,
-                "size": [
-                  "100%c",
-                  10
-                ],
+                "anchor_from": "top_middle",
+                "anchor_to": "top_middle",
+                "size": ["100%c", 10],
                 "controls": [
                   {
                     "current_label": {
-                      "shadow": false,
                       "type": "label",
+                      "shadow": true,
                       "text": "#text",
                       "property_bag": {
                         "#t": "$dv_use_colored_text",
-                        "#color_11": [
-                          0.3333,
-                          1,
-                          0.3333,
-                          1
-                        ],
-                        "#color_12": [
-                          0.5,
-                          1,
-                          0,
-                          1
-                        ],
-                        "#color_13": [
-                          1,
-                          1,
-                          0.3333,
-                          1
-                        ],
-                        "#color_14": [
-                          1,
-                          0.3333,
-                          0.3333,
-                          1
-                        ]
+                        "#color_1": [1.0, 1.0, 1.0, 1.0],
+                        "#color_2": [1.0, 1.0, 1.0, 1.0],
+                        "#color_3": [1.0, 1.0, 1.0, 1.0],
+                        "#color_4": [1.0, 1.0, 1.0, 1.0],
+                        "#color_11": [0.18, 0.92, 0.72, 1.0],
+                        "#color_12": [0.56, 0.94, 0.3, 1.0],
+                        "#color_13": [1.0, 0.72, 0.16, 1.0],
+                        "#color_14": [1.0, 0.28, 0.28, 1.0]
                       },
                       "bindings": [
                         {
@@ -532,17 +385,17 @@
                         },
                         {
                           "binding_type": "view",
-                          "source_property_name": "(#current < (#total / 4))",
+                          "source_property_name": "((#current * 4) < #total)",
                           "target_property_name": "#25_perc"
                         },
                         {
                           "binding_type": "view",
-                          "source_property_name": "(#current < (#total / 2))",
+                          "source_property_name": "((#current * 2) < #total)",
                           "target_property_name": "#50_perc"
                         },
                         {
                           "binding_type": "view",
-                          "source_property_name": "(#current < ((#total / 4) + (#total / 2)))",
+                          "source_property_name": "((#current * 4) < (#total * 3))",
                           "target_property_name": "#75_perc"
                         },
                         {
@@ -552,7 +405,7 @@
                         },
                         {
                           "binding_type": "view",
-                          "source_property_name": "('\u00a7z'+#current)",
+                          "source_property_name": "('\u00a7z' + #current)",
                           "target_property_name": "#text"
                         }
                       ]
@@ -561,7 +414,8 @@
                   {
                     "total_label": {
                       "type": "label",
-                      "shadow": false,
+                      "shadow": true,
+                      "color": [0.78, 0.83, 0.9],
                       "text": "#text",
                       "bindings": [
                         {
@@ -616,465 +470,9 @@
                         },
                         {
                           "binding_type": "view",
-                          "source_property_name": "('\u00a7z/'+#total)",
+                          "source_property_name": "('\u00a7z/' + #total)",
                           "target_property_name": "#text"
                         }
-                      ]
-                    }
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      }
-    ]
-  },
-  "with_icon_template": {
-    "type": "panel",
-    "anchor_from": "right_middle",
-    "anchor_to": "right_middle",
-    "size": [
-      "100%c",
-      17
-    ],
-    "$offset|default": [
-      0,
-      0
-    ],
-    "controls": [
-      {
-        "wrapper": {
-          "type": "image",
-          "offset": "$offset",
-          "size": [
-            "100%c",
-            "100%"
-          ],
-          "$hotbar_collection_name|default": "hotbar_items",
-          "controls": [
-            {
-              "inner": {
-                "type": "panel",
-                "size": [
-                  "100%c",
-                  "100%"
-                ],
-                "controls": [
-                  {
-                    "sp": {
-                      "type": "stack_panel",
-                      "size": [
-                        "100%c",
-                        10
-                      ],
-                      "collection_name": "$hotbar_collection_name",
-                      "offset": [
-                        0.5,
-                        0
-                      ],
-                      "controls": [
-                        {
-                          "0@durability_viewer.with_icon_grid_item": {
-                            "collection_index": 0
-                          }
-                        },
-                        {
-                          "1@durability_viewer.with_icon_grid_item": {
-                            "collection_index": 1
-                          }
-                        },
-                        {
-                          "2@durability_viewer.with_icon_grid_item": {
-                            "collection_index": 2
-                          }
-                        },
-                        {
-                          "3@durability_viewer.with_icon_grid_item": {
-                            "collection_index": 3
-                          }
-                        },
-                        {
-                          "4@durability_viewer.with_icon_grid_item": {
-                            "collection_index": 4
-                          }
-                        },
-                        {
-                          "5@durability_viewer.with_icon_grid_item": {
-                            "collection_index": 5
-                          }
-                        },
-                        {
-                          "6@durability_viewer.with_icon_grid_item": {
-                            "collection_index": 6
-                          }
-                        },
-                        {
-                          "7@durability_viewer.with_icon_grid_item": {
-                            "collection_index": 7
-                          }
-                        },
-                        {
-                          "8@durability_viewer.with_icon_grid_item": {
-                            "collection_index": 8
-                          }
-                        }
-                      ]
-                    }
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      }
-    ]
-  },
-  "with_icon_grid_item": {
-    "type": "panel",
-    "layer": 10,
-    "size": [
-      "100%c",
-      0
-    ],
-    "$item_collection_name": "$hotbar_collection_name",
-    "controls": [
-      {
-        "img_wrapper": {
-          "type": "image",
-          "offset": [
-            0,
-            5
-          ],
-          "size": [
-            "100%c + 7px",
-            17
-          ],
-          "texture": "textures/durability_viewer/rounded",
-          "alpha": "$dv_opacity",
-          "bindings": [
-            {
-              "binding_name": "#item_durability_total_amount",
-              "binding_type": "collection",
-              "binding_collection_name": "hotbar_items"
-            },
-            {
-              "binding_type": "view",
-              "source_property_name": "(#item_durability_total_amount > 0)",
-              "target_property_name": "#c1"
-            },
-            {
-              "binding_name": "#slot_selected",
-              "binding_name_override": "#c2",
-              "binding_type": "collection",
-              "binding_collection_name": "hotbar_items"
-            },
-            {
-              "binding_type": "view",
-              "source_property_name": "(#c1 and #c2)",
-              "target_property_name": "#visible"
-            }
-          ],
-          "controls": [
-            {
-              "holder": {
-                "type": "stack_panel",
-                "orientation": "horizontal",
-                "layer": 10,
-                "size": [
-                  "100%c",
-                  10
-                ],
-                "controls": [
-                  {
-                    "visible_icon": {
-                      "type": "stack_panel",
-                      "orientation": "horizontal",
-                      "size": [
-                        "100%c",
-                        17
-                      ],
-                      "controls": [
-                        {
-                          "padding": {
-                            "type": "panel",
-                            "size": [
-                              0.5,
-                              0
-                            ]
-                          }
-                        },
-                        {
-                          "icon_wrapper": {
-                            "type": "panel",
-                            "size": [
-                              17,
-                              17
-                            ],
-                            "controls": [
-                              {
-                                "hotbar_hud_item_icon@common.item_renderer": {
-                                  "offset": [
-                                    0,
-                                    -3.5
-                                  ],
-                                  "$item_collection_name": "$hotbar_collection_name",
-                                  "property_bag": {
-                                    "force_update": true
-                                  }
-                                }
-                              }
-                            ]
-                          }
-                        },
-                        {
-                          "padding2": {
-                            "type": "panel",
-                            "size": [
-                              4,
-                              0
-                            ]
-                          }
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "current_label": {
-                      "shadow": false,
-                      "type": "label",
-                      "text": "#text",
-                      "property_bag": {
-                        "#t": "$dv_use_colored_text",
-                        "#color_11": [
-                          0.3333,
-                          1,
-                          0.3333,
-                          1
-                        ],
-                        "#color_12": [
-                          0.5,
-                          1,
-                          0,
-                          1
-                        ],
-                        "#color_13": [
-                          1,
-                          1,
-                          0.3333,
-                          1
-                        ],
-                        "#color_14": [
-                          1,
-                          0.3333,
-                          0.3333,
-                          1
-                        ]
-                      },
-                      "bindings": [
-                        {
-                          "binding_name": "#item_durability_current_amount",
-                          "binding_type": "collection",
-                          "binding_collection_name": "hotbar_items"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#item_durability_current_amount * 1)",
-                          "target_property_name": "#c1"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(1000*((#c1>999)+(#c1>1999)+(#c1>2999)+(#c1>3999)+(#c1>4999)+(#c1>5999)+(#c1>6999)+(#c1>7999)+(#c1>8999)))",
-                          "target_property_name": "#c_1000"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#c1 - #c_1000)",
-                          "target_property_name": "#c2"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(100*((#c2>99)+(#c2>199)+(#c2>299)+(#c2>399)+(#c2>499)+(#c2>599)+(#c2>699)+(#c2>799)+(#c2>899)))",
-                          "target_property_name": "#c_100"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#c2 - #c_100)",
-                          "target_property_name": "#c3"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(10*((#c3>9)+(#c3>19)+(#c3>29)+(#c3>39)+(#c3>49)+(#c3>59)+(#c3>69)+(#c3>79)+(#c3>89)))",
-                          "target_property_name": "#c_10"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#c3 - #c_10)",
-                          "target_property_name": "#c4"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "((#c4>0)+(#c4>1)+(#c4>2)+(#c4>3)+(#c4>4)+(#c4>5)+(#c4>6)+(#c4>7)+(#c4>8))",
-                          "target_property_name": "#c_1"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#c_1000+#c_100+#c_10+#c_1)",
-                          "target_property_name": "#current"
-                        },
-                        {
-                          "binding_name": "#item_durability_total_amount",
-                          "binding_type": "collection",
-                          "binding_collection_name": "hotbar_items"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#item_durability_total_amount * 1)",
-                          "target_property_name": "#t1"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(1000*((#t1>999)+(#t1>1999)+(#t1>2999)+(#t1>3999)+(#t1>4999)+(#t1>5999)+(#t1>6999)+(#t1>7999)+(#t1>8999)))",
-                          "target_property_name": "#t_1000"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#t1 - #t_1000)",
-                          "target_property_name": "#t2"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(100*((#t2>99)+(#t2>199)+(#t2>299)+(#t2>399)+(#t2>499)+(#t2>599)+(#t2>699)+(#t2>799)+(#t2>899)))",
-                          "target_property_name": "#t_100"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#t2 - #t_100)",
-                          "target_property_name": "#t3"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(10*((#t3>9)+(#t3>19)+(#t3>29)+(#t3>39)+(#t3>49)+(#t3>59)+(#t3>69)+(#t3>79)+(#t3>89)))",
-                          "target_property_name": "#t_10"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#t3 - #t_10)",
-                          "target_property_name": "#t4"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "((#t4>0)+(#t4>1)+(#t4>2)+(#t4>3)+(#t4>4)+(#t4>5)+(#t4>6)+(#t4>7)+(#t4>8))",
-                          "target_property_name": "#t_1"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#t_1000+#t_100+#t_10+#t_1)",
-                          "target_property_name": "#total"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "((#t) * 10)",
-                          "target_property_name": "#colors_c1"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#current < (#total / 4))",
-                          "target_property_name": "#25_perc"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#current < (#total / 2))",
-                          "target_property_name": "#50_perc"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#current < ((#total / 4) + (#total / 2)))",
-                          "target_property_name": "#75_perc"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "('#color_' + (1 + #25_perc + #50_perc + #75_perc + #colors_c1))",
-                          "target_property_name": "#color"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "('\u00a7z'+#current)",
-                          "target_property_name": "#text"
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "total_label": {
-                      "type": "label",
-                      "shadow": false,
-                      "text": "#text",
-                      "bindings": [
-                        {
-                          "binding_name": "#item_durability_total_amount",
-                          "binding_type": "collection",
-                          "binding_collection_name": "hotbar_items"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#item_durability_total_amount * 1)",
-                          "target_property_name": "#t1"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(1000*((#t1>999)+(#t1>1999)+(#t1>2999)+(#t1>3999)+(#t1>4999)+(#t1>5999)+(#t1>6999)+(#t1>7999)+(#t1>8999)))",
-                          "target_property_name": "#t_1000"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#t1 - #t_1000)",
-                          "target_property_name": "#t2"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(100*((#t2>99)+(#t2>199)+(#t2>299)+(#t2>399)+(#t2>499)+(#t2>599)+(#t2>699)+(#t2>799)+(#t2>899)))",
-                          "target_property_name": "#t_100"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#t2 - #t_100)",
-                          "target_property_name": "#t3"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(10*((#t3>9)+(#t3>19)+(#t3>29)+(#t3>39)+(#t3>49)+(#t3>59)+(#t3>69)+(#t3>79)+(#t3>89)))",
-                          "target_property_name": "#t_10"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#t3 - #t_10)",
-                          "target_property_name": "#t4"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "((#t4>0)+(#t4>1)+(#t4>2)+(#t4>3)+(#t4>4)+(#t4>5)+(#t4>6)+(#t4>7)+(#t4>8))",
-                          "target_property_name": "#t_1"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "(#t_1000+#t_100+#t_10+#t_1)",
-                          "target_property_name": "#total"
-                        },
-                        {
-                          "binding_type": "view",
-                          "source_property_name": "('\u00a7z/'+#total)",
-                          "target_property_name": "#text"
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "end_padding": {
-                      "type": "panel",
-                      "size": [
-                        -0.5,
-                        0
                       ]
                     }
                   }

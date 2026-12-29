@@ -32,7 +32,7 @@ describe("packs/durability-viewer/rp — Vibrant Visuals PBR & surgical HUD asse
   it("keeps ui/hud_screen.json strictly surgical and conflict-free with better-chat and java-saturation", () => {
     const hudPath = path.join(RP_DIR, "ui", "hud_screen.json");
     const raw = fs.readFileSync(hudPath, "utf8");
-    assert.ok(Buffer.byteLength(raw, "utf8") < 8192, "hud_screen.json must be < 8 KB");
+    assert.ok(Buffer.byteLength(raw, "utf8") < 1024, "hud_screen.json must be < 1 KB");
     assert.equal(raw.includes("\r"), false, "hud_screen.json must use LF line endings");
 
     const hud = parseJsonc(raw, hudPath);
@@ -43,39 +43,115 @@ describe("packs/durability-viewer/rp — Vibrant Visuals PBR & surgical HUD asse
     assert.equal(fs.existsSync(path.join(RP_DIR, "ui", "_global_variables.json")), false);
   });
 
-  it("wires _ui_defs.json, textures_list.json, 9-slice metadata, and valid PNG assets cleanly", () => {
+  it("wires _ui_defs.json, textures_list.json, 9-slice card_frame + bar_fill, and removes legacy rounded assets", () => {
     const uiDefsPath = path.join(RP_DIR, "ui", "_ui_defs.json");
     const uiDefs = parseJsonc(fs.readFileSync(uiDefsPath, "utf8"), uiDefsPath);
     assert.deepEqual(uiDefs.ui_defs, ["ui/durability_viewer/durability_hud.json"]);
 
+    const texturesListPath = path.join(RP_DIR, "textures", "textures_list.json");
+    const texturesList = parseJsonc(fs.readFileSync(texturesListPath, "utf8"), texturesListPath);
+    assert.deepEqual(texturesList, [
+      "textures/durability_viewer/bar_fill",
+      "textures/durability_viewer/card_frame",
+    ]);
+
+    const texDir = path.join(RP_DIR, "textures", "durability_viewer");
+    assert.equal(fs.existsSync(path.join(texDir, "rounded.png")), false, "legacy rounded.png must be removed");
+    assert.equal(fs.existsSync(path.join(texDir, "rounded.json")), false, "legacy rounded.json must be removed");
+
+    const iconCheck = validatePngFile(path.join(RP_DIR, "pack_icon.png"));
+    assert.equal(iconCheck.ok, true, iconCheck.error);
+
+    const cardFramePng = path.join(texDir, "card_frame.png");
+    const cardFrameCheck = validatePngFile(cardFramePng);
+    assert.equal(cardFrameCheck.ok, true, cardFrameCheck.error);
+    const cardBuf = fs.readFileSync(cardFramePng);
+    assert.equal(cardBuf.readUInt32BE(16), 12, "card_frame.png width must be 12");
+    assert.equal(cardBuf.readUInt32BE(20), 12, "card_frame.png height must be 12");
+
+    const barFillPng = path.join(texDir, "bar_fill.png");
+    const barFillCheck = validatePngFile(barFillPng);
+    assert.equal(barFillCheck.ok, true, barFillCheck.error);
+    const barBuf = fs.readFileSync(barFillPng);
+    assert.equal(barBuf.readUInt32BE(16), 2, "bar_fill.png width must be 2");
+    assert.equal(barBuf.readUInt32BE(20), 2, "bar_fill.png height must be 2");
+
+    const nineslicePath = path.join(texDir, "card_frame.json");
+    const nineslice = parseJsonc(fs.readFileSync(nineslicePath, "utf8"), nineslicePath);
+    assert.equal(nineslice.nineslice_size, 3);
+    assert.deepEqual(nineslice.base_size, [12, 12]);
+  });
+
+  it("uses a single-pass bottom-right vertical card with 4-tier mini bar, shadowed labels, and zero offscreen twin", () => {
     const durHudPath = path.join(RP_DIR, "ui", "durability_viewer", "durability_hud.json");
     const durHudRaw = fs.readFileSync(durHudPath, "utf8");
-    assert.equal(durHudRaw.includes("\r"), false);
+    assert.equal(durHudRaw.includes("\r"), false, "durability_hud.json must use LF");
     assert.equal(
       [...durHudRaw].every((ch) => ch.charCodeAt(0) <= 127),
       true,
       "durability_hud.json must be strictly 7-bit ASCII",
     );
+    assert.equal(durHudRaw.includes("1000000000000"), false, "must eliminate offscreen duplicate twin");
+    assert.equal(durHudRaw.includes("without_icon"), false, "must eliminate unused without_icon branch");
+    assert.equal(durHudRaw.includes("textures/durability_viewer/rounded"), false);
+    assert.equal(durHudRaw.includes("textures/durability_viewer/card_frame"), true);
+    assert.equal(durHudRaw.includes("textures/durability_viewer/bar_fill"), true);
+
     const durHud = parseJsonc(durHudRaw, durHudPath);
     assert.equal(durHud.namespace, "durability_viewer");
-    assert.equal(durHudRaw.includes("textures/ui/rounded"), false);
-    assert.equal(durHudRaw.includes("textures/durability_viewer/rounded"), true);
+    assert.deepEqual(durHud.main_panel["$dv_offset|default"], [-6, -6]);
+    assert.equal(durHud.main_panel["$dv_opacity|default"], 0.88);
 
-    const texturesListPath = path.join(RP_DIR, "textures", "textures_list.json");
-    const texturesList = parseJsonc(fs.readFileSync(texturesListPath, "utf8"), texturesListPath);
-    assert.deepEqual(texturesList, ["textures/durability_viewer/rounded"]);
+    const host = durHud.main_panel.controls[0].hotbar_host;
+    assert.equal(host.anchor_from, "bottom_right");
+    assert.equal(host.anchor_to, "bottom_right");
+    assert.equal(host.collection_name, "hotbar_items");
+    assert.equal(host.controls.length, 9);
+    for (let i = 0; i < 9; i++) {
+      const entry = Object.values(host.controls[i])[0];
+      assert.equal(entry.collection_index, i);
+    }
 
-    const iconCheck = validatePngFile(path.join(RP_DIR, "pack_icon.png"));
-    assert.equal(iconCheck.ok, true, iconCheck.error);
-    const roundedCheck = validatePngFile(
-      path.join(RP_DIR, "textures", "durability_viewer", "rounded.png"),
+    const slotCard = durHud.slot_card;
+    assert.equal(slotCard.texture, "textures/durability_viewer/card_frame");
+    assert.deepEqual(slotCard.min_size, [48, 0]);
+    assert.deepEqual(slotCard.size, ["100%c + 10px", "100%c + 8px"]);
+    assert.equal(slotCard.alpha, "$dv_opacity");
+    const cardVisBinding = slotCard.bindings.find((b) => b.target_property_name === "#visible");
+    assert.equal(
+      cardVisBinding?.source_property_name,
+      "((#item_durability_total_amount > 0) and #slot_selected)",
     );
-    assert.equal(roundedCheck.ok, true, roundedCheck.error);
 
-    const nineslicePath = path.join(RP_DIR, "textures", "durability_viewer", "rounded.json");
-    const nineslice = parseJsonc(fs.readFileSync(nineslicePath, "utf8"), nineslicePath);
-    assert.equal(nineslice.nineslice_size, 1);
-    assert.deepEqual(nineslice.base_size, [3, 3]);
+    const content = slotCard.controls[0].card_content;
+    assert.equal(content.type, "stack_panel");
+    assert.equal(content.orientation, "vertical");
+
+    const barTrack = content.controls.find((c) => "bar_track" in c).bar_track;
+    assert.deepEqual(barTrack.size, [38, 3]);
+    assert.equal(barTrack.clips_children, true);
+
+    const scaler = barTrack.controls.find((c) => "bar_fill_scaler" in c).bar_fill_scaler;
+    const sizeBinding = scaler.bindings.find((b) => b.target_property_name === "#size_binding_x");
+    assert.equal(
+      sizeBinding?.source_property_name,
+      "((#item_durability_current_amount * 1.0) / (#item_durability_total_amount + (#item_durability_total_amount = 0)))",
+    );
+
+    const tierColors = scaler.controls.map((c) => Object.values(c)[0].color);
+    assert.deepEqual(tierColors, [
+      [0.18, 0.92, 0.72],
+      [0.56, 0.94, 0.3],
+      [1.0, 0.72, 0.16],
+      [1.0, 0.28, 0.28],
+    ]);
+
+    const readoutRow = content.controls.find((c) => "readout_row" in c).readout_row;
+    const currentLabel = readoutRow.controls.find((c) => "current_label" in c).current_label;
+    const totalLabel = readoutRow.controls.find((c) => "total_label" in c).total_label;
+    assert.equal(currentLabel.shadow, true);
+    assert.equal(totalLabel.shadow, true);
+    assert.deepEqual(totalLabel.color, [0.78, 0.83, 0.9]);
   });
 
   it("evaluates digit-extraction bindings top-to-bottom so #c2/#c3/#c4 and #t2/#t3/#t4 are defined before use", () => {
@@ -119,6 +195,6 @@ describe("packs/durability-viewer/rp — Vibrant Visuals PBR & surgical HUD asse
     }
 
     walk(durHud, "durability_hud");
-    assert.equal(checkedChains, 6, "expected 6 digit-extraction chains across both icon modes");
+    assert.equal(checkedChains, 3, "expected 3 digit-extraction chains in single-pass vertical card");
   });
 });
