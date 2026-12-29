@@ -506,31 +506,31 @@ export class OcclusionEngine {
           if (!player?.isValid) {
             continue;
           }
-          let state = this.watching.get(player.id);
-          if (!state) {
-            state = {
-              mobs: new Map(),
-              list: [],
-              soon: [],
-              front: new WallCache(),
-              back: new WallCache(),
-              next: 0,
-              hold: 0,
-              turn: this.watching.size,
-              dim: null,
-              eye: null,
-              dir: null,
-              moving: false,
-              backEye: null,
-              backDir: null,
-              backSpot: null,
-              isSpectator: isSpectatorGameMode(player.getGameMode()),
-              lastGmReconcileTick: now,
-            };
-            this.watching.set(player.id, state);
-          }
-
           try {
+            let state = this.watching.get(player.id);
+            if (!state) {
+              state = {
+                mobs: new Map(),
+                list: [],
+                soon: [],
+                front: new WallCache(),
+                back: new WallCache(),
+                next: 0,
+                hold: 0,
+                turn: this.watching.size,
+                dim: null,
+                eye: null,
+                dir: null,
+                moving: false,
+                backEye: null,
+                backDir: null,
+                backSpot: null,
+                isSpectator: isSpectatorGameMode(player.getGameMode()),
+                lastGmReconcileTick: now,
+              };
+              this.watching.set(player.id, state);
+            }
+
             this.updatePlayerLook(player, state, now);
             const share = this.budget.left - Math.floor(this.budget.left / (players.length - n));
 

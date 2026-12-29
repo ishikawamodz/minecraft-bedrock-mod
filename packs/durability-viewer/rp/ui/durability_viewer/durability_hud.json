@@ -60,11 +60,10 @@
     "controls": [
       {
         "card_content": {
-          "type": "stack_panel",
-          "orientation": "vertical",
+          "type": "panel",
           "anchor_from": "center",
           "anchor_to": "center",
-          "size": ["100%cm", "100%c"],
+          "size": ["100%cm", 35],
           "layer": 2,
           "controls": [
             {
@@ -76,6 +75,7 @@
                 "size": [18, 18],
                 "anchor_from": "top_middle",
                 "anchor_to": "top_middle",
+                "offset": [0, 0],
                 "controls": [
                   {
                     "hotbar_hud_item_icon@common.item_renderer": {
@@ -93,18 +93,13 @@
               }
             },
             {
-              "spacer_top": {
-                "type": "panel",
-                "size": [0, 2]
-              }
-            },
-            {
               "bar_track": {
                 "type": "panel",
                 "size": [38, 3],
                 "clips_children": true,
                 "anchor_from": "top_middle",
                 "anchor_to": "top_middle",
+                "offset": [0, 20],
                 "controls": [
                   {
                     "bar_track_bg": {
@@ -160,7 +155,7 @@
                               },
                               {
                                 "binding_type": "view",
-                                "source_property_name": "((#item_durability_current_amount * 4) >= (#item_durability_total_amount * 3))",
+                                "source_property_name": "(not ((#item_durability_current_amount * 4) < (#item_durability_total_amount * 3)))",
                                 "target_property_name": "#visible"
                               }
                             ]
@@ -185,7 +180,7 @@
                               },
                               {
                                 "binding_type": "view",
-                                "source_property_name": "(((#item_durability_current_amount * 4) < (#item_durability_total_amount * 3)) and ((#item_durability_current_amount * 2) >= #item_durability_total_amount))",
+                                "source_property_name": "(((#item_durability_current_amount * 4) < (#item_durability_total_amount * 3)) and (not ((#item_durability_current_amount * 2) < #item_durability_total_amount)))",
                                 "target_property_name": "#visible"
                               }
                             ]
@@ -210,7 +205,7 @@
                               },
                               {
                                 "binding_type": "view",
-                                "source_property_name": "(((#item_durability_current_amount * 2) < #item_durability_total_amount) and ((#item_durability_current_amount * 4) >= #item_durability_total_amount))",
+                                "source_property_name": "(((#item_durability_current_amount * 2) < #item_durability_total_amount) and (not ((#item_durability_current_amount * 4) < #item_durability_total_amount)))",
                                 "target_property_name": "#visible"
                               }
                             ]
@@ -248,17 +243,12 @@
               }
             },
             {
-              "spacer_bottom": {
-                "type": "panel",
-                "size": [0, 2]
-              }
-            },
-            {
               "readout_row": {
                 "type": "stack_panel",
                 "orientation": "horizontal",
                 "anchor_from": "top_middle",
                 "anchor_to": "top_middle",
+                "offset": [0, 25],
                 "size": ["100%c", 10],
                 "controls": [
                   {

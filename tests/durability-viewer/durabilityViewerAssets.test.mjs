@@ -124,11 +124,16 @@ describe("packs/durability-viewer/rp — Vibrant Visuals PBR & surgical HUD asse
     );
 
     const content = slotCard.controls[0].card_content;
-    assert.equal(content.type, "stack_panel");
-    assert.equal(content.orientation, "vertical");
+    assert.equal(content.type, "panel");
+    assert.deepEqual(content.size, ["100%cm", 35]);
+    assert.equal(content.controls.some((c) => "spacer_top" in c || "spacer_bottom" in c), false);
+
+    const iconSlot = content.controls.find((c) => "icon_slot" in c).icon_slot;
+    assert.deepEqual(iconSlot.offset, [0, 0]);
 
     const barTrack = content.controls.find((c) => "bar_track" in c).bar_track;
     assert.deepEqual(barTrack.size, [38, 3]);
+    assert.deepEqual(barTrack.offset, [0, 20]);
     assert.equal(barTrack.clips_children, true);
 
     const scaler = barTrack.controls.find((c) => "bar_fill_scaler" in c).bar_fill_scaler;
@@ -147,11 +152,35 @@ describe("packs/durability-viewer/rp — Vibrant Visuals PBR & surgical HUD asse
     ]);
 
     const readoutRow = content.controls.find((c) => "readout_row" in c).readout_row;
+    assert.deepEqual(readoutRow.offset, [0, 25]);
     const currentLabel = readoutRow.controls.find((c) => "current_label" in c).current_label;
     const totalLabel = readoutRow.controls.find((c) => "total_label" in c).total_label;
     assert.equal(currentLabel.shadow, true);
     assert.equal(totalLabel.shadow, true);
     assert.deepEqual(totalLabel.color, [0.78, 0.83, 0.9]);
+
+    function assertValidJsonUiOperators(node, pathLabel) {
+      if (Array.isArray(node)) {
+        node.forEach((item, idx) => assertValidJsonUiOperators(item, `${pathLabel}[${idx}]`));
+        return;
+      }
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node.bindings)) {
+        for (const binding of node.bindings) {
+          if (typeof binding?.source_property_name === "string") {
+            assert.equal(
+              />=|<=/.test(binding.source_property_name),
+              false,
+              `${pathLabel}: invalid Bedrock JSON-UI operator (>= or <=) in ${binding.source_property_name}`,
+            );
+          }
+        }
+      }
+      for (const [k, v] of Object.entries(node)) {
+        assertValidJsonUiOperators(v, `${pathLabel}.${k}`);
+      }
+    }
+    assertValidJsonUiOperators(durHud, "durability_hud");
   });
 
   it("evaluates digit-extraction bindings top-to-bottom so #c2/#c3/#c4 and #t2/#t3/#t4 are defined before use", () => {
