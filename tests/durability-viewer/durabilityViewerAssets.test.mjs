@@ -103,6 +103,9 @@ describe("packs/durability-viewer/rp — Vibrant Visuals PBR & surgical HUD asse
     assert.equal(durHud.main_panel["$dv_opacity|default"], 0.88);
 
     const host = durHud.main_panel.controls[0].hotbar_host;
+    assert.equal(host.type, "collection_panel");
+    assert.deepEqual(host.size, ["100%", "100%"]);
+    assert.equal("offset" in host, false, "offset must be moved from hotbar_host onto slot_card");
     assert.equal(host.anchor_from, "bottom_right");
     assert.equal(host.anchor_to, "bottom_right");
     assert.equal(host.collection_name, "hotbar_items");
@@ -114,6 +117,9 @@ describe("packs/durability-viewer/rp — Vibrant Visuals PBR & surgical HUD asse
 
     const slotCard = durHud.slot_card;
     assert.equal(slotCard.texture, "textures/durability_viewer/card_frame");
+    assert.equal(slotCard.anchor_from, "bottom_right");
+    assert.equal(slotCard.anchor_to, "bottom_right");
+    assert.equal(slotCard.offset, "$dv_offset");
     assert.deepEqual(slotCard.min_size, [48, 0]);
     assert.deepEqual(slotCard.size, ["100%c + 10px", "100%c + 8px"]);
     assert.equal(slotCard.alpha, "$dv_opacity");
@@ -137,6 +143,11 @@ describe("packs/durability-viewer/rp — Vibrant Visuals PBR & surgical HUD asse
     assert.equal(barTrack.clips_children, true);
 
     const scaler = barTrack.controls.find((c) => "bar_fill_scaler" in c).bar_fill_scaler;
+    assert.equal(scaler.use_anchored_offset, true);
+    assert.deepEqual(scaler.property_bag, {
+      "#size_binding_x": 1.0,
+      "#size_binding_y": 1.0,
+    });
     const sizeBinding = scaler.bindings.find((b) => b.target_property_name === "#size_binding_x");
     assert.equal(
       sizeBinding?.source_property_name,

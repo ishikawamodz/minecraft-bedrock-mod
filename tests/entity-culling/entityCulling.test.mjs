@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   CULLABLE_ENTITY_IDS,
+  INITIAL_RAYS,
   MAX_RAYS,
   MAX_TRANSPARENT_STEPS,
   MAX_WALL_CACHE_ENTRIES,
@@ -636,5 +637,91 @@ describe("packs/entity-culling BP runtime hardening, spectator caching, and /ec:
       playedAnimations.some((a) => a.animName === "animation.ishiec.show"),
       "switching to Spectator must immediately un-cull hidden mobs",
     );
+  });
+
+  it("resets idle window accounting on 0-player ticks so rays stays at INITIAL_RAYS on join and updates after 40 active ticks", async () => {
+    const { OcclusionEngine } = await import(
+      "../../packs/entity-culling/bp/scripts/runtime/cullingEngine.js"
+    );
+    const mock = globalThis.__MOCK_EC_MC_SERVER__;
+    let idleIntervalFn = null;
+    let tick = 1;
+    let players = [];
+
+    mock.system.runInterval = (fn) => {
+      idleIntervalFn = fn;
+      return 2;
+    };
+    Object.defineProperty(mock.system, "currentTick", {
+      get: () => tick,
+      configurable: true,
+    });
+    mock.world.getPlayers = () => players;
+
+    const origDateNow = Date.now;
+    let fakeNow = 100000;
+    Date.now = () => fakeNow;
+
+    try {
+      const engine = new OcclusionEngine();
+      engine.start();
+      assert.ok(idleIntervalFn, "engine.start() must register tick interval");
+      assert.equal(engine.rays, INITIAL_RAYS);
+      assert.equal(engine.windowTicks, 0);
+
+      // Simulate 0-player idle ticks across a multi-second gap
+      players = [];
+      for (let t = 1; t < 40; t++) {
+        tick = t;
+        fakeNow += 500;
+        idleIntervalFn();
+      }
+      assert.equal(engine.rays, INITIAL_RAYS);
+      assert.equal(engine.since, 0);
+      assert.equal(engine.spent, 0);
+      assert.equal(engine.windowTicks, 0);
+
+      // Player joins after a 15-second idle gap on tick 40 (multiple of 40)
+      fakeNow += 15000;
+      const idleDim = {
+        id: "minecraft:overworld",
+        getEntities: () => [],
+        getBlockFromRay: () => undefined,
+      };
+      players = [
+        {
+          id: "ec-idle-p1",
+          isValid: true,
+          dimension: idleDim,
+          getHeadLocation: () => ({ x: 0, y: 65, z: 0 }),
+          getViewDirection: () => ({ x: 1, y: 0, z: 0 }),
+          getGameMode: () => "Survival",
+        },
+      ];
+
+      // Active tick 1 (tick 40): rays must stay at INITIAL_RAYS (neither falsely drop nor spike)
+      tick = 40;
+      idleIntervalFn();
+      assert.equal(engine.rays, INITIAL_RAYS, "rays must stay at INITIAL_RAYS on tick 1 after idle gap");
+      assert.equal(engine.windowTicks, 1);
+
+      // Active ticks 2..39 (normal 50ms/tick): rays must remain unchanged until 40 active ticks complete
+      for (let i = 2; i < 40; i++) {
+        tick += 1;
+        fakeNow += 50;
+        idleIntervalFn();
+      }
+      assert.equal(engine.rays, INITIAL_RAYS, "rays must remain at INITIAL_RAYS before 40 active ticks");
+      assert.equal(engine.windowTicks, 39);
+
+      // Active tick 40: full 40-tick window completes -> computeNextRayBudget updates rays and resets windowTicks
+      tick += 1;
+      fakeNow += 50;
+      idleIntervalFn();
+      assert.ok(engine.rays > INITIAL_RAYS, "rays must update normally once 40 healthy active ticks complete");
+      assert.equal(engine.windowTicks, 0);
+    } finally {
+      Date.now = origDateNow;
+    }
   });
 });

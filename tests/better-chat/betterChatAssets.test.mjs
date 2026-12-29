@@ -46,6 +46,12 @@ describe("packs/better-chat/rp — Vibrant Visuals PBR & surgical HUD assets", (
     assert.equal("hud_actionbar_text" in hud, false);
     assert.equal("hud_title_text_factory" in hud, false);
     assert.equal(fs.existsSync(path.join(RP_DIR, "ui", "_global_variables.json")), false);
+
+    const bottomCall = hud.root_panel.modifications[0].value[0]["bc_main_panel_bottom@better_chat.main_panel_bottom"];
+    const topCall = hud["root_panel/chat_stack"].modifications[0].value[0]["bc_main_panel_top@better_chat.main_panel_top"];
+    assert.equal(bottomCall?.["$bc_bottom_chat"], true);
+    assert.equal(topCall?.["$bc_bottom_chat"], true);
+    assert.equal(topCall?.ignored, true);
   });
 
   it("wires _ui_defs.json, textures_list.json, 9-slice metadata, and valid PNG assets cleanly", () => {
@@ -65,6 +71,24 @@ describe("packs/better-chat/rp — Vibrant Visuals PBR & surgical HUD assets", (
     assert.equal(chatHud.namespace, "better_chat");
     assert.equal(chatHudRaw.includes("textures/ui/white"), false);
     assert.equal(chatHudRaw.includes("textures/better_chat/white"), true);
+
+    // main_panel_bottom and main_panel_top must NOT self-ignore on a variable defined on the same control
+    assert.equal("ignored" in chatHud.main_panel_bottom, false);
+    assert.equal("ignored" in chatHud.main_panel_top, false);
+    assert.equal(chatHud.main_panel_bottom["$bc_bottom_chat|default"], true);
+    assert.equal(chatHud.main_panel_top["$bc_bottom_chat|default"], true);
+    assert.equal(chatHud.main_panel_bottom.controls[0].bottom_wrapper.ignored, "(not $bc_bottom_chat)");
+    assert.equal(chatHud.main_panel_top.controls[0].top_wrapper.ignored, "$bc_bottom_chat");
+
+    // Both animated and static chat_text_label controls define $chat_text_color|default
+    const animLabel =
+      chatHud.chat_grid_item.controls[0].chat_grid_item_container.controls[0].bc_chat_bindings_holder.controls[0].bg
+        .controls[1].chat_label_panel.controls[0].chat_text_label;
+    const staticLabel =
+      chatHud.chat_grid_item_without_anims.controls[0].bc_chat_bindings_holder.controls[0].bg.controls[1]
+        .chat_label_panel.controls[0].chat_text_label;
+    assert.deepEqual(animLabel["$chat_text_color|default"], [1.0, 1.0, 1.0]);
+    assert.deepEqual(staticLabel["$chat_text_color|default"], [1.0, 1.0, 1.0]);
 
     const texturesListPath = path.join(RP_DIR, "textures", "textures_list.json");
     const texturesList = parseJsonc(fs.readFileSync(texturesListPath, "utf8"), texturesListPath);

@@ -10,7 +10,9 @@
         "operation": "insert_front",
         "value": [
           {
-            "bc_main_panel_bottom@better_chat.main_panel_bottom": {}
+            "bc_main_panel_bottom@better_chat.main_panel_bottom": {
+              "$bc_bottom_chat": true
+            }
           }
         ]
       }
@@ -23,7 +25,10 @@
         "operation": "insert_back",
         "value": [
           {
-            "bc_main_panel_top@better_chat.main_panel_top": {}
+            "bc_main_panel_top@better_chat.main_panel_top": {
+              "$bc_bottom_chat": true,
+              "ignored": true
+            }
           }
         ]
       }

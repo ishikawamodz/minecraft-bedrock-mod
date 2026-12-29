@@ -9,12 +9,11 @@
     "controls": [
       {
         "hotbar_host": {
-          "type": "panel",
+          "type": "collection_panel",
           "anchor_from": "bottom_right",
           "anchor_to": "bottom_right",
-          "offset": "$dv_offset",
           "layer": 10,
-          "size": ["100%cm", "100%cm"],
+          "size": ["100%", "100%"],
           "collection_name": "hotbar_items",
           "controls": [
             { "0@durability_viewer.slot_card": { "collection_index": 0 } },
@@ -36,6 +35,7 @@
     "texture": "textures/durability_viewer/card_frame",
     "anchor_from": "bottom_right",
     "anchor_to": "bottom_right",
+    "offset": "$dv_offset",
     "min_size": [48, 0],
     "size": ["100%c + 10px", "100%c + 8px"],
     "alpha": "$dv_opacity",
@@ -117,7 +117,12 @@
                       "anchor_from": "left_middle",
                       "anchor_to": "left_middle",
                       "size": ["100%", "100%"],
+                      "use_anchored_offset": true,
                       "layer": 2,
+                      "property_bag": {
+                        "#size_binding_x": 1.0,
+                        "#size_binding_y": 1.0
+                      },
                       "bindings": [
                         {
                           "binding_name": "#item_durability_current_amount",
