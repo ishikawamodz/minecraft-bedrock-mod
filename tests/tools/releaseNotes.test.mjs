@@ -531,7 +531,7 @@ describe(".github/workflows/release.yml — workflow hygiene & security checks",
     assert.match(yaml, /npm run release:prepare/);
     assert.match(yaml, /sha256sum -c SHA256SUMS\.txt/);
     assert.match(yaml, /wc -l < dist\/SHA256SUMS\.txt/);
-    assert.match(yaml, /\$\{#assets\[@\]\} < 13/);
+    assert.match(yaml, /\$\{#assets\[@\]\} < 14/);
     assert.match(yaml, /gh release view/);
     assert.match(yaml, /gh release edit/);
     assert.match(yaml, /gh release upload/);

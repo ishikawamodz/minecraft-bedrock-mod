@@ -33,6 +33,7 @@ import {
   vecSub,
 } from "./core/occlusionLogic.js";
 
+const GATHER_EXCLUDE_TYPES_ARG = [...GATHER_EXCLUDE_TYPES];
 const watching = new Map();
 const budget = { left: 0 };
 let rays = INITIAL_RAYS;
@@ -190,7 +191,7 @@ function gatherMobs(player, state, eye) {
   const candidates = player.dimension.getEntities({
     location: eye,
     maxDistance: FAR,
-    excludeTypes: GATHER_EXCLUDE_TYPES,
+    excludeTypes: GATHER_EXCLUDE_TYPES_ARG,
   });
   for (const entity of candidates) {
     if (!CULLABLE_ENTITY_IDS.has(entity.typeId)) {
@@ -380,9 +381,13 @@ function recheckStaleWalls(player, state, now) {
   }
 }
 
-function wakeNear(location) {
+function wakeNear(dimId, location) {
   for (const state of watching.values()) {
-    if (state.eye && vecLen(vecSub(location, state.eye)) < FAR + 8) {
+    if (
+      state.eye &&
+      (!dimId || state.dim === dimId) &&
+      vecLen(vecSub(location, state.eye)) < FAR + 8
+    ) {
       invalidateWalls(state);
     }
   }
@@ -391,22 +396,24 @@ function wakeNear(location) {
 function startOcclusionEngine() {
   since = Date.now();
 
-  world.afterEvents.playerBreakBlock.subscribe(({ block }) => {
+  world.afterEvents.playerBreakBlock.subscribe((event) => {
+    const block = event.block;
     if (block?.location) {
-      wakeNear(block.location);
+      wakeNear(event.dimension?.id ?? block.dimension?.id ?? null, block.location);
     }
   });
 
   world.afterEvents.explosion.subscribe((event) => {
     const first = event.getImpactedBlocks()[0];
     if (first?.location) {
-      wakeNear(first.location);
+      wakeNear(event.dimension?.id ?? first.dimension?.id ?? null, first.location);
     }
   });
 
-  world.afterEvents.pistonActivate.subscribe(({ block }) => {
+  world.afterEvents.pistonActivate.subscribe((event) => {
+    const block = event.block;
     if (block?.location) {
-      wakeNear(block.location);
+      wakeNear(event.dimension?.id ?? block.dimension?.id ?? null, block.location);
     }
   });
 

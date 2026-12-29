@@ -336,12 +336,13 @@ export function evaluatePistonActivation({
 
 /**
  * Evaluates an explosion against the per-chunk sliding-window cascade throttle
- * (`> 10` explosions in 20 ticks cancels the explosion).
+ * (`> 10` explosions in 20 ticks cancels the explosion). Falls back to a
+ * dimension-scoped `${dimId}:global` window key when `location` is null/unavailable.
  *
  * @param {{
  *   tracker: SlidingWindowCounter,
  *   dimId: string,
- *   location: { x: number, y: number, z: number },
+ *   location: { x: number, y: number, z: number } | null,
  *   nowTick: number,
  *   windowTicks?: number,
  *   maxAllowed?: number,
@@ -356,7 +357,10 @@ export function evaluateExplosionCascade({
   windowTicks = EXPLOSION_WINDOW_TICKS,
   maxAllowed = EXPLOSION_MAX_PER_WINDOW,
 }) {
-  const key = makeChunkKey(dimId, location.x, location.z);
+  const key =
+    location && Number.isFinite(location.x) && Number.isFinite(location.z)
+      ? makeChunkKey(dimId, location.x, location.z)
+      : `${dimId}:global`;
   const count = tracker.record(key, nowTick, windowTicks);
   return {
     cancel: count > maxAllowed,
