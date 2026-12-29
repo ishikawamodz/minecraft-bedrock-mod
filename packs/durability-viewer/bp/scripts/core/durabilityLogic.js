@@ -7,6 +7,8 @@
  */
 
 export const POLL_INTERVAL_TICKS = 4;
+export const FLUSH_INTERVAL_TICKS = 2;
+export const SPAWN_REHYDRATE_DELAY_TICKS = 40;
 
 export const SLOT_SPECS = Object.freeze([
   Object.freeze({ key: "Offhand", tag: "!dvO:" }),
@@ -280,7 +282,7 @@ export function readEquipmentSlotDurability(equippable, equipmentSlot) {
 }
 
 const TITLE_DISPLAY_OPTIONS = Object.freeze({
-  stayDuration: 0,
+  stayDuration: 4,
   fadeInDuration: 0,
   fadeOutDuration: 0,
 });
@@ -289,7 +291,7 @@ const TITLE_DISPLAY_OPTIONS = Object.freeze({
  * Creates and starts the Durability Viewer runtime controller using injected Bedrock APIs.
  *
  * @param {{
- *   systemApi: { runInterval: Function, clearRun: Function },
+ *   systemApi: { runInterval: Function, clearRun: Function, runTimeout?: Function },
  *   worldApi: { getAllPlayers: Function, afterEvents: any },
  *   equipmentSlots: Record<string, any>
  * }} deps
@@ -297,6 +299,8 @@ const TITLE_DISPLAY_OPTIONS = Object.freeze({
 export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots }) {
   /** @type {Map<string, PlayerDurabilityState>} */
   const playerStates = new Map();
+  /** @type {Map<string, number>} */
+  const rehydrateTimers = new Map();
   /** @type {number | null} */
   let flushIntervalId = null;
 
@@ -312,6 +316,30 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
       playerStates.set(playerId, state);
     }
     return state;
+  }
+
+  function clearPlayerRehydrateTimer(playerId) {
+    const timerId = rehydrateTimers.get(playerId);
+    if (timerId === undefined) {
+      return;
+    }
+    rehydrateTimers.delete(playerId);
+    try {
+      systemApi.clearRun(timerId);
+    } catch {
+      // Ignore already-cleared timeout handles
+    }
+  }
+
+  function clearAllRehydrateTimers() {
+    for (const timerId of rehydrateTimers.values()) {
+      try {
+        systemApi.clearRun(timerId);
+      } catch {
+        // Ignore already-cleared timeout handles
+      }
+    }
+    rehydrateTimers.clear();
   }
 
   function hasAnyPendingQueue() {
@@ -349,6 +377,7 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
 
     if (players.length === 0) {
       playerStates.clear();
+      clearAllRehydrateTimers();
       stopFlushIfIdle();
       return;
     }
@@ -385,6 +414,7 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
     for (const trackedId of playerStates.keys()) {
       if (!onlineIds.has(trackedId)) {
         playerStates.delete(trackedId);
+        clearPlayerRehydrateTimer(trackedId);
       }
     }
 
@@ -400,7 +430,7 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
     if (!hasAnyPendingQueue()) {
       return;
     }
-    flushIntervalId = systemApi.runInterval(flushOneTick, 1);
+    flushIntervalId = systemApi.runInterval(flushOneTick, FLUSH_INTERVAL_TICKS);
   }
 
   function pollPlayer(player) {
@@ -442,6 +472,9 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
         playerStates.clear();
         stopFlushIfIdle();
       }
+      if (rehydrateTimers.size > 0) {
+        clearAllRehydrateTimers();
+      }
       return;
     }
 
@@ -463,10 +496,27 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
     if (!player || !player.isValid) {
       return;
     }
-    const state = getOrCreateState(player.id);
+    const playerId = player.id;
+    clearPlayerRehydrateTimer(playerId);
+    const state = getOrCreateState(playerId);
     state.reset();
     if (pollPlayer(player)) {
       ensureFlushRunning();
+    }
+
+    if (typeof systemApi.runTimeout === "function") {
+      const timerId = systemApi.runTimeout(() => {
+        rehydrateTimers.delete(playerId);
+        if (!player.isValid) {
+          return;
+        }
+        const delayedState = getOrCreateState(playerId);
+        delayedState.reset();
+        if (pollPlayer(player)) {
+          ensureFlushRunning();
+        }
+      }, SPAWN_REHYDRATE_DELAY_TICKS);
+      rehydrateTimers.set(playerId, timerId);
     }
   };
 
@@ -488,6 +538,7 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
 
   worldApi.afterEvents.playerLeave.subscribe((event) => {
     if (event && typeof event.playerId === "string") {
+      clearPlayerRehydrateTimer(event.playerId);
       playerStates.delete(event.playerId);
       stopFlushIfIdle();
     }
@@ -495,7 +546,9 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
 
   return {
     playerStates,
+    rehydrateTimers,
     pollIntervalId,
+    getFlushIntervalId: () => flushIntervalId,
     isFlushRunning: () => flushIntervalId !== null,
     pollAllPlayers,
     flushOneTick,

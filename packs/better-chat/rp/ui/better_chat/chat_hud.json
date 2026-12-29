@@ -4,11 +4,9 @@
     "type": "panel",
     "size": ["100%", "100%"],
     "$bc_offset|default": [4, -44],
-    "$bc_width|default": "42%",
-    "$bc_height|default": 132,
+    "$bc_size|default": ["42%", 132],
     "$bc_background_opacity|default": 0.6,
     "$bc_destroy_message_animation|default": true,
-    "$bc_bindings|default": [],
     "$bc_profanity_filter|default": false,
     "controls": [
       {
@@ -16,7 +14,7 @@
           "anchor_from": "bottom_left",
           "anchor_to": "bottom_left",
           "offset": "$bc_offset",
-          "size": ["$bc_width", "$bc_height"],
+          "size": "$bc_size",
           "clips_children": true,
           "layer": 120
         }
@@ -27,7 +25,7 @@
     "type": "panel",
     "layer": 120,
     "clips_children": true,
-    "size": ["$bc_width", "$bc_height"],
+    "size": "$bc_size",
     "controls": [
       {
         "content": {
@@ -44,7 +42,6 @@
                 "size": ["100%", "100%c"],
                 "anchor_from": "bottom_left",
                 "anchor_to": "bottom_left",
-                "collection_name": "chat_text_grid",
                 "factory": {
                   "name": "chat_item_factory",
                   "max_children_size": 50,
@@ -69,7 +66,6 @@
           "size": ["100%", "100%c"],
           "propagate_alpha": true,
           "alpha": "@better_chat.smooth_chat_background_1",
-          "bindings": "$bc_bindings",
           "controls": [
             {
               "bc_chat_bindings_holder": {

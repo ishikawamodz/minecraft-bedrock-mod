@@ -10,7 +10,7 @@
         "hud_columns": {
           "type": "stack_panel",
           "orientation": "horizontal",
-          "size": ["100%c", 60],
+          "size": ["100%c", 64],
           "anchor_from": "bottom_right",
           "anchor_to": "bottom_right",
           "offset": "$dv_offset",
@@ -32,13 +32,13 @@
                         {
                           "slot_offhand@durability_viewer.slot_row_template": {
                             "$update_string": "!dvO:",
-                            "$dv_right_gap": true
+                            "$dv_spacer_size": [66, 16]
                           }
                         },
                         {
                           "slot_mainhand@durability_viewer.slot_row_template": {
                             "$update_string": "!dvM:",
-                            "$dv_right_gap": true
+                            "$dv_spacer_size": [66, 16]
                           }
                         }
                       ]
@@ -63,25 +63,25 @@
                         {
                           "slot_helmet@durability_viewer.slot_row_template": {
                             "$update_string": "!dvH:",
-                            "$dv_right_gap": false
+                            "$dv_spacer_size": [64, 16]
                           }
                         },
                         {
                           "slot_chestplate@durability_viewer.slot_row_template": {
                             "$update_string": "!dvC:",
-                            "$dv_right_gap": false
+                            "$dv_spacer_size": [64, 16]
                           }
                         },
                         {
                           "slot_leggings@durability_viewer.slot_row_template": {
                             "$update_string": "!dvL:",
-                            "$dv_right_gap": false
+                            "$dv_spacer_size": [64, 16]
                           }
                         },
                         {
                           "slot_boots@durability_viewer.slot_row_template": {
                             "$update_string": "!dvB:",
-                            "$dv_right_gap": false
+                            "$dv_spacer_size": [64, 16]
                           }
                         }
                       ]
@@ -98,8 +98,10 @@
   "slot_icon_layer": {
     "type": "image",
     "size": [12, 12],
-    "anchor_from": "center",
-    "anchor_to": "center",
+    "anchor_from": "top_left",
+    "anchor_to": "top_left",
+    "offset": [3, 2],
+    "layer": 3,
     "texture": "$dv_icon_texture",
     "bindings": [
       {
@@ -113,9 +115,10 @@
   "slot_bar_tier": {
     "type": "image",
     "texture": "textures/durability_viewer/bar_fill",
-    "anchor_from": "left_middle",
-    "anchor_to": "left_middle",
-    "layer": 2,
+    "anchor_from": "top_left",
+    "anchor_to": "top_left",
+    "offset": [17, 11],
+    "layer": 3,
     "size": "$dv_bar_size",
     "color": "$dv_bar_color",
     "bindings": [
@@ -131,7 +134,7 @@
     "type": "panel",
     "size": ["100%c", "100%c"],
     "$update_string|default": "!dvM:",
-    "$dv_right_gap|default": false,
+    "$dv_spacer_size|default": [64, 16],
     "controls": [
       {
         "data_control": {
@@ -151,7 +154,7 @@
             },
             {
               "binding_type": "view",
-              "binding_condition": "visibility_changed",
+              "binding_condition": "always_when_visible",
               "source_property_name": "#hud_title_text_string",
               "target_property_name": "#preserved_text"
             }
@@ -159,9 +162,11 @@
         }
       },
       {
-        "slot_card_outer": {
+        "card_spacer": {
           "type": "panel",
-          "size": ["100%c", 15],
+          "size": "$dv_spacer_size",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
           "bindings": [
             {
               "binding_type": "view",
@@ -169,229 +174,190 @@
               "source_property_name": "(not ((#preserved_text = '') or (#preserved_text = ($update_string + '0'))))",
               "target_property_name": "#visible"
             }
-          ],
-          "controls": [
+          ]
+        }
+      },
+      {
+        "card_bg": {
+          "type": "image",
+          "texture": "textures/durability_viewer/card_frame",
+          "size": [64, 15],
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [0, 0],
+          "alpha": "$dv_opacity",
+          "layer": 1,
+          "bindings": [
             {
-              "card_row": {
-                "type": "stack_panel",
-                "orientation": "horizontal",
-                "anchor_from": "bottom_right",
-                "anchor_to": "bottom_right",
-                "size": ["100%c", 14],
-                "controls": [
-                  {
-                    "card_frame": {
-                      "type": "image",
-                      "texture": "textures/durability_viewer/card_frame",
-                      "size": ["100%c + 6px", 14],
-                      "min_size": [50, 14],
-                      "alpha": "$dv_opacity",
-                      "controls": [
-                        {
-                          "card_inner": {
-                            "type": "stack_panel",
-                            "orientation": "horizontal",
-                            "anchor_from": "center",
-                            "anchor_to": "center",
-                            "size": ["100%c", 12],
-                            "layer": 2,
-                            "controls": [
-                              {
-                                "icon_box": {
-                                  "type": "panel",
-                                  "size": [12, 12],
-                                  "controls": [
-                                    {
-                                      "icon_helmet@durability_viewer.slot_icon_layer": {
-                                        "$dv_icon_code": "H",
-                                        "$dv_icon_texture": "textures/durability_viewer/icon_helmet"
-                                      }
-                                    },
-                                    {
-                                      "icon_chestplate@durability_viewer.slot_icon_layer": {
-                                        "$dv_icon_code": "C",
-                                        "$dv_icon_texture": "textures/durability_viewer/icon_chestplate"
-                                      }
-                                    },
-                                    {
-                                      "icon_elytra@durability_viewer.slot_icon_layer": {
-                                        "$dv_icon_code": "E",
-                                        "$dv_icon_texture": "textures/durability_viewer/icon_elytra"
-                                      }
-                                    },
-                                    {
-                                      "icon_leggings@durability_viewer.slot_icon_layer": {
-                                        "$dv_icon_code": "L",
-                                        "$dv_icon_texture": "textures/durability_viewer/icon_leggings"
-                                      }
-                                    },
-                                    {
-                                      "icon_boots@durability_viewer.slot_icon_layer": {
-                                        "$dv_icon_code": "B",
-                                        "$dv_icon_texture": "textures/durability_viewer/icon_boots"
-                                      }
-                                    },
-                                    {
-                                      "icon_shield@durability_viewer.slot_icon_layer": {
-                                        "$dv_icon_code": "S",
-                                        "$dv_icon_texture": "textures/durability_viewer/icon_shield"
-                                      }
-                                    },
-                                    {
-                                      "icon_weapon@durability_viewer.slot_icon_layer": {
-                                        "$dv_icon_code": "W",
-                                        "$dv_icon_texture": "textures/durability_viewer/icon_weapon"
-                                      }
-                                    },
-                                    {
-                                      "icon_tool@durability_viewer.slot_icon_layer": {
-                                        "$dv_icon_code": "P",
-                                        "$dv_icon_texture": "textures/durability_viewer/icon_tool"
-                                      }
-                                    },
-                                    {
-                                      "icon_ranged@durability_viewer.slot_icon_layer": {
-                                        "$dv_icon_code": "R",
-                                        "$dv_icon_texture": "textures/durability_viewer/icon_ranged"
-                                      }
-                                    },
-                                    {
-                                      "icon_generic@durability_viewer.slot_icon_layer": {
-                                        "$dv_icon_code": "T",
-                                        "$dv_icon_texture": "textures/durability_viewer/icon_generic"
-                                      }
-                                    }
-                                  ]
-                                }
-                              },
-                              {
-                                "icon_gap": {
-                                  "type": "panel",
-                                  "size": [2, 12]
-                                }
-                              },
-                              {
-                                "info_col": {
-                                  "type": "panel",
-                                  "size": ["100%cm", 12],
-                                  "min_size": [32, 12],
-                                  "controls": [
-                                    {
-                                      "durability_label": {
-                                        "type": "label",
-                                        "anchor_from": "top_left",
-                                        "anchor_to": "top_left",
-                                        "offset": [0, 0],
-                                        "font_scale_factor": 0.78,
-                                        "shadow": true,
-                                        "text": "#text",
-                                        "bindings": [
-                                          {
-                                            "binding_type": "view",
-                                            "source_control_name": "data_control",
-                                            "source_property_name": "(#preserved_text - ('%.7s' * #preserved_text))",
-                                            "target_property_name": "#text"
-                                          }
-                                        ]
-                                      }
-                                    },
-                                    {
-                                      "bar_track": {
-                                        "type": "panel",
-                                        "size": [32, 2],
-                                        "anchor_from": "bottom_left",
-                                        "anchor_to": "bottom_left",
-                                        "offset": [0, 0],
-                                        "controls": [
-                                          {
-                                            "bar_bg": {
-                                              "type": "image",
-                                              "texture": "textures/durability_viewer/bar_fill",
-                                              "color": [0.09, 0.11, 0.15],
-                                              "alpha": 0.9,
-                                              "size": [32, 2],
-                                              "layer": 1
-                                            }
-                                          },
-                                          {
-                                            "bar_1@durability_viewer.slot_bar_tier": {
-                                              "$dv_bar_bucket": "1",
-                                              "$dv_bar_size": [4, 2],
-                                              "$dv_bar_color": [1.0, 0.28, 0.28]
-                                            }
-                                          },
-                                          {
-                                            "bar_2@durability_viewer.slot_bar_tier": {
-                                              "$dv_bar_bucket": "2",
-                                              "$dv_bar_size": [8, 2],
-                                              "$dv_bar_color": [1.0, 0.28, 0.28]
-                                            }
-                                          },
-                                          {
-                                            "bar_3@durability_viewer.slot_bar_tier": {
-                                              "$dv_bar_bucket": "3",
-                                              "$dv_bar_size": [12, 2],
-                                              "$dv_bar_color": [1.0, 0.72, 0.16]
-                                            }
-                                          },
-                                          {
-                                            "bar_4@durability_viewer.slot_bar_tier": {
-                                              "$dv_bar_bucket": "4",
-                                              "$dv_bar_size": [16, 2],
-                                              "$dv_bar_color": [1.0, 0.72, 0.16]
-                                            }
-                                          },
-                                          {
-                                            "bar_5@durability_viewer.slot_bar_tier": {
-                                              "$dv_bar_bucket": "5",
-                                              "$dv_bar_size": [20, 2],
-                                              "$dv_bar_color": [0.56, 0.94, 0.3]
-                                            }
-                                          },
-                                          {
-                                            "bar_6@durability_viewer.slot_bar_tier": {
-                                              "$dv_bar_bucket": "6",
-                                              "$dv_bar_size": [24, 2],
-                                              "$dv_bar_color": [0.56, 0.94, 0.3]
-                                            }
-                                          },
-                                          {
-                                            "bar_7@durability_viewer.slot_bar_tier": {
-                                              "$dv_bar_bucket": "7",
-                                              "$dv_bar_size": [28, 2],
-                                              "$dv_bar_color": [0.18, 0.92, 0.72]
-                                            }
-                                          },
-                                          {
-                                            "bar_8@durability_viewer.slot_bar_tier": {
-                                              "$dv_bar_bucket": "8",
-                                              "$dv_bar_size": [32, 2],
-                                              "$dv_bar_color": [0.18, 0.92, 0.72]
-                                            }
-                                          }
-                                        ]
-                                      }
-                                    }
-                                  ]
-                                }
-                              }
-                            ]
-                          }
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "col_gap": {
-                      "type": "panel",
-                      "size": [2, 14],
-                      "ignored": "(not $dv_right_gap)"
-                    }
-                  }
-                ]
-              }
+              "binding_type": "view",
+              "source_control_name": "data_control",
+              "source_property_name": "(not ((#preserved_text = '') or (#preserved_text = ($update_string + '0'))))",
+              "target_property_name": "#visible"
             }
           ]
+        }
+      },
+      {
+        "icon_helmet@durability_viewer.slot_icon_layer": {
+          "$dv_icon_code": "H",
+          "$dv_icon_texture": "textures/durability_viewer/icon_helmet"
+        }
+      },
+      {
+        "icon_chestplate@durability_viewer.slot_icon_layer": {
+          "$dv_icon_code": "C",
+          "$dv_icon_texture": "textures/durability_viewer/icon_chestplate"
+        }
+      },
+      {
+        "icon_elytra@durability_viewer.slot_icon_layer": {
+          "$dv_icon_code": "E",
+          "$dv_icon_texture": "textures/durability_viewer/icon_elytra"
+        }
+      },
+      {
+        "icon_leggings@durability_viewer.slot_icon_layer": {
+          "$dv_icon_code": "L",
+          "$dv_icon_texture": "textures/durability_viewer/icon_leggings"
+        }
+      },
+      {
+        "icon_boots@durability_viewer.slot_icon_layer": {
+          "$dv_icon_code": "B",
+          "$dv_icon_texture": "textures/durability_viewer/icon_boots"
+        }
+      },
+      {
+        "icon_shield@durability_viewer.slot_icon_layer": {
+          "$dv_icon_code": "S",
+          "$dv_icon_texture": "textures/durability_viewer/icon_shield"
+        }
+      },
+      {
+        "icon_weapon@durability_viewer.slot_icon_layer": {
+          "$dv_icon_code": "W",
+          "$dv_icon_texture": "textures/durability_viewer/icon_weapon"
+        }
+      },
+      {
+        "icon_tool@durability_viewer.slot_icon_layer": {
+          "$dv_icon_code": "P",
+          "$dv_icon_texture": "textures/durability_viewer/icon_tool"
+        }
+      },
+      {
+        "icon_ranged@durability_viewer.slot_icon_layer": {
+          "$dv_icon_code": "R",
+          "$dv_icon_texture": "textures/durability_viewer/icon_ranged"
+        }
+      },
+      {
+        "icon_generic@durability_viewer.slot_icon_layer": {
+          "$dv_icon_code": "T",
+          "$dv_icon_texture": "textures/durability_viewer/icon_generic"
+        }
+      },
+      {
+        "durability_label": {
+          "type": "label",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [17, 2],
+          "font_scale_factor": 0.72,
+          "shadow": true,
+          "layer": 3,
+          "text": "#text",
+          "bindings": [
+            {
+              "binding_type": "view",
+              "source_control_name": "data_control",
+              "source_property_name": "(not ((#preserved_text = '') or (#preserved_text = ($update_string + '0'))))",
+              "target_property_name": "#visible"
+            },
+            {
+              "binding_type": "view",
+              "source_control_name": "data_control",
+              "source_property_name": "(#preserved_text - ('%.7s' * #preserved_text))",
+              "target_property_name": "#text"
+            }
+          ]
+        }
+      },
+      {
+        "bar_bg": {
+          "type": "image",
+          "texture": "textures/durability_viewer/bar_fill",
+          "color": [0.09, 0.11, 0.15],
+          "alpha": 0.9,
+          "size": [40, 2],
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [17, 11],
+          "layer": 2,
+          "bindings": [
+            {
+              "binding_type": "view",
+              "source_control_name": "data_control",
+              "source_property_name": "(not ((#preserved_text = '') or (#preserved_text = ($update_string + '0'))))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "bar_1@durability_viewer.slot_bar_tier": {
+          "$dv_bar_bucket": "1",
+          "$dv_bar_size": [5, 2],
+          "$dv_bar_color": [1.0, 0.28, 0.28]
+        }
+      },
+      {
+        "bar_2@durability_viewer.slot_bar_tier": {
+          "$dv_bar_bucket": "2",
+          "$dv_bar_size": [10, 2],
+          "$dv_bar_color": [1.0, 0.28, 0.28]
+        }
+      },
+      {
+        "bar_3@durability_viewer.slot_bar_tier": {
+          "$dv_bar_bucket": "3",
+          "$dv_bar_size": [15, 2],
+          "$dv_bar_color": [1.0, 0.72, 0.16]
+        }
+      },
+      {
+        "bar_4@durability_viewer.slot_bar_tier": {
+          "$dv_bar_bucket": "4",
+          "$dv_bar_size": [20, 2],
+          "$dv_bar_color": [1.0, 0.72, 0.16]
+        }
+      },
+      {
+        "bar_5@durability_viewer.slot_bar_tier": {
+          "$dv_bar_bucket": "5",
+          "$dv_bar_size": [25, 2],
+          "$dv_bar_color": [0.56, 0.94, 0.3]
+        }
+      },
+      {
+        "bar_6@durability_viewer.slot_bar_tier": {
+          "$dv_bar_bucket": "6",
+          "$dv_bar_size": [30, 2],
+          "$dv_bar_color": [0.56, 0.94, 0.3]
+        }
+      },
+      {
+        "bar_7@durability_viewer.slot_bar_tier": {
+          "$dv_bar_bucket": "7",
+          "$dv_bar_size": [35, 2],
+          "$dv_bar_color": [0.18, 0.92, 0.72]
+        }
+      },
+      {
+        "bar_8@durability_viewer.slot_bar_tier": {
+          "$dv_bar_bucket": "8",
+          "$dv_bar_size": [40, 2],
+          "$dv_bar_color": [0.18, 0.92, 0.72]
         }
       }
     ]

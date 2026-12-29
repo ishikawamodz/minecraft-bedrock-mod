@@ -14,20 +14,14 @@
     ]
   },
   "hud_title_text/title_frame": {
-    "modifications": [
+    "bindings": [
       {
-        "array_name": "bindings",
-        "operation": "insert_back",
-        "value": [
-          {
-            "binding_name": "#hud_title_text_string"
-          },
-          {
-            "binding_type": "view",
-            "source_property_name": "(not (('%.3s' * #hud_title_text_string) = '!dv'))",
-            "target_property_name": "#visible"
-          }
-        ]
+        "binding_name": "#hud_title_text_string"
+      },
+      {
+        "binding_type": "view",
+        "source_property_name": "(not (('%.3s' * #hud_title_text_string) = '!dv'))",
+        "target_property_name": "#visible"
       }
     ]
   }

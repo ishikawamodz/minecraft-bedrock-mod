@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  FLUSH_INTERVAL_TICKS,
   ICON_CODES,
   POLL_INTERVAL_TICKS,
   PlayerDurabilityState,
   SLOT_SPECS,
   SLOT_TAG_BY_KEY,
+  SPAWN_REHYDRATE_DELAY_TICKS,
   classifyIconCode,
   computeBarBucket,
   createDurabilityRuntime,
@@ -91,12 +93,10 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
     const state = new PlayerDurabilityState();
     assert.equal(state.hasPending(), false);
 
-    // Enqueue 4 armor hits simultaneously
     state.updateSlot("Head", "!dvH:H8\u00a7b360\u00a77/363");
     state.updateSlot("Chest", "!dvC:C8\u00a7b520\u00a77/528");
     state.updateSlot("Legs", "!dvL:L8\u00a7b490\u00a77/495");
     state.updateSlot("Feet", "!dvB:B8\u00a7b425\u00a77/429");
-    // Re-updating Head before flush updates in-place without duplicating queue entry
     state.updateSlot("Head", "!dvH:H8\u00a7b359\u00a77/363");
     assert.equal(state.queue.length, 4);
 
@@ -106,17 +106,18 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
     assert.deepEqual(state.shiftNext(), { slotKey: "Feet", payload: "!dvB:B8\u00a7b425\u00a77/429" });
     assert.equal(state.shiftNext(), null);
 
-    // Unchanged value does not enqueue
     assert.equal(state.updateSlot("Head", "!dvH:H8\u00a7b359\u00a77/363"), false);
-
-    // Changed then reverted before flush removes itself from queue
     assert.equal(state.updateSlot("Head", "!dvH:H8\u00a7b358\u00a77/363"), true);
     assert.equal(state.updateSlot("Head", "!dvH:H8\u00a7b359\u00a77/363"), false);
     assert.equal(state.hasPending(), false);
   });
 
-  it("runs O(1) idle when empty, polls every 4 ticks, flushes 1 setTitle/tick on demand, and resets on spawn/dim/leave", () => {
+  it("uses stayDuration: 4, 2-tick flush interval, and 40-tick delayed re-hydration with cleanup on leave & idle", () => {
+    assert.equal(FLUSH_INTERVAL_TICKS, 2);
+    assert.equal(SPAWN_REHYDRATE_DELAY_TICKS, 40);
+
     const intervals = new Map();
+    const timeouts = new Map();
     let nextHandle = 1;
     const listeners = {
       playerSpawn: [],
@@ -129,13 +130,19 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
         intervals.set(id, { fn, ticks });
         return id;
       },
+      runTimeout(fn, ticks) {
+        const id = nextHandle++;
+        timeouts.set(id, { fn, ticks });
+        return id;
+      },
       clearRun(id) {
         intervals.delete(id);
+        timeouts.delete(id);
       },
     };
 
     const titles = [];
-    let equipment = {
+    const equipment = {
       Offhand: { typeId: "minecraft:shield", current: 300, max: 336 },
       Mainhand: { typeId: "minecraft:diamond_pickaxe", current: 1500, max: 1561 },
       Head: null,
@@ -200,36 +207,61 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
     assert.equal(runtime.isFlushRunning(), false);
     assert.equal(titles.length, 0);
 
-    // Player joins: poll queues all 6 slots and starts demand-driven 1-tick flush runner
+    // Player joins: poll queues 6 slots and starts demand-driven 2-tick flush runner
     players = [player];
     runtime.pollAllPlayers();
     assert.equal(runtime.isFlushRunning(), true);
+    assert.equal(intervals.get(runtime.getFlushIntervalId()).ticks, FLUSH_INTERVAL_TICKS);
 
-    // Flush 6 ticks -> 1 setTitle per tick, then flush runner auto-stops!
     for (let t = 0; t < 6; t++) {
       runtime.flushOneTick();
     }
     assert.equal(titles.length, 6);
     assert.equal(runtime.isFlushRunning(), false);
     assert.equal(titles[0].text, "!dvO:S8\u00a7b300\u00a77/336");
-    assert.deepEqual(titles[0].opts, { stayDuration: 0, fadeInDuration: 0, fadeOutDuration: 0 });
+    assert.deepEqual(titles[0].opts, { stayDuration: 4, fadeInDuration: 0, fadeOutDuration: 0 });
     assert.equal(titles[1].text, "!dvM:P8\u00a7b1500\u00a77/1561");
     assert.equal(titles[2].text, "!dvH:0");
 
-    // Re-poll with zero changes: zero new titles, flush runner stays stopped
-    runtime.pollAllPlayers();
-    assert.equal(runtime.isFlushRunning(), false);
-    assert.equal(titles.length, 6);
+    // playerSpawn resets immediately AND schedules 40-tick delayed re-hydration
+    listeners.playerSpawn[0]({ player });
+    assert.equal(runtime.isFlushRunning(), true);
+    assert.equal(runtime.rehydrateTimers.size, 1);
+    const firstTimerId = runtime.rehydrateTimers.get("p1");
+    assert.equal(timeouts.get(firstTimerId).ticks, SPAWN_REHYDRATE_DELAY_TICKS);
 
-    // playerDimensionChange resets cache and immediately re-hydrates
-    listeners.playerDimensionChange[0]({ player });
+    // Drain immediate flush
+    for (let t = 0; t < 6; t++) {
+      runtime.flushOneTick();
+    }
+    assert.equal(titles.length, 12);
+    assert.equal(runtime.isFlushRunning(), false);
+
+    // Fire 40-tick delayed re-hydrate callback -> resets & re-queues all 6 slots
+    timeouts.get(firstTimerId).fn();
+    assert.equal(runtime.rehydrateTimers.size, 0);
     assert.equal(runtime.isFlushRunning(), true);
     runtime.flushOneTick();
-    assert.equal(titles.length, 7);
+    assert.equal(titles.length, 13);
 
-    // playerLeave cleans up map state and stops flush runner
+    // playerDimensionChange replaces/schedules timer and playerLeave cleans it up
+    listeners.playerDimensionChange[0]({ player });
+    assert.equal(runtime.rehydrateTimers.size, 1);
+    const dimTimerId = runtime.rehydrateTimers.get("p1");
     listeners.playerLeave[0]({ playerId: "p1" });
+    assert.equal(runtime.rehydrateTimers.size, 0);
+    assert.equal(timeouts.has(dimTimerId), false);
     assert.equal(runtime.playerStates.size, 0);
+    assert.equal(runtime.isFlushRunning(), false);
+
+    // Empty-server idle in pollAllPlayers cleans up any remaining rehydrate timers
+    listeners.playerSpawn[0]({ player });
+    assert.equal(runtime.rehydrateTimers.size, 1);
+    const idleTimerId = runtime.rehydrateTimers.get("p1");
+    players = [];
+    runtime.pollAllPlayers();
+    assert.equal(runtime.rehydrateTimers.size, 0);
+    assert.equal(timeouts.has(idleTimerId), false);
     assert.equal(runtime.isFlushRunning(), false);
   });
 });
