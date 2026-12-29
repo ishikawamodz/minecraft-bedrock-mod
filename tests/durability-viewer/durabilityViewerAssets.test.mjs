@@ -18,7 +18,7 @@ describe("packs/durability-viewer/rp — Vibrant Visuals PBR & surgical HUD asse
     assert.equal(manifest.format_version, 2);
     assert.deepEqual(manifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in manifest, false);
-    assert.deepEqual(manifest.header.version, [1, 0, 1]);
+    assert.deepEqual(manifest.header.version, [1, 0, 2]);
     assert.deepEqual(manifest.header.min_engine_version, [1, 21, 120]);
     assert.match(manifest.header.uuid, UUID_RE);
     assert.notEqual(manifest.header.uuid, "8968a237-905f-4975-965e-a8a2cc0bf45c");

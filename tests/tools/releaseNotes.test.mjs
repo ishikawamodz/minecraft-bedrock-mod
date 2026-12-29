@@ -98,26 +98,26 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     assert.equal(bySlug.get("better-chat").bp, null);
     assert.deepEqual(bySlug.get("better-chat").rp, {
       uuid: "5d72a16e-f5e0-4182-9c2b-28abe2d4cfbd",
-      version: [1, 0, 1],
-      versionString: "1.0.1",
+      version: [1, 0, 2],
+      versionString: "1.0.2",
     });
 
     assert.equal(bySlug.get("durability-viewer").bp, null);
     assert.deepEqual(bySlug.get("durability-viewer").rp, {
       uuid: "f2a1f36c-53ff-42ee-88e3-0a212df4888f",
-      version: [1, 0, 1],
-      versionString: "1.0.1",
+      version: [1, 0, 2],
+      versionString: "1.0.2",
     });
 
     assert.deepEqual(bySlug.get("entity-culling").bp, {
       uuid: "4b94719f-1863-458e-a70d-c5040cf36b21",
-      version: [1, 0, 0],
-      versionString: "1.0.0",
+      version: [1, 0, 1],
+      versionString: "1.0.1",
     });
     assert.deepEqual(bySlug.get("entity-culling").rp, {
       uuid: "9b6c2619-7b07-4bfc-bed7-244e016421b3",
-      version: [1, 0, 0],
-      versionString: "1.0.0",
+      version: [1, 0, 1],
+      versionString: "1.0.1",
     });
 
     assert.equal(bySlug.get("fast-loading-screen").bp, null);
@@ -206,9 +206,9 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     const expectedNames = expectedArtifactNames(records);
     assert.deepEqual(expectedNames, [
       "anti-exploit-v1.0.0.mcpack",
-      "better-chat-v1.0.1.mcpack",
-      "durability-viewer-v1.0.1.mcpack",
-      "entity-culling-v1.0.0.mcaddon",
+      "better-chat-v1.0.2.mcpack",
+      "durability-viewer-v1.0.2.mcpack",
+      "entity-culling-v1.0.1.mcaddon",
       "fast-loading-screen-v1.0.2.mcpack",
       "heartbar-v0.6.6.mcaddon",
       "java-saturation-v1.1.4.mcaddon",
@@ -319,7 +319,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldBehaviorPacks[1], {
       pack_id: "4b94719f-1863-458e-a70d-c5040cf36b21",
-      version: [1, 0, 0],
+      version: [1, 0, 1],
     });
     assert.deepEqual(worldBehaviorPacks[2], {
       pack_id: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
@@ -335,15 +335,15 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldResourcePacks[0], {
       pack_id: "5d72a16e-f5e0-4182-9c2b-28abe2d4cfbd",
-      version: [1, 0, 1],
+      version: [1, 0, 2],
     });
     assert.deepEqual(worldResourcePacks[1], {
       pack_id: "f2a1f36c-53ff-42ee-88e3-0a212df4888f",
-      version: [1, 0, 1],
+      version: [1, 0, 2],
     });
     assert.deepEqual(worldResourcePacks[2], {
       pack_id: "9b6c2619-7b07-4bfc-bed7-244e016421b3",
-      version: [1, 0, 0],
+      version: [1, 0, 1],
     });
     assert.deepEqual(worldResourcePacks[3], {
       pack_id: "4b9fe4ee-4cbd-4515-be3c-e28131d26028",
