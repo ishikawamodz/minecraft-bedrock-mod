@@ -348,3 +348,147 @@ describe("packs/entity-culling BP pure helpers", () => {
     assert.equal(isSpectatorGameMode(undefined), false);
   });
 });
+
+describe("packs/entity-culling BP runtime hardening", () => {
+  it("passes a non-frozen excludeTypes array to getEntities and scopes wakeNear to the event dimension", async () => {
+    const nodeModule = await import("node:module");
+    const signals = {
+      worldLoad: [],
+      playerBreakBlock: [],
+      explosion: [],
+      pistonActivate: [],
+      playerLeave: [],
+      scriptEventReceive: [],
+    };
+    let intervalFn = null;
+    const stateMock = {
+      currentTick: 20,
+      players: [],
+    };
+
+    const recordedExcludeArgs = [];
+    const owRayCalls = [];
+    const makeDim = (id) => ({
+      id,
+      getEntities(opts) {
+        recordedExcludeArgs.push(opts.excludeTypes);
+        return Array.from({ length: 10 }, (_, idx) => ({
+          id: `${id}-cow-${idx}`,
+          typeId: "minecraft:cow",
+          isValid: true,
+          location: { x: 15, y: 64, z: 0 },
+          getAABB: () => ({ center: { x: 15, y: 64.5, z: 0 }, extent: { x: 0.45, y: 0.7, z: 0.45 } }),
+          playAnimation() {},
+        }));
+      },
+      getBlockFromRay(_origin, _dir, _opts) {
+        if (id === "minecraft:overworld") {
+          owRayCalls.push(stateMock.currentTick);
+        }
+        return {
+          block: {
+            typeId: "minecraft:stone",
+            location: { x: 5, y: 64, z: 0 },
+          },
+        };
+      },
+    });
+
+    const overworld = makeDim("minecraft:overworld");
+    const nether = makeDim("minecraft:nether");
+
+    globalThis.__MOCK_EC_MC_SERVER__ = {
+      system: {
+        get currentTick() { return stateMock.currentTick; },
+        afterEvents: {
+          scriptEventReceive: { subscribe: (fn) => signals.scriptEventReceive.push(fn) },
+        },
+        runInterval(fn) {
+          intervalFn = fn;
+          return 1;
+        },
+      },
+      world: {
+        afterEvents: {
+          worldLoad: { subscribe: (fn) => signals.worldLoad.push(fn) },
+          playerBreakBlock: { subscribe: (fn) => signals.playerBreakBlock.push(fn) },
+          explosion: { subscribe: (fn) => signals.explosion.push(fn) },
+          pistonActivate: { subscribe: (fn) => signals.pistonActivate.push(fn) },
+          playerLeave: { subscribe: (fn) => signals.playerLeave.push(fn) },
+        },
+        getPlayers: () => stateMock.players,
+      },
+    };
+
+    nodeModule.default.registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (specifier === "@minecraft/server") {
+          return { url: "mock:ec:@minecraft/server", shortCircuit: true };
+        }
+        return nextResolve(specifier, context);
+      },
+      load(url, context, nextLoad) {
+        if (url === "mock:ec:@minecraft/server") {
+          return {
+            format: "module",
+            shortCircuit: true,
+            source: [
+              "const m = globalThis.__MOCK_EC_MC_SERVER__;",
+              "export const system = m.system;",
+              "export const world = m.world;",
+            ].join("\n"),
+          };
+        }
+        return nextLoad(url, context);
+      },
+    });
+
+    await import("../../packs/entity-culling/bp/scripts/main.js");
+    for (const fn of signals.worldLoad) fn();
+    assert.ok(intervalFn, "occlusion interval must be registered");
+
+    const player = {
+      id: "ec-p1",
+      isValid: true,
+      dimension: overworld,
+      getHeadLocation: () => ({ x: 0, y: 65, z: 0 }),
+      getViewDirection: () => ({ x: 1, y: 0, z: 0 }),
+      getGameMode: () => "Survival",
+    };
+    stateMock.players = [player];
+
+    // Tick 20 triggers gatherMobs (now + turn % 20 === 0); tick 21 finishes evaluating remaining mobs
+    intervalFn();
+    assert.ok(recordedExcludeArgs.length >= 1, "gatherMobs must call getEntities");
+    assert.equal(Object.isFrozen(recordedExcludeArgs[0]), false, "excludeTypes must NOT be frozen");
+
+    stateMock.currentTick = 21;
+    intervalFn();
+
+    // Advance 1 tick so all mobs are on grace/cooldown and cached walls are fresh (now - cached.at < 40)
+    stateMock.currentTick = 22;
+    const raysBeforeNetherBreak = owRayCalls.length;
+
+    // Block break at same coordinates in NETHER must NOT invalidate Overworld player's wall cache
+    for (const fn of signals.playerBreakBlock) {
+      fn({ dimension: nether, block: { dimension: nether, location: { x: 5, y: 64, z: 0 } } });
+    }
+    intervalFn();
+    assert.equal(
+      owRayCalls.length,
+      raysBeforeNetherBreak,
+      "cross-dimension block break must NOT invalidate Overworld wall cache",
+    );
+
+    // Block break at same coordinates in OVERWORLD MUST invalidate wall cache and trigger fresh rays
+    stateMock.currentTick = 23;
+    for (const fn of signals.playerBreakBlock) {
+      fn({ dimension: overworld, block: { dimension: overworld, location: { x: 5, y: 64, z: 0 } } });
+    }
+    intervalFn();
+    assert.ok(
+      owRayCalls.length > raysBeforeNetherBreak,
+      "same-dimension block break must invalidate Overworld wall cache",
+    );
+  });
+});

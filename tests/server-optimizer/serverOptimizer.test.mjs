@@ -548,4 +548,162 @@ describe("core/guards.js — Op alert cooldown & 0-player O(1) idle no-op", () =
     ]);
     assert.equal(anchors.length, 3);
   });
+
+  it("throttles null-location explosions via dimension-scoped ${dimId}:global key", () => {
+    const tracker = new SlidingWindowCounter();
+    for (let i = 1; i <= 10; i++) {
+      const res = evaluateExplosionCascade({
+        tracker,
+        dimId: "minecraft:nether",
+        location: null,
+        nowTick: 100 + i,
+      });
+      assert.equal(res.cancel, false);
+      assert.equal(res.chunkKey, "minecraft:nether:global");
+    }
+    const eleventh = evaluateExplosionCascade({
+      tracker,
+      dimId: "minecraft:nether",
+      location: null,
+      nowTick: 112,
+    });
+    assert.equal(eleventh.cancel, true);
+    assert.equal(eleventh.chunkKey, "minecraft:nether:global");
+    assert.equal(eleventh.count, 11);
+  });
+
+  it("staggers periodic sweep phases independently at 33-tick intervals and stays O(1)-idle at 0 players", async () => {
+    const nodeModule = await import("node:module");
+    const intervals = [];
+    const beforeExplosionListeners = [];
+    const queriedTypes = [];
+    const mockRuntime = {
+      currentTick: 1,
+      players: [],
+      pendingRuns: [],
+    };
+
+    const mockDim = {
+      id: "minecraft:overworld",
+      getEntities(opts) {
+        queriedTypes.push(opts.type);
+        return [];
+      },
+    };
+
+    globalThis.__MOCK_OPT_MC_SERVER__ = {
+      system: {
+        get currentTick() { return mockRuntime.currentTick; },
+        run(fn) { mockRuntime.pendingRuns.push(fn); return 1; },
+        runInterval(fn, period) {
+          intervals.push({ fn, period });
+          return intervals.length;
+        },
+      },
+      world: {
+        beforeEvents: {
+          explosion: { subscribe: (fn) => beforeExplosionListeners.push(fn) },
+        },
+        afterEvents: {
+          pistonActivate: { subscribe() {} },
+        },
+        getPlayers: () => mockRuntime.players,
+      },
+    };
+
+    nodeModule.default.registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (specifier === "@minecraft/server") {
+          return { url: "mock:opt:@minecraft/server", shortCircuit: true };
+        }
+        return nextResolve(specifier, context);
+      },
+      load(url, context, nextLoad) {
+        if (url === "mock:opt:@minecraft/server") {
+          return {
+            format: "module",
+            shortCircuit: true,
+            source: [
+              "const m = globalThis.__MOCK_OPT_MC_SERVER__;",
+              "export const system = m.system;",
+              "export const world = m.world;",
+            ].join("\n"),
+          };
+        }
+        return nextLoad(url, context);
+      },
+    });
+
+    const { runPeriodicSweep, startOptimizerGuards } = await import(
+      "../../packs/server-optimizer/bp/scripts/runtime/guardsRuntime.js"
+    );
+
+    const notified = [];
+    const store = {
+      tpsTracker: { resetBaseline() {}, recordSample() {} },
+      pistonWindow: new SlidingWindowCounter(),
+      explosionWindow: new SlidingWindowCounter(),
+      guards: { piston: true, explosion: true, projectiles: true, vehicles: true, falling_blocks: true },
+      isGuardEnabled(name) { return this.guards[name] === true; },
+      recordIntervention() {},
+      notifyOps(guard, key, msg) { notified.push({ guard, key, msg }); },
+    };
+
+    startOptimizerGuards(store);
+    const sweepInterval = intervals.find((i) => i.period === 33);
+    assert.ok(sweepInterval, "staggered sweep must run at 33-tick interval (floor(100/3))");
+
+    // 0 players -> O(1) no-op
+    mockRuntime.players = [];
+    sweepInterval.fn();
+    assert.equal(queriedTypes.length, 0);
+
+    // 1 player online -> each staggered tick runs ONLY its single phase
+    mockRuntime.players = [{ id: "p1", isValid: true, dimension: mockDim, location: { x: 0, y: 64, z: 0 } }];
+
+    // Next phase (vehicles, since first call above was projectiles at 0 players)
+    queriedTypes.length = 0;
+    sweepInterval.fn();
+    assert.ok(queriedTypes.includes("minecraft:minecart"));
+    assert.equal(queriedTypes.includes("minecraft:arrow"), false);
+    assert.equal(queriedTypes.includes("minecraft:falling_block"), false);
+
+    // Next phase (falling_blocks)
+    queriedTypes.length = 0;
+    sweepInterval.fn();
+    assert.deepEqual(queriedTypes, ["minecraft:falling_block"]);
+
+    // Next phase (projectiles)
+    queriedTypes.length = 0;
+    sweepInterval.fn();
+    assert.ok(queriedTypes.includes("minecraft:arrow"));
+    assert.equal(queriedTypes.includes("minecraft:minecart"), false);
+    assert.equal(queriedTypes.includes("minecraft:falling_block"), false);
+
+    // Explicit phase="all" remains backward-compatible
+    queriedTypes.length = 0;
+    runPeriodicSweep(store);
+    assert.ok(queriedTypes.includes("minecraft:arrow"));
+    assert.ok(queriedTypes.includes("minecraft:minecart"));
+    assert.ok(queriedTypes.includes("minecraft:falling_block"));
+
+    // Null-location explosion cascade (waterlogged TNT / empty impacted blocks) is throttled safely
+    const onExplosion = beforeExplosionListeners[0];
+    for (let i = 1; i <= 11; i++) {
+      const ev = {
+        source: undefined,
+        dimension: mockDim,
+        getImpactedBlocks: () => [],
+        cancel: false,
+      };
+      onExplosion(ev);
+      if (i <= 10) {
+        assert.equal(ev.cancel, false);
+      } else {
+        assert.equal(ev.cancel, true);
+      }
+    }
+    while (mockRuntime.pendingRuns.length > 0) mockRuntime.pendingRuns.shift()();
+    assert.ok(notified.some((n) => n.msg.includes("unknown coords")));
+  });
 });

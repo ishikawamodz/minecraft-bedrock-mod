@@ -113,13 +113,17 @@ function queryUniqueEntitiesNearAnchors(dimension, anchors, typeIds) {
   return [...seen.values()];
 }
 
+const SWEEP_PHASES = Object.freeze(["projectiles", "vehicles", "falling_blocks"]);
+
 /**
- * Executes one periodic sweep tick. Returns immediately in O(1) when zero
- * players are online (zero entity queries or allocations).
+ * Executes one periodic sweep tick for `phase` (`"all"`, `"projectiles"`, `"vehicles"`,
+ * or `"falling_blocks"`). Returns immediately in O(1) when zero players are online
+ * or when the targeted guard(s) are disabled.
  *
  * @param {import("./stateStore.js").OptimizerStore} store
+ * @param {"all" | "projectiles" | "vehicles" | "falling_blocks"} [phase="all"]
  */
-export function runPeriodicSweep(store) {
+export function runPeriodicSweep(store, phase = "all") {
   let players;
   try {
     players = world.getPlayers();
@@ -130,9 +134,12 @@ export function runPeriodicSweep(store) {
     return;
   }
 
-  const checkProjectiles = store.isGuardEnabled("projectiles");
-  const checkVehicles = store.isGuardEnabled("vehicles");
-  const checkFalling = store.isGuardEnabled("falling_blocks");
+  const checkProjectiles =
+    (phase === "all" || phase === "projectiles") && store.isGuardEnabled("projectiles");
+  const checkVehicles =
+    (phase === "all" || phase === "vehicles") && store.isGuardEnabled("vehicles");
+  const checkFalling =
+    (phase === "all" || phase === "falling_blocks") && store.isGuardEnabled("falling_blocks");
   if (!checkProjectiles && !checkVehicles && !checkFalling) {
     return;
   }
@@ -254,7 +261,7 @@ export function runPeriodicSweep(store) {
 
 /**
  * Registers event-driven guards (`pistonActivate`, `explosion`) and starts
- * periodic intervals (`TPS` 20-tick, sweep 100-tick). Call inside `worldLoad`.
+ * periodic intervals (`TPS` 20-tick, staggered sweep). Call inside `worldLoad`.
  *
  * @param {import("./stateStore.js").OptimizerStore} store
  */
@@ -345,10 +352,6 @@ export function startOptimizerGuards(store) {
       }
     }
 
-    if (!loc) {
-      return;
-    }
-
     let dimId = "minecraft:overworld";
     try {
       if (event.dimension?.id) {
@@ -372,9 +375,10 @@ export function startOptimizerGuards(store) {
     event.cancel = true;
     store.recordIntervention("explosion", 1);
 
-    const bx = Math.floor(loc.x);
-    const by = Math.floor(loc.y);
-    const bz = Math.floor(loc.z);
+    const locText =
+      loc && Number.isFinite(loc.x) && Number.isFinite(loc.y) && Number.isFinite(loc.z)
+        ? `(${Math.floor(loc.x)}, ${Math.floor(loc.y)}, ${Math.floor(loc.z)})`
+        : "unknown coords";
     const dimName = formatDimensionName(dimId);
     const chunkKey = res.chunkKey;
     const count = res.count;
@@ -383,13 +387,17 @@ export function startOptimizerGuards(store) {
       store.notifyOps(
         "explosion",
         chunkKey,
-        `${PREFIX} \u00a7cExplosion cascade throttled \u00a77(${count} explosions/1s)\u00a7c at \u00a7f${dimName} (${bx}, ${by}, ${bz})\u00a7c.`,
+        `${PREFIX} \u00a7cExplosion cascade throttled \u00a77(${count} explosions/1s)\u00a7c at \u00a7f${dimName} ${locText}\u00a7c.`,
       );
     });
   });
 
-  // 4 & 5. Periodic 100-tick sweep (O(1) no-op at 0 players)
+  // 4 & 5. Staggered periodic sweep across 3 phases (~99 ticks per guard, O(1) idle at 0 players)
+  const phaseIntervalTicks = Math.max(1, Math.floor(SWEEP_INTERVAL_TICKS / SWEEP_PHASES.length));
+  let phaseIndex = 0;
   system.runInterval(() => {
-    runPeriodicSweep(store);
-  }, SWEEP_INTERVAL_TICKS);
+    const phase = SWEEP_PHASES[phaseIndex];
+    phaseIndex = (phaseIndex + 1) % SWEEP_PHASES.length;
+    runPeriodicSweep(store, phase);
+  }, phaseIntervalTicks);
 }
