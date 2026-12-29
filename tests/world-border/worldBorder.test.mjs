@@ -65,7 +65,8 @@ describe("world-border — default config & pure border math", () => {
     assert.equal(cfg.limits.minDiameter, 64);
     assert.equal(cfg.limits.maxDiameter, 60000000);
     assert.equal(cfg.visualBorder.particleId, "ishiwb:border_wall");
-    assert.equal(cfg.visualBorder.dualFallbackEnabled, true);
+    assert.equal(cfg.visualBorder.intervalTicks, 20);
+    assert.equal(cfg.visualBorder.dualFallbackEnabled, false);
   });
 
   it("normalizes dimension arguments cleanly", () => {
@@ -305,8 +306,8 @@ describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", 
 
     assert.equal(bpManifest.format_version, 2);
     assert.equal(rpManifest.format_version, 2);
-    assert.deepEqual(bpManifest.header.version, [1, 0, 1]);
-    assert.deepEqual(rpManifest.header.version, [1, 0, 1]);
+    assert.deepEqual(bpManifest.header.version, [1, 0, 2]);
+    assert.deepEqual(rpManifest.header.version, [1, 0, 2]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
 
@@ -318,14 +319,14 @@ describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", 
     );
 
     const rpLink = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
-    assert.deepEqual(rpLink, { uuid: rpManifest.header.uuid, version: [1, 0, 1] });
+    assert.deepEqual(rpLink, { uuid: rpManifest.header.uuid, version: [1, 0, 2] });
 
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
     assert.equal("dependencies" in rpManifest, false);
   });
 
-  it("validates PNG assets, [0, 200, 255] PBR texture set, and zero-Molang border_wall particle", () => {
+  it("validates PNG assets, [0, 200, 255] PBR texture set, and calm static border_wall particle", () => {
     const bpIcon = validatePngFile(path.join(BP_DIR, "pack_icon.png"));
     assert.equal(bpIcon.ok, true, bpIcon.errors?.join("; "));
     const rpIcon = validatePngFile(path.join(RP_DIR, "pack_icon.png"));
@@ -347,16 +348,16 @@ describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", 
       "utf8",
     );
     const particle = JSON.parse(particleText);
+    const comps = particle.particle_effect.components;
     assert.equal(particle.particle_effect.description.identifier, "ishiwb:border_wall");
     assert.equal(
       particle.particle_effect.description.basic_render_parameters.material,
       "particles_alpha",
     );
-    assert.equal(
-      "minecraft:particle_appearance_lighting" in particle.particle_effect.components,
-      false,
-    );
-    assert.equal(/variable\.ishiwb_/i.test(particleText), false, "Must have zero custom Molang vars");
+    assert.equal("minecraft:particle_appearance_lighting" in comps, false);
+    assert.equal(comps["minecraft:particle_lifetime_expression"].max_lifetime, 1.0);
+    assert.deepEqual(comps["minecraft:particle_appearance_billboard"].size, [0.48, 0.48]);
+    assert.equal(/variable\./i.test(particleText), false, "Must have zero grow/shrink or custom Molang vars");
   });
 
   it("enforces strict 7-bit ASCII UTF-8 LF across all text files in packs/world-border/", () => {

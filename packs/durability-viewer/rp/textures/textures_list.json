@@ -1,4 +1,14 @@
 [
   "textures/durability_viewer/bar_fill",
-  "textures/durability_viewer/card_frame"
+  "textures/durability_viewer/card_frame",
+  "textures/durability_viewer/icon_boots",
+  "textures/durability_viewer/icon_chestplate",
+  "textures/durability_viewer/icon_elytra",
+  "textures/durability_viewer/icon_generic",
+  "textures/durability_viewer/icon_helmet",
+  "textures/durability_viewer/icon_leggings",
+  "textures/durability_viewer/icon_ranged",
+  "textures/durability_viewer/icon_shield",
+  "textures/durability_viewer/icon_tool",
+  "textures/durability_viewer/icon_weapon"
 ]

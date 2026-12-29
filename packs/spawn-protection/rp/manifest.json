@@ -4,7 +4,7 @@
     "name": "pack.name",
     "description": "pack.description",
     "uuid": "8c2ac0b2-aaff-4967-be8f-90746662df37",
-    "version": [1, 1, 3],
+    "version": [1, 1, 4],
     "min_engine_version": [1, 21, 120]
   },
   "modules": [
@@ -12,7 +12,7 @@
       "description": "Spawn Protection border particle resources by ishikawamodz",
       "type": "resources",
       "uuid": "364e0edd-3b5e-443f-99ab-59edc73ca1c4",
-      "version": [1, 1, 3]
+      "version": [1, 1, 4]
     }
   ],
   "capabilities": [

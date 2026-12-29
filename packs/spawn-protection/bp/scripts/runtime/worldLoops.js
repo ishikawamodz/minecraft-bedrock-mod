@@ -250,7 +250,7 @@ function scheduleJoinGuide(player, stateStore, config) {
  */
 function getBorderViewDistance(config) {
   const vb = config?.visualBorder;
-  return vb?.viewDistance ?? vb?.activationDistance ?? 28;
+  return vb?.viewDistance ?? vb?.activationDistance ?? 12;
 }
 
 /**
@@ -731,12 +731,12 @@ export function registerWorldLoops(stateStore, config) {
     }
   }, PLAYER_TICK_INTERVAL);
 
-  // 6. Dual-layer visual border walls (O(1) early-exit when no player is within viewDistance):
-  //    - Primary paired PBR RP wall (`ishisp:border_marker`, 10-tick pulse, <= 36/player)
-  //    - Optional low-cost vanilla fallback (`minecraft:rising_border_dust_particle`, 14-tick pulse, <= 16/player)
+  // 6. Calm visual border wall (O(1) early-exit when no player is within viewDistance):
+  //    - Primary paired PBR RP wall (`ishisp:border_marker`, 20-tick pulse matching 1.0s lifetime, <= 36/player)
+  //    - Optional vanilla fallback (`minecraft:rising_border_dust_particle`), disabled by default
   if (config?.visualBorder?.enabled) {
     const vb = config.visualBorder;
-    const primaryInterval = Math.max(4, Math.floor(vb.intervalTicks ?? vb.primaryIntervalTicks ?? 10));
+    const primaryInterval = Math.max(4, Math.floor(vb.intervalTicks ?? vb.primaryIntervalTicks ?? 20));
     const primaryLayer = {
       particleId: vb.particleId ?? "ishisp:border_marker",
       maxParticles: vb.primaryMaxParticles ?? 36,
@@ -749,7 +749,7 @@ export function registerWorldLoops(stateStore, config) {
       emitBorderWallPulse(stateStore, config, primaryLayer);
     }, primaryInterval);
 
-    if (vb.dualFallbackEnabled !== false) {
+    if (vb.dualFallbackEnabled === true) {
       const fallbackInterval = Math.max(6, Math.floor(vb.fallbackIntervalTicks ?? 14));
       const fallbackLayer = {
         particleId: vb.fallbackParticleId ?? "minecraft:rising_border_dust_particle",

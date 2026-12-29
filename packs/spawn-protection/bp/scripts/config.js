@@ -92,22 +92,22 @@ export const CONFIG = Object.freeze({
 
   /**
    * Visual boundary feedback:
-   * - Primary paired PBR RP wall grid (`ishisp:border_marker`, 10-tick pulse,
-   *   28-block trigger distance, +/-14 @ 3.0 spacing x 3 vertical rows, <= 36/player).
-   * - Low-cost vanilla fallback (`minecraft:rising_border_dust_particle`, 14-tick pulse,
-   *   +/-12 @ 4.0 spacing x 2 vertical rows, <= 16/player) so clients skipping optional
-   *   server RPs still see the border clearly.
+   * - Primary paired PBR RP wall grid (`ishisp:border_marker`, 20-tick pulse matching
+   *   1.0s particle lifetime for zero strobe overlap, 12-block trigger distance,
+   *   +/-14 @ 3.0 spacing x 3 vertical rows, <= 36/player).
+   * - Optional vanilla fallback (`minecraft:rising_border_dust_particle`) disabled by
+   *   default so rising/scaling dust never stacks on top of the calm RP border wall.
    */
   visualBorder: Object.freeze({
     enabled: true,
-    viewDistance: 28,
+    viewDistance: 12,
     particleId: "ishisp:border_marker",
-    intervalTicks: 10,
+    intervalTicks: 20,
     primaryMaxParticles: 36,
     primarySpacing: 3.0,
     primaryHalfSpan: 14,
     primaryRowOffsets: Object.freeze([0.5, 2.8, 5.1]),
-    dualFallbackEnabled: true,
+    dualFallbackEnabled: false,
     fallbackParticleId: "minecraft:rising_border_dust_particle",
     fallbackIntervalTicks: 14,
     fallbackMaxParticles: 16,
