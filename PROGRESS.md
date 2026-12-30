@@ -37,6 +37,7 @@
 - [x] **M18 (`v1.4.3` Durability Viewer Compact 2-and-4 Layout & Dynamic Vanilla Icons) - Upgrade `durability-viewer` (`1.0.8`) with bottom-right vertical `2 and 4` `hud_columns` (`hands_column` beside `armor_column` at `[-2, -2]`, `alpha: 0.72`), 55% smaller `[54, 13]` cards (no item names, 4 bucket-synced `current/max` label layers, `36x2` 8-tier bar), texture-pack-aware `resolveItemTexturePath` dynamic `#texture` binding on `slot_icon` via strict 7-bit ASCII 15-char fixed-prefix payload, and deletion of 8 obsolete static icon PNGs** (`feat/durability-viewer-compact-2x4-dynamic-icons`)
 - [x] **M19 (`v1.4.4` Durability Viewer Letter-Coded 13-Step Vanilla Bar & Translucent Frame) - Fix missing durability text/bar in `durability-viewer` (`1.0.9`) by replacing pure-digit `$variables` with uppercase ASCII letter codes (`computeBarCode` `A..M`, `computeColorCode` `G/Y/O/R`, 16-char ASCII payload), switching to an authentic 13-step vanilla HSV bar (`[39, 2]` black backing + `[3..39, 1]` 1px top fill), aligning `[12, 12]` icon in `[58, 16]`/`[56, 14]` cards, lowering `$dv_opacity|default` to `0.42`, and softening `card_frame.png` to translucent charcoal with subtle neutral-gray border** (`fix/durability-viewer-letter-codes-vanilla-bar`)
 - [x] **M20 (`v1.4.5` Durability Viewer Bar Ratio, Label Auto-Size & Centered Shield Icon) - Fix the 3 remaining live visual bugs in `durability-viewer` (`1.0.10`): add `keep_ratio: false` + `bilinear: false` on `bar_bg` and `slot_bar_tier`, remove the height-8 `size: [39, 8]` clip and `text_alignment: "left"` on `slot_durability_label` with `localize: false` and default color vars, and re-center `icon_shield.png` symmetrically inside `x = 2..13, y = 2..13`** (`fix/durability-viewer-bar-ratio-label-size-shield-align`)
+- [x] **M21 (`v1.4.6` Durability Viewer Split Icon Latch & Single Inline Tail-Slice Label) - Fix missing durability text in `durability-viewer` (`1.0.11`) by splitting durability (`!dv[OMHCLB]:`) and icon (`!dv[U-Z]:`) payloads onto sibling `data_control` + `icon_control` latches, replacing the 4-layer mid-string label with one inline `durability_label` (`offset: [16, 3]`, `%.6s` tail-slice, vanilla `\u00a7` color codes), and updating bounded round-robin resync (`RESYNC_INTERVAL_TICKS = 8`)** (`fix/durability-viewer-split-icon-latch-tail-label`)
 
 ---
 
@@ -117,10 +118,10 @@
 | --- | --- | --- | --- |
 | `packs/anti-exploit/bp` | BP Header | `1.0.0` (`[1, 0, 0]`) | `f0efc6d1-e1b9-4005-87d0-f593ead47e32` |
 | `packs/anti-exploit/bp` | BP `script` Module | `1.0.0` (`[1, 0, 0]`) | `3f726782-9485-45b7-8fcd-8f9113294807` |
-| `packs/durability-viewer/bp` | BP Header | `1.0.10` (`[1, 0, 10]`) | `79b58a5a-528b-4d7a-a43a-2fc8e29ef399` |
-| `packs/durability-viewer/bp` | BP `script` Module | `1.0.10` (`[1, 0, 10]`) | `4bb416ed-9566-4e29-b0f2-a27ce592d385` |
-| `packs/durability-viewer/rp` | RP Header | `1.0.10` (`[1, 0, 10]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
-| `packs/durability-viewer/rp` | RP `resources` Module | `1.0.10` (`[1, 0, 10]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
+| `packs/durability-viewer/bp` | BP Header | `1.0.11` (`[1, 0, 11]`) | `79b58a5a-528b-4d7a-a43a-2fc8e29ef399` |
+| `packs/durability-viewer/bp` | BP `script` Module | `1.0.11` (`[1, 0, 11]`) | `4bb416ed-9566-4e29-b0f2-a27ce592d385` |
+| `packs/durability-viewer/rp` | RP Header | `1.0.11` (`[1, 0, 11]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
+| `packs/durability-viewer/rp` | RP `resources` Module | `1.0.11` (`[1, 0, 11]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
 | `packs/fast-loading-screen/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `4b9fe4ee-4cbd-4515-be3c-e28131d26028` |
 | `packs/fast-loading-screen/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `8fb4ec92-4b57-456f-a34e-6e4b57411267` |
 | `packs/gallium/bp` | BP Header | `1.0.1` (`[1, 0, 1]`) | `42d2f0cd-f1eb-40d8-a441-e41aa4a54d38` |
@@ -152,12 +153,12 @@
 
 ---
 
-## Verification & Test Summary (v1.4.5 Durability Viewer Bar Ratio, Label Auto-Size & Centered Shield Icon)
+## Verification & Test Summary (v1.4.6 Durability Viewer Split Icon Latch & Single Inline Tail-Slice Label)
 
 - **Stage 1 - JSON / JSONC Syntax:** PASS (405 files checked, 0 errors)
 - **Stage 2 - Manifests & Localization:** PASS (16 manifests checked, 0 errors)
 - **Stage 3 - Script ESM & Imports:** PASS (62 scripts checked, 0 errors)
 - **Stage 4 - XRef, PNG & Molang:** PASS (51 PNGs, 368 asset files checked, 0 errors)
 - **Stage 5 - Unit Test Suite:** PASS (255/255 tests passed, 0 failed, 0 skipped)
-- **Stage 6 - Packaging & ZIP Readback:** PASS (10 versioned artifacts verified: `dist/anti-exploit-v1.0.0.mcpack`, `dist/durability-viewer-v1.0.10.mcaddon`, `dist/fast-loading-screen-v1.0.2.mcpack`, `dist/gallium-v1.0.1.mcaddon`, `dist/heartbar-v0.6.8.mcaddon`, `dist/java-saturation-v1.1.5.mcaddon`, `dist/no-grief-creeper-v1.1.2.mcpack`, `dist/spawn-protection-v1.1.5.mcaddon`, `dist/torch-offhand-v1.2.3.mcpack`, `dist/world-border-v1.0.4.mcaddon`)
-- **Release Generator (`npm run release:prepare -- --tag v1.4.5`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [v1.4.5]`; 10/10 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
+- **Stage 6 - Packaging & ZIP Readback:** PASS (10 versioned artifacts verified: `dist/anti-exploit-v1.0.0.mcpack`, `dist/durability-viewer-v1.0.11.mcaddon`, `dist/fast-loading-screen-v1.0.2.mcpack`, `dist/gallium-v1.0.1.mcaddon`, `dist/heartbar-v0.6.8.mcaddon`, `dist/java-saturation-v1.1.5.mcaddon`, `dist/no-grief-creeper-v1.1.2.mcpack`, `dist/spawn-protection-v1.1.5.mcaddon`, `dist/torch-offhand-v1.2.3.mcpack`, `dist/world-border-v1.0.4.mcaddon`)
+- **Release Generator (`npm run release:prepare -- --tag v1.4.6`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [v1.4.6]`; 10/10 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)

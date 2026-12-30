@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   BAR_CODE_CHARS,
-  DURABILITY_FIELD_WIDTH,
   FLUSH_INTERVAL_TICKS,
   GENERIC_ICON_TEXTURE,
-  PAYLOAD_TEXTURE_OFFSET,
+  ICON_TAG_BY_KEY,
   POLL_INTERVAL_TICKS,
   PlayerDurabilityState,
   RESYNC_IDLE_TIMEOUT_TICKS,
@@ -16,15 +15,16 @@ import {
   SPAWN_REHYDRATE_DELAY_TICKS,
   TITLE_DISPLAY_OPTIONS,
   computeBarCode,
-  computeColorCode,
   createDurabilityRuntime,
+  encodeSlotIconPayload,
   encodeSlotPayload,
   isShieldTypeId,
   readEquipmentSlotDurability,
+  resolveDurabilityColorCode,
   resolveItemTexturePath,
 } from "../../packs/durability-viewer/bp/scripts/core/durabilityLogic.js";
 
-describe("durability-viewer core/durabilityLogic.js — dynamic vanilla icons, 16-char letter-coded ASCII payload, resync & FIFO queue", () => {
+describe("durability-viewer core/durabilityLogic.js — dual-channel icon & durability payloads, resync & FIFO queue", () => {
   it("resolves vanilla Bedrock textures/items/* paths for all durable families with shield and custom fallbacks", () => {
     assert.equal(resolveItemTexturePath("minecraft:shield", 336), SHIELD_ICON_TEXTURE);
     assert.equal(resolveItemTexturePath("minecraft:elytra", 432), "textures/items/elytra");
@@ -96,7 +96,7 @@ describe("durability-viewer core/durabilityLogic.js — dynamic vanilla icons, 1
     assert.equal(resolveItemTexturePath(null, 100), GENERIC_ICON_TEXTURE);
   });
 
-  it("quantizes 13-step vanilla bar codes into 'A'..'M' and color codes into 'G'/'Y'/'O'/'R'", () => {
+  it("quantizes 13-step vanilla bar codes into 'A'..'M' and resolves vanilla \\u00a7 color codes", () => {
     assert.equal(BAR_CODE_CHARS, "ABCDEFGHIJKLM");
     for (let i = 1; i <= 13; i++) {
       assert.equal(computeBarCode(i, 13), BAR_CODE_CHARS[i - 1]);
@@ -109,18 +109,18 @@ describe("durability-viewer core/durabilityLogic.js — dynamic vanilla icons, 1
     assert.equal(computeBarCode(0, 100), "A");
     assert.equal(computeBarCode(10, 0), "A");
 
-    assert.equal(computeColorCode(100, 100), "G");
-    assert.equal(computeColorCode(75, 100), "G");
-    assert.equal(computeColorCode(74, 100), "Y");
-    assert.equal(computeColorCode(50, 100), "Y");
-    assert.equal(computeColorCode(49, 100), "O");
-    assert.equal(computeColorCode(25, 100), "O");
-    assert.equal(computeColorCode(24, 100), "R");
-    assert.equal(computeColorCode(0, 100), "R");
-    assert.equal(computeColorCode(10, 0), "R");
+    assert.equal(resolveDurabilityColorCode(100, 100), "\u00a7a");
+    assert.equal(resolveDurabilityColorCode(75, 100), "\u00a7a");
+    assert.equal(resolveDurabilityColorCode(74, 100), "\u00a7e");
+    assert.equal(resolveDurabilityColorCode(50, 100), "\u00a7e");
+    assert.equal(resolveDurabilityColorCode(49, 100), "\u00a76");
+    assert.equal(resolveDurabilityColorCode(25, 100), "\u00a76");
+    assert.equal(resolveDurabilityColorCode(24, 100), "\u00a7c");
+    assert.equal(resolveDurabilityColorCode(0, 100), "\u00a7c");
+    assert.equal(resolveDurabilityColorCode(10, 0), "\u00a7c");
   });
 
-  it("enforces Offhand shield-only filtering in isShieldTypeId, readEquipmentSlotDurability, and encodeSlotPayload", () => {
+  it("enforces Offhand shield-only filtering in isShieldTypeId, readEquipmentSlotDurability, encodeSlotPayload, and encodeSlotIconPayload", () => {
     assert.equal(isShieldTypeId("minecraft:shield"), true);
     assert.equal(isShieldTypeId("custom:tower_shield"), true);
     assert.equal(isShieldTypeId("minecraft:diamond_sword"), false);
@@ -152,15 +152,21 @@ describe("durability-viewer core/durabilityLogic.js — dynamic vanilla icons, 1
       "!dvO:0",
     );
     assert.equal(
+      encodeSlotIconPayload("Offhand", { typeId: "minecraft:diamond_sword", current: 1000, max: 1561 }),
+      "",
+    );
+    assert.equal(
       encodeSlotPayload("Offhand", { typeId: "minecraft:shield", current: 300, max: 336 }),
-      "!dvO:LG300/336  textures/durability_viewer/icon_shield",
+      "!dvO:L\u00a7a300\u00a77/336",
+    );
+    assert.equal(
+      encodeSlotIconPayload("Offhand", { typeId: "minecraft:shield", current: 300, max: 336 }),
+      "!dvU:textures/durability_viewer/icon_shield",
     );
     assert.ok(readEquipmentSlotDurability(equippable, "Mainhand", "Mainhand") !== null);
   });
 
-  it("encodes all 6 slots with strict 7-bit ASCII 16-char fixed prefix, letter bar/color codes, 9-char padded durability, and texture path slice", () => {
-    assert.equal(DURABILITY_FIELD_WIDTH, 9);
-    assert.equal(PAYLOAD_TEXTURE_OFFSET, 16);
+  it("encodes all 6 slots with 6-byte ASCII prefix + \\u00a7 tail durability and sibling 5-byte !dv[U-Z]: icon payloads", () => {
     assert.equal(SLOT_SPECS.length, 6);
     assert.deepEqual(SLOT_TAG_BY_KEY, {
       Offhand: "!dvO:",
@@ -170,70 +176,117 @@ describe("durability-viewer core/durabilityLogic.js — dynamic vanilla icons, 1
       Legs: "!dvL:",
       Feet: "!dvB:",
     });
+    assert.deepEqual(ICON_TAG_BY_KEY, {
+      Offhand: "!dvU:",
+      Mainhand: "!dvV:",
+      Head: "!dvW:",
+      Chest: "!dvX:",
+      Legs: "!dvY:",
+      Feet: "!dvZ:",
+    });
+    assert.deepEqual(
+      SLOT_SPECS.map((s) => ({ key: s.key, tag: s.tag, iconTag: s.iconTag })),
+      [
+        { key: "Offhand", tag: "!dvO:", iconTag: "!dvU:" },
+        { key: "Mainhand", tag: "!dvM:", iconTag: "!dvV:" },
+        { key: "Head", tag: "!dvH:", iconTag: "!dvW:" },
+        { key: "Chest", tag: "!dvC:", iconTag: "!dvX:" },
+        { key: "Legs", tag: "!dvL:", iconTag: "!dvY:" },
+        { key: "Feet", tag: "!dvB:", iconTag: "!dvZ:" },
+      ],
+    );
 
     assert.equal(encodeSlotPayload("Offhand", null), "!dvO:0");
     assert.equal(encodeSlotPayload("Mainhand", { typeId: "minecraft:stone", current: 0, max: 0 }), "!dvM:0");
+    assert.equal(encodeSlotPayload("Unknown", { typeId: "minecraft:diamond_sword", current: 10, max: 10 }), "");
+    assert.equal(encodeSlotIconPayload("Offhand", null), "");
+    assert.equal(encodeSlotIconPayload("Mainhand", { typeId: "minecraft:stone", current: 0, max: 0 }), "");
+    assert.equal(encodeSlotIconPayload("Unknown", { typeId: "minecraft:diamond_sword", current: 10, max: 10 }), "");
 
     const sword = encodeSlotPayload("Mainhand", {
       typeId: "minecraft:diamond_sword",
       current: 1561,
       max: 1561,
     });
-    assert.equal(sword, "!dvM:MG1561/1561textures/items/diamond_sword");
+    assert.equal(sword, "!dvM:M\u00a7a1561\u00a77/1561");
     assert.equal(sword.slice(0, 5), "!dvM:");
     assert.equal(sword.slice(5, 6), "M");
-    assert.equal(sword.slice(6, 7), "G");
-    assert.equal(sword.slice(7, 16), "1561/1561");
-    assert.equal(sword.slice(16), "textures/items/diamond_sword");
+    assert.equal(sword.slice(6), "\u00a7a1561\u00a77/1561");
+    assert.equal(
+      encodeSlotIconPayload("Mainhand", { typeId: "minecraft:diamond_sword", current: 1561, max: 1561 }),
+      "!dvV:textures/items/diamond_sword",
+    );
 
     const brokenElytra = encodeSlotPayload("Chest", {
       typeId: "minecraft:elytra",
       current: 1,
       max: 432,
     });
-    assert.equal(brokenElytra, "!dvC:AR1/432    textures/items/broken_elytra");
+    assert.equal(brokenElytra, "!dvC:A\u00a7c1\u00a77/432");
     assert.equal(brokenElytra.slice(5, 6), "A");
-    assert.equal(brokenElytra.slice(6, 7), "R");
-    assert.equal(brokenElytra.slice(7, 16), "1/432    ");
-    assert.equal(brokenElytra.slice(16), "textures/items/broken_elytra");
+    assert.equal(brokenElytra.slice(6), "\u00a7c1\u00a77/432");
+    assert.equal(
+      encodeSlotIconPayload("Chest", { typeId: "minecraft:elytra", current: 1, max: 432 }),
+      "!dvX:textures/items/broken_elytra",
+    );
 
     const midArmor = encodeSlotPayload("Head", {
       typeId: "minecraft:netherite_helmet",
       current: 244,
       max: 407,
     });
-    assert.equal(midArmor, "!dvH:HY244/407  textures/items/netherite_helmet");
+    assert.equal(midArmor, "!dvH:H\u00a7e244\u00a77/407");
     assert.equal(midArmor.slice(5, 6), "H");
-    assert.equal(midArmor.slice(6, 7), "Y");
-    assert.equal(midArmor.slice(7, 16), "244/407  ");
-    assert.equal(midArmor.slice(16), "textures/items/netherite_helmet");
+    assert.equal(midArmor.slice(6), "\u00a7e244\u00a77/407");
+    assert.equal(
+      encodeSlotIconPayload("Head", { typeId: "minecraft:netherite_helmet", current: 244, max: 407 }),
+      "!dvW:textures/items/netherite_helmet",
+    );
 
     const warnBoots = encodeSlotPayload("Feet", {
       typeId: "minecraft:golden_boots",
       current: 30,
       max: 91,
     });
-    assert.equal(warnBoots, "!dvB:EO30/91    textures/items/gold_boots");
+    assert.equal(warnBoots, "!dvB:E\u00a7630\u00a77/91");
     assert.equal(warnBoots.slice(5, 6), "E");
-    assert.equal(warnBoots.slice(6, 7), "O");
-    assert.equal(warnBoots.slice(16), "textures/items/gold_boots");
+    assert.equal(warnBoots.slice(6), "\u00a7630\u00a77/91");
+    assert.equal(
+      encodeSlotIconPayload("Feet", { typeId: "minecraft:golden_boots", current: 30, max: 91 }),
+      "!dvZ:textures/items/gold_boots",
+    );
 
-    // Modded item exceeding 9 chars clamps durability field so texture path ALWAYS starts at index 16
-    const hugeModded = encodeSlotPayload("Mainhand", {
+    const customBladeIcon = encodeSlotIconPayload("Mainhand", {
       typeId: "custom:mega_blade",
       current: 12345,
       max: 99999,
     });
-    assert.equal(hugeModded.slice(7, 16).length, 9);
-    assert.equal(hugeModded.slice(7, 16), "12345/999");
-    assert.equal(hugeModded.slice(16), GENERIC_ICON_TEXTURE);
+    assert.equal(customBladeIcon, `!dvV:${GENERIC_ICON_TEXTURE}`);
 
-    // Strictly 7-bit ASCII (zero \u00a7 section codes or multibyte UTF-8 characters)
-    for (const payload of [sword, brokenElytra, midArmor, warnBoots, hugeModded]) {
+    // Strictly 6 pure 7-bit ASCII bytes [0..5] before first \u00a7 so %.5s and %.6s never split UTF-8
+    for (const payload of [sword, brokenElytra, midArmor, warnBoots]) {
+      const prefix6 = payload.slice(0, 6);
+      assert.equal(Buffer.byteLength(prefix6, "utf8"), 6);
       assert.equal(
-        [...payload].every((ch) => ch.charCodeAt(0) >= 0x20 && ch.charCodeAt(0) <= 0x7e),
+        [...prefix6].every((ch) => ch.charCodeAt(0) >= 0x20 && ch.charCodeAt(0) <= 0x7e),
         true,
-        `expected pure 7-bit ASCII payload, got "${payload}"`,
+        `expected pure 7-bit ASCII 6-byte prefix, got "${prefix6}"`,
+      );
+      assert.equal(payload.charCodeAt(6), 0x00a7);
+    }
+
+    // All icon payloads are strictly 7-bit ASCII with 5-byte !dv[U-Z]: prefix
+    for (const iconPayload of [
+      encodeSlotIconPayload("Offhand", { typeId: "minecraft:shield", current: 300, max: 336 }),
+      encodeSlotIconPayload("Mainhand", { typeId: "minecraft:diamond_spear", current: 1561, max: 1561 }),
+      encodeSlotIconPayload("Legs", { typeId: "minecraft:netherite_leggings", current: 555, max: 555 }),
+      customBladeIcon,
+    ]) {
+      assert.match(iconPayload.slice(0, 5), /^!dv[U-Z]:$/);
+      assert.equal(
+        [...iconPayload].every((ch) => ch.charCodeAt(0) >= 0x20 && ch.charCodeAt(0) <= 0x7e),
+        true,
+        `expected pure 7-bit ASCII icon payload, got "${iconPayload}"`,
       );
     }
   });
@@ -242,41 +295,41 @@ describe("durability-viewer core/durabilityLogic.js — dynamic vanilla icons, 1
     const state = new PlayerDurabilityState();
     assert.equal(state.hasPending(), false);
 
-    state.updateSlot("Head", "!dvH:LG360/407  textures/items/netherite_helmet", 4);
-    state.updateSlot("Chest", "!dvC:LG520/592  textures/items/netherite_chestplate", 4);
-    state.updateSlot("Legs", "!dvL:LG490/555  textures/items/netherite_leggings", 4);
-    state.updateSlot("Feet", "!dvB:LG425/481  textures/items/netherite_boots", 4);
-    state.updateSlot("Head", "!dvH:LG359/407  textures/items/netherite_helmet", 4);
+    state.updateSlot("Head", "!dvH:L\u00a7a360\u00a77/407", 4);
+    state.updateSlot("Chest", "!dvC:L\u00a7a520\u00a77/592", 4);
+    state.updateSlot("Legs", "!dvL:L\u00a7a490\u00a77/555", 4);
+    state.updateSlot("Feet", "!dvB:L\u00a7a425\u00a77/481", 4);
+    state.updateSlot("Head", "!dvH:L\u00a7a359\u00a77/407", 4);
     assert.equal(state.queue.length, 4);
 
     assert.deepEqual(state.shiftNext(), {
       slotKey: "Head",
-      payload: "!dvH:LG359/407  textures/items/netherite_helmet",
+      payload: "!dvH:L\u00a7a359\u00a77/407",
     });
     assert.deepEqual(state.shiftNext(), {
       slotKey: "Chest",
-      payload: "!dvC:LG520/592  textures/items/netherite_chestplate",
+      payload: "!dvC:L\u00a7a520\u00a77/592",
     });
     assert.deepEqual(state.shiftNext(), {
       slotKey: "Legs",
-      payload: "!dvL:LG490/555  textures/items/netherite_leggings",
+      payload: "!dvL:L\u00a7a490\u00a77/555",
     });
     assert.deepEqual(state.shiftNext(), {
       slotKey: "Feet",
-      payload: "!dvB:LG425/481  textures/items/netherite_boots",
+      payload: "!dvB:L\u00a7a425\u00a77/481",
     });
     assert.equal(state.shiftNext(), null);
 
-    assert.equal(state.updateSlot("Head", "!dvH:LG359/407  textures/items/netherite_helmet", 8), false);
-    assert.equal(state.updateSlot("Head", "!dvH:LG358/407  textures/items/netherite_helmet", 8), true);
-    assert.equal(state.updateSlot("Head", "!dvH:LG359/407  textures/items/netherite_helmet", 8), false);
+    assert.equal(state.updateSlot("Head", "!dvH:L\u00a7a359\u00a77/407", 8), false);
+    assert.equal(state.updateSlot("Head", "!dvH:L\u00a7a358\u00a77/407", 8), true);
+    assert.equal(state.updateSlot("Head", "!dvH:L\u00a7a359\u00a77/407", 8), false);
     assert.equal(state.hasPending(), false);
   });
 
-  it("uses stayDuration: 8, 4-tick flush interval, 10-tick round-robin resync, and stops cleanly after 120 idle empty ticks", () => {
+  it("enqueues icon before durability, sends 0 extra icon titles on durability loss, resyncs active channels every 8 ticks, and stops after 120 idle empty ticks", () => {
     assert.equal(FLUSH_INTERVAL_TICKS, 4);
     assert.equal(SPAWN_REHYDRATE_DELAY_TICKS, 40);
-    assert.equal(RESYNC_INTERVAL_TICKS, 10);
+    assert.equal(RESYNC_INTERVAL_TICKS, 8);
     assert.equal(RESYNC_IDLE_TIMEOUT_TICKS, 120);
     assert.deepEqual(TITLE_DISPLAY_OPTIONS, {
       stayDuration: 8,
@@ -378,7 +431,7 @@ describe("durability-viewer core/durabilityLogic.js — dynamic vanilla icons, 1
     assert.equal(runtime.isFlushRunning(), false);
     assert.equal(titles.length, 0);
 
-    // Player joins: poll queues 6 slots and starts demand-driven 4-tick flush runner
+    // Player joins: poll queues 2 icons before their durability payloads + 4 empty armor slots = 8
     players = [player];
     systemApi.currentTick = 4;
     runtime.pollAllPlayers();
@@ -386,24 +439,42 @@ describe("durability-viewer core/durabilityLogic.js — dynamic vanilla icons, 1
     assert.equal(intervals.get(runtime.getFlushIntervalId()).ticks, FLUSH_INTERVAL_TICKS);
 
     // While diff queue is active, resyncTick must not interleave
-    systemApi.currentTick = 10;
+    systemApi.currentTick = 8;
     runtime.resyncTick();
     assert.equal(titles.length, 0);
 
-    for (let t = 0; t < 6; t++) {
+    for (let t = 0; t < 8; t++) {
       systemApi.currentTick += FLUSH_INTERVAL_TICKS;
       runtime.flushOneTick();
     }
-    assert.equal(titles.length, 6);
+    assert.equal(titles.length, 8);
     assert.equal(runtime.isFlushRunning(), false);
-    assert.equal(titles[0].text, "!dvO:LG300/336  textures/durability_viewer/icon_shield");
+    assert.equal(titles[0].text, "!dvU:textures/durability_viewer/icon_shield");
     assert.deepEqual(titles[0].opts, { stayDuration: 8, fadeInDuration: 0, fadeOutDuration: 0 });
-    assert.equal(titles[1].text, "!dvM:MG1500/1561textures/items/diamond_pickaxe");
-    assert.equal(titles[2].text, "!dvH:0");
+    assert.equal(titles[1].text, "!dvO:L\u00a7a300\u00a77/336");
+    assert.equal(titles[2].text, "!dvV:textures/items/diamond_pickaxe");
+    assert.equal(titles[3].text, "!dvM:M\u00a7a1500\u00a77/1561");
+    assert.equal(titles[4].text, "!dvH:0");
+    assert.equal(titles[5].text, "!dvC:0");
+    assert.equal(titles[6].text, "!dvL:0");
+    assert.equal(titles[7].text, "!dvB:0");
 
-    // Round-robin resync heals missed slots while any slot is equipped (cycles all 6 slots)
+    // Durability loss without texture change sends ONLY the durability title (0 duplicate icon titles)
+    equipment.Mainhand = { typeId: "minecraft:diamond_pickaxe", current: 1499, max: 1561 };
+    systemApi.currentTick += POLL_INTERVAL_TICKS;
+    const beforeDurLoss = titles.length;
+    runtime.pollAllPlayers();
+    assert.equal(runtime.isFlushRunning(), true);
+    while (runtime.isFlushRunning()) {
+      systemApi.currentTick += FLUSH_INTERVAL_TICKS;
+      runtime.flushOneTick();
+    }
+    assert.equal(titles.length, beforeDurLoss + 1);
+    assert.equal(titles[titles.length - 1].text, "!dvM:M\u00a7a1499\u00a77/1561");
+
+    // Round-robin resync cycles all 6 durability keys + 2 active icon keys (8 channels; skips 4 empty icon keys)
     const resyncPayloads = [];
-    for (let r = 0; r < 6; r++) {
+    for (let r = 0; r < 8; r++) {
       systemApi.currentTick += RESYNC_INTERVAL_TICKS;
       const before = titles.length;
       runtime.resyncTick();
@@ -411,33 +482,38 @@ describe("durability-viewer core/durabilityLogic.js — dynamic vanilla icons, 1
       resyncPayloads.push(titles[titles.length - 1].text);
     }
     assert.deepEqual(resyncPayloads, [
-      "!dvO:LG300/336  textures/durability_viewer/icon_shield",
-      "!dvM:MG1500/1561textures/items/diamond_pickaxe",
+      "!dvU:textures/durability_viewer/icon_shield",
+      "!dvO:L\u00a7a300\u00a77/336",
+      "!dvV:textures/items/diamond_pickaxe",
+      "!dvM:M\u00a7a1499\u00a77/1561",
       "!dvH:0",
       "!dvC:0",
       "!dvL:0",
       "!dvB:0",
     ]);
 
-    // Unequipping all items (including putting a non-shield durable item in Offhand) clears HUD
+    // Unequipping all items (including putting a non-shield durable item in Offhand) clears HUD with 0 icon titles
     equipment.Offhand = { typeId: "minecraft:flint_and_steel", current: 64, max: 64 };
     equipment.Mainhand = null;
     systemApi.currentTick += POLL_INTERVAL_TICKS;
     const unequipTick = systemApi.currentTick;
+    const beforeUnequip = titles.length;
     runtime.pollAllPlayers();
     assert.equal(runtime.isFlushRunning(), true);
     while (runtime.isFlushRunning()) {
       systemApi.currentTick += FLUSH_INTERVAL_TICKS;
       runtime.flushOneTick();
     }
+    assert.equal(titles.length, beforeUnequip + 2);
     assert.equal(titles[titles.length - 2].text, "!dvO:0");
     assert.equal(titles[titles.length - 1].text, "!dvM:0");
 
-    // Within 120 ticks of unequip, resync still self-heals empty slots
+    // Within 120 ticks of unequip, resync self-heals only durability empty slots (never icon keys)
     systemApi.currentTick = unequipTick + 40;
     const beforeRecentResync = titles.length;
     runtime.resyncTick();
     assert.equal(titles.length, beforeRecentResync + 1);
+    assert.match(titles[titles.length - 1].text, /^!dv[OMHCLB]:0$/);
 
     // Beyond 120 idle ticks with all 6 slots empty -> ZERO setTitle calls
     systemApi.currentTick = unequipTick + RESYNC_IDLE_TIMEOUT_TICKS + 1;
@@ -455,22 +531,22 @@ describe("durability-viewer core/durabilityLogic.js — dynamic vanilla icons, 1
     const firstTimerId = runtime.rehydrateTimers.get("p1");
     assert.equal(timeouts.get(firstTimerId).ticks, SPAWN_REHYDRATE_DELAY_TICKS);
 
-    // Drain immediate flush
+    // Drain immediate flush (1 active icon + 6 durability slots = 7 titles)
     const beforeSpawnDrain = titles.length;
-    for (let t = 0; t < 6; t++) {
+    for (let t = 0; t < 7; t++) {
       systemApi.currentTick += FLUSH_INTERVAL_TICKS;
       runtime.flushOneTick();
     }
-    assert.equal(titles.length, beforeSpawnDrain + 6);
+    assert.equal(titles.length, beforeSpawnDrain + 7);
     assert.equal(runtime.isFlushRunning(), false);
 
-    // Fire 40-tick delayed re-hydrate callback -> resets & re-queues all 6 slots
+    // Fire 40-tick delayed re-hydrate callback -> resets & re-queues all active channels
     timeouts.get(firstTimerId).fn();
     assert.equal(runtime.rehydrateTimers.size, 0);
     assert.equal(runtime.isFlushRunning(), true);
     systemApi.currentTick += FLUSH_INTERVAL_TICKS;
     runtime.flushOneTick();
-    assert.equal(titles.length, beforeSpawnDrain + 7);
+    assert.equal(titles.length, beforeSpawnDrain + 8);
 
     // playerDimensionChange replaces/schedules timer and playerLeave cleans it up
     listeners.playerDimensionChange[0]({ player });
