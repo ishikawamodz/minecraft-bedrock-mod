@@ -272,3 +272,63 @@ export function isNearAnyLivePlayer(anchors, dimId, targetLoc, safeSq) {
   }
   return false;
 }
+
+/**
+ * Zero-miss greedy spatial player clustering helper using the triangle-inequality
+ * exact bound (`queryRadius = R + Math.ceil(cluster.maxOffset)`).
+ * Accepts points with `{ x, y, z, dimId? }` or anchor objects with `{ loc: { x, y, z }, dim?: { id } }`.
+ * Never clusters points across different dimensions.
+ *
+ * @template T
+ * @param {readonly T[]} points
+ * @param {number} mergeDistance
+ * @returns {Array<{ anchor: T, members: T[], maxOffset: number }>}
+ */
+export function clusterPlayersZeroMiss(points, mergeDistance) {
+  if (!Array.isArray(points) || points.length === 0) {
+    return [];
+  }
+  const maxMerge = Number.isFinite(mergeDistance) && mergeDistance > 0 ? mergeDistance : 0;
+  /** @type {Array<{ anchor: T, members: T[], maxOffset: number, _dim: string, _ax: number, _ay: number, _az: number }>} */
+  const internal = [];
+
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (!p) continue;
+    const coord = /** @type {any} */ (p).loc ?? p;
+    const px = coord?.x;
+    const py = coord?.y;
+    const pz = coord?.z;
+    if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pz)) continue;
+    const dimId = /** @type {any} */ (p).dimId ?? /** @type {any} */ (p).dim?.id ?? "";
+
+    let placed = false;
+    for (let c = 0; c < internal.length; c++) {
+      const cluster = internal[c];
+      if (cluster._dim !== dimId) continue;
+      const dist = Math.hypot(px - cluster._ax, py - cluster._ay, pz - cluster._az);
+      if (dist <= maxMerge) {
+        cluster.members.push(p);
+        if (dist > cluster.maxOffset) {
+          cluster.maxOffset = dist;
+        }
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      internal.push({
+        anchor: p,
+        members: [p],
+        maxOffset: 0,
+        _dim: dimId,
+        _ax: px,
+        _ay: py,
+        _az: pz,
+      });
+    }
+  }
+
+  return internal.map(({ anchor, members, maxOffset }) => ({ anchor, members, maxOffset }));
+}
+

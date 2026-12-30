@@ -1,5 +1,6 @@
 import { system, world } from "@minecraft/server";
 import {
+  BILLBOARD_CLUSTER_MERGE_DISTANCE,
   BILLBOARD_ENTITY_ID,
   CACHE_REFRESH_INTERVAL_TICKS,
   CLOSE_SYNC_DIST_SQ,
@@ -14,6 +15,7 @@ import {
   STATIONARY_IDLE_TICKS,
   TELEPORT_EPSILON_SQ,
   clampBillboardHealth,
+  clusterPlayersZeroMiss,
   computeAnchorFromHeightOffset,
   computeAnchorY,
   computeLosRayParams,
@@ -190,6 +192,27 @@ export function createBillboardController() {
   const mobIdByBillboardId = new Map();
 
   let started = false;
+  /** @type {number | null} */
+  let syncIntervalId = null;
+
+  function ensureSyncLoopRunning() {
+    if (syncIntervalId === null && activeByMobId.size > 0) {
+      syncIntervalId = system.runInterval(() => {
+        tickSync();
+      }, 1);
+    }
+  }
+
+  function stopSyncLoopIfIdle() {
+    if (syncIntervalId !== null && activeByMobId.size === 0) {
+      try {
+        system.clearRun(syncIntervalId);
+      } catch {
+        // Ignore already-cleared interval handles
+      }
+      syncIntervalId = null;
+    }
+  }
 
   /**
    * Diff-only setter for `ishihb:max_hp` and `ishihb:hp`.
@@ -229,6 +252,7 @@ export function createBillboardController() {
     ownedBillboardIds.delete(entry.billboardId);
     mobIdByBillboardId.delete(entry.billboardId);
     despawnBillboardEntity(entry.billboard);
+    stopSyncLoopIfIdle();
   }
 
   /**
@@ -490,6 +514,7 @@ export function createBillboardController() {
 
     activeByMobId.set(mob.id, entry);
     mobIdByBillboardId.set(billboardId, mob.id);
+    ensureSyncLoopRunning();
     return entry;
   }
 
@@ -567,6 +592,7 @@ export function createBillboardController() {
    */
   function tickSync() {
     if (activeByMobId.size === 0) {
+      stopSyncLoopIfIdle();
       return;
     }
 
@@ -676,13 +702,15 @@ export function createBillboardController() {
         }
       }
     }
+
+    stopSyncLoopIfIdle();
   }
 
   /**
-   * Periodic 10-tick spatial C++ 32-block range scan with nearest-20 pre-sorting,
-   * C++ `excludeFamilies: ["inanimate"]` filtering, server-side LOS culling with
-   * 2-scan hysteresis grace on already-tracked mobs, shared per-tick player location
-   * & headLocation snapshots, and 40-tick reconcile cadence on already-tracked mobs.
+   * Periodic 10-tick spatial C++ 32-block range scan with zero-miss player clustering,
+   * nearest-20 pre-sorting, C++ `excludeFamilies: ["inanimate"]` filtering, server-side
+   * LOS culling with 2-scan hysteresis grace on already-tracked mobs, shared per-tick
+   * player location & headLocation snapshots, and 40-tick reconcile cadence on already-tracked mobs.
    *
    * @param {boolean} [forceRefreshSnapshot=false]
    */
@@ -720,20 +748,23 @@ export function createBillboardController() {
       const seenEntities = new Map();
       let dimScanSucceeded = true;
 
-      for (const playerLoc of locations) {
+      const clusters = clusterPlayersZeroMiss(locations, BILLBOARD_CLUSTER_MERGE_DISTANCE);
+      const maxDistSq = MOB_BILLBOARD_MAX_DISTANCE * MOB_BILLBOARD_MAX_DISTANCE;
+      for (const cluster of clusters) {
+        const queryRadius = MOB_BILLBOARD_MAX_DISTANCE + Math.ceil(cluster.maxOffset);
         let nearby;
         try {
           nearby = dimension.getEntities({
-            location: playerLoc,
-            maxDistance: MOB_BILLBOARD_MAX_DISTANCE,
+            location: cluster.anchor,
+            maxDistance: queryRadius,
             excludeTypes: EXCLUDE_TYPES_ARG,
             excludeFamilies: EXCLUDE_FAMILIES_ARG,
           });
         } catch {
           try {
             nearby = dimension.getEntities({
-              location: playerLoc,
-              maxDistance: MOB_BILLBOARD_MAX_DISTANCE,
+              location: cluster.anchor,
+              maxDistance: queryRadius,
               excludeTypes: ["minecraft:player", BILLBOARD_ENTITY_ID],
             });
           } catch {
@@ -742,10 +773,35 @@ export function createBillboardController() {
           }
         }
 
+        const members = cluster.members;
         for (const entity of nearby) {
-          if (entity && entity.isValid && !seenEntities.has(entity.id)) {
-            seenEntities.set(entity.id, entity);
+          if (!entity || !entity.isValid || seenEntities.has(entity.id)) {
+            continue;
           }
+          let loc;
+          try {
+            loc = entity.location;
+          } catch {
+            continue;
+          }
+          if (!loc || !Number.isFinite(loc.x) || !Number.isFinite(loc.y) || !Number.isFinite(loc.z)) {
+            continue;
+          }
+          let inRange = false;
+          for (let m = 0; m < members.length; m++) {
+            const member = members[m];
+            const dx = loc.x - member.x;
+            const dy = loc.y - member.y;
+            const dz = loc.z - member.z;
+            if (dx * dx + dy * dy + dz * dz <= maxDistSq) {
+              inRange = true;
+              break;
+            }
+          }
+          if (!inRange) {
+            continue;
+          }
+          seenEntities.set(entity.id, entity);
         }
       }
 
@@ -1113,12 +1169,9 @@ export function createBillboardController() {
         activeByMobId.delete(ownerMobId);
         ownedBillboardIds.delete(removedId);
         mobIdByBillboardId.delete(removedId);
+        stopSyncLoopIfIdle();
       }
     });
-
-    system.runInterval(() => {
-      tickSync();
-    }, 1);
 
     system.runInterval(() => {
       tickRangeScan();

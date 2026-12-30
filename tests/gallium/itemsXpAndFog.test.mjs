@@ -7,6 +7,8 @@ import {
   resolveFogForDimension,
 } from "../../packs/gallium/bp/scripts/runtime/fogManager.js";
 import {
+  clusterPlayersZeroMiss,
+  distSq,
   planStackPacking,
   planXpCellClumps,
   splitAmountIntoStacks,
@@ -276,5 +278,129 @@ describe("Gallium fog stack manager, lossless item stack-packer, and zero-loss X
     mc.system.setTick(130);
     clumper.tryTick([player], 130);
     assert.equal(teleports.length, 4);
+  });
+
+  it("proves exact set equality vs naive per-player scans across 500 randomized 8-player + 100-entity layouts and collapses stacked players to 1 query", () => {
+    let seed = 0x51a7c0de;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+
+    const dims = ["minecraft:overworld", "minecraft:nether"];
+    for (const { R, D_merge } of [
+      { R: 48, D_merge: 24 },
+      { R: 32, D_merge: 16 },
+    ]) {
+      const rSq = R * R;
+      for (let trial = 0; trial < 500; trial++) {
+        const players = [];
+        for (let i = 0; i < 8; i++) {
+          players.push({
+            dimId: dims[i < 6 ? 0 : 1],
+            x: (rng() - 0.5) * 120,
+            y: 40 + rng() * 60,
+            z: (rng() - 0.5) * 120,
+          });
+        }
+        const entities = [];
+        for (let j = 0; j < 100; j++) {
+          entities.push({
+            id: `e_${j}`,
+            dimId: dims[j < 75 ? 0 : 1],
+            x: (rng() - 0.5) * 160,
+            y: 30 + rng() * 80,
+            z: (rng() - 0.5) * 160,
+          });
+        }
+
+        // Naive per-player scan set
+        const naiveSet = new Set();
+        for (const p of players) {
+          for (const e of entities) {
+            if (e.dimId === p.dimId && distSq(e, p) <= rSq) {
+              naiveSet.add(e.id);
+            }
+          }
+        }
+
+        // Clustered zero-miss scan set
+        const clusters = clusterPlayersZeroMiss(players, D_merge);
+        const clusteredSet = new Set();
+        for (const c of clusters) {
+          const queryR = R + Math.ceil(c.maxOffset);
+          const queryRSq = queryR * queryR;
+          for (const e of entities) {
+            if (e.dimId !== c.anchor.dimId) continue;
+            if (distSq(e, c.anchor) > queryRSq) continue;
+            if (c.members.some((m) => distSq(e, m) <= rSq)) {
+              clusteredSet.add(e.id);
+            }
+          }
+        }
+
+        assert.deepEqual([...clusteredSet].sort(), [...naiveSet].sort(), `Mismatch on R=${R} trial=${trial}`);
+      }
+    }
+
+    // 8 players within D_merge collapse to exactly 1 getEntities call in itemManager & xpClumper
+    let itemQueries = 0;
+    let xpQueries = 0;
+    const itemDim = {
+      id: "minecraft:overworld",
+      getEntities() {
+        itemQueries += 1;
+        return [];
+      },
+    };
+    const xpDim = {
+      id: "minecraft:overworld",
+      getEntities() {
+        xpQueries += 1;
+        return [];
+      },
+    };
+    const itemPlayers = Array.from({ length: 8 }, (_, i) => ({
+      isValid: true,
+      dimension: itemDim,
+      location: { x: i * 2, y: 64, z: 0 },
+    }));
+    const xpPlayers = Array.from({ length: 8 }, (_, i) => ({
+      isValid: true,
+      dimension: xpDim,
+      location: { x: i * 2, y: 64, z: 0 },
+    }));
+    const mc = createMockMc([]);
+    const itemMgr = createItemManager(mc, {
+      calmIntervalTicks: 120,
+      busyIntervalTicks: 40,
+      busyThreshold: 48,
+      minItems: 2,
+      scanRadius: 48,
+      cellSize: 4,
+      playerSafeRadius: 4,
+      sliceSize: 24,
+      maxBucket: 64,
+    });
+    const xpMgr = createXpClumper(mc, {
+      calmIntervalTicks: 80,
+      busyIntervalTicks: 30,
+      busyThreshold: 32,
+      minOrbs: 2,
+      scanRadius: 32,
+      cellSize: 3,
+      playerSafeRadius: 8,
+      minClumpDistance: 0.5,
+      maxClumpDistance: 4,
+      maxMovedPerPass: 24,
+      cooldownTicks: 40,
+      sliceSize: 24,
+      maxBucket: 48,
+    });
+
+    itemMgr.tryTick(itemPlayers, 100);
+    xpMgr.tryTick(xpPlayers, 100);
+    assert.equal(itemQueries, 1, "8 stacked players within 24b must collapse to 1 item getEntities query");
+    assert.equal(xpQueries, 1, "8 stacked players within 16b must collapse to 1 XP getEntities query");
   });
 });

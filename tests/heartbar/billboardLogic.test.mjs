@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  BILLBOARD_CLUSTER_MERGE_DISTANCE,
   BILLBOARD_ENTITY_ID,
   BOSS_HEIGHT_OFFSETS,
   CACHE_REFRESH_INTERVAL_TICKS,
@@ -20,6 +21,7 @@ import {
   STATIONARY_SYNC_INTERVAL_TICKS,
   TELEPORT_EPSILON_SQ,
   clampBillboardHealth,
+  clusterPlayersZeroMiss,
   computeAnchorFromHeightOffset,
   computeAnchorY,
   computeBillboardAnchor,
@@ -730,6 +732,69 @@ describe("billboardLogic", () => {
         `${tc.hp}/${tc.max} centerX expected ${tc.centerX} got ${actual.centerX}`,
       );
       assert.deepEqual(actual.slots, tc.slots, `${tc.hp}/${tc.max} slots`);
+    }
+  });
+
+  it("clusters players with zero misses across 500 randomized layouts and the 15.9b/31.8b far-side boundary case", () => {
+    assert.equal(BILLBOARD_CLUSTER_MERGE_DISTANCE, 16);
+
+    // Boundary case: Player A at (0,0,0), Player B at (15.9,0,0), mob at (15.9 + 31.8, 0, 0) = (47.7, 0, 0)
+    const boundaryPlayers = [
+      { x: 0, y: 64, z: 0 },
+      { x: 15.9, y: 64, z: 0 },
+    ];
+    const boundaryClusters = clusterPlayersZeroMiss(boundaryPlayers, BILLBOARD_CLUSTER_MERGE_DISTANCE);
+    assert.equal(boundaryClusters.length, 1, "two players 15.9b apart must merge into 1 cluster");
+    const queryRadius = MOB_BILLBOARD_MAX_DISTANCE + Math.ceil(boundaryClusters[0].maxOffset);
+    assert.equal(queryRadius, 48);
+    const farSideMob = { x: 15.9 + 31.8, y: 64, z: 0 };
+    assert.ok(
+      Math.hypot(farSideMob.x - boundaryClusters[0].anchor.x, farSideMob.y - boundaryClusters[0].anchor.y, farSideMob.z - boundaryClusters[0].anchor.z) <= queryRadius,
+      "far-side mob at 47.7 must be captured by the single padded query (48)",
+    );
+
+    // 500 randomized 8-player + 100-mob layouts asserting exact set equality vs naive per-player scans
+    let seed = 0x1234abcd;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const distSq = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
+    const rSq = MOB_BILLBOARD_MAX_DISTANCE * MOB_BILLBOARD_MAX_DISTANCE;
+
+    for (let trial = 0; trial < 500; trial++) {
+      const players = Array.from({ length: 8 }, () => ({
+        x: (rng() - 0.5) * 100,
+        y: 50 + rng() * 30,
+        z: (rng() - 0.5) * 100,
+      }));
+      const mobs = Array.from({ length: 100 }, (_, i) => ({
+        id: `m_${i}`,
+        x: (rng() - 0.5) * 140,
+        y: 40 + rng() * 50,
+        z: (rng() - 0.5) * 140,
+      }));
+
+      const naive = new Set();
+      for (const p of players) {
+        for (const m of mobs) {
+          if (distSq(m, p) <= rSq) naive.add(m.id);
+        }
+      }
+
+      const clusters = clusterPlayersZeroMiss(players, BILLBOARD_CLUSTER_MERGE_DISTANCE);
+      const clustered = new Set();
+      for (const c of clusters) {
+        const qR = MOB_BILLBOARD_MAX_DISTANCE + Math.ceil(c.maxOffset);
+        const qRSq = qR * qR;
+        for (const m of mobs) {
+          if (distSq(m, c.anchor) > qRSq) continue;
+          if (c.members.some((p) => distSq(m, p) <= rSq)) {
+            clustered.add(m.id);
+          }
+        }
+      }
+      assert.deepEqual([...clustered].sort(), [...naive].sort(), `HeartBar clustering mismatch on trial ${trial}`);
     }
   });
 });

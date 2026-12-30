@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.4.8] - 2026-12-31
+
+### Fixed
+- **`gallium` (BP `1.0.2` / RP `1.0.2`, `gallium-v1.0.2.mcaddon`):**
+  - Eliminated the `< FEW` (`8`) 20-tick `gatherMobs()` rebuild/wipe thrash in `cullingEngine.js` by pre-filtering `CULLABLE_ENTITY_IDS` before allocating `state.mobs` entries or invoking `getAABB()`, `computeLooksKey()`, or `assignPileCulling()`.
+  - Fixed the `entityHurt` kill-chamber un-cull bug (`handleEntityHurt`) so non-player farm damage (trident killers without player owner, magma, suffocation, fire, fall, mob-vs-mob) never un-culls piled mobs, while player-attributed melee/projectile hits and mob-attacks-player hits reveal cleanly with `now` (accurate `now + LEASE_TICKS` lease instead of `0`) and zero temporary array allocations.
+  - Added a 1-to-1 unit test guard ensuring BP `CULLABLE_ENTITY_NAMES` stays strictly synchronized with `packs/gallium/rp/entity/*.entity.json`.
+
+### Changed
+- **Zero-Miss Multiplayer Spatial Clustering (`clusterPlayersZeroMiss`):** Collapsed overlapping per-player `dimension.getEntities(...)` C++ broadphase scans using the triangle-inequality exact bound (`maxDistance = R + Math.ceil(maxOffset)` + exact JS `distSq <= R * R` per-member filter) across `gallium` (`1.0.2`: `itemManager.js` `R=48, D_merge=24`, `xpClumper.js` `R=32, D_merge=16`), `heartbar` (`0.6.9`: `billboardController.js` `R=32, D_merge=16`), and `spawn-protection` (`1.1.6`: `worldLoops.js` hostile sweep `R=64, D_merge=24`), verified via 500-trial randomized property tests per pack.
+- **Idempotent Demand-Driven Sleep Loops:**
+  - **`heartbar` (`0.6.9`, `heartbar-v0.6.9.mcaddon`):** Put the 1-tick `tickSync()` billboard follow loop to sleep (`system.clearRun`) whenever `activeByMobId.size === 0`, waking idempotently whenever a billboard spawns.
+  - **`spawn-protection` (`1.1.6`, `spawn-protection-v1.1.6.mcaddon`) & `world-border` (`1.0.5`, `world-border-v1.0.5.mcaddon`):** Put periodic polling, visual border pulse, and hostile sweep intervals cleanly to sleep when `0` players are online, waking idempotently on `playerSpawn` and on `worldLoad` when players are already online after `/reload`, with runtime multi-player disconnect soak tests proving zero `Map`/`Set` or `runInterval` leaks.
+
 ## [v1.4.7] - 2026-12-31
 
 ### Fixed

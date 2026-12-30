@@ -3,6 +3,7 @@ import { formatHealthValue } from "./healthFormat.js";
 
 export const BILLBOARD_ENTITY_ID = "ishihb:health_billboard";
 export const MOB_BILLBOARD_MAX_DISTANCE = 32;
+export const BILLBOARD_CLUSTER_MERGE_DISTANCE = 16;
 export const CLOSE_SYNC_DISTANCE = 16;
 export const CLOSE_SYNC_DIST_SQ = CLOSE_SYNC_DISTANCE * CLOSE_SYNC_DISTANCE;
 export const RANGE_SCAN_INTERVAL_TICKS = 10;
@@ -535,3 +536,56 @@ export function packBillboardGlyphSlots(hp, maxHp) {
     slots: visible ? packed.slice(0, len) : [],
   };
 }
+
+/**
+ * Zero-miss greedy spatial player clustering helper using the triangle-inequality
+ * exact bound (`queryRadius = R + Math.ceil(cluster.maxOffset)`).
+ * Accepts points with `{ x, y, z, dimId? }` and never clusters across different dimensions.
+ *
+ * @template {{ x: number, y: number, z: number, dimId?: string }} T
+ * @param {readonly T[]} points
+ * @param {number} [mergeDistance=BILLBOARD_CLUSTER_MERGE_DISTANCE]
+ * @returns {Array<{ anchor: T, members: T[], maxOffset: number }>}
+ */
+export function clusterPlayersZeroMiss(points, mergeDistance = BILLBOARD_CLUSTER_MERGE_DISTANCE) {
+  if (!Array.isArray(points) || points.length === 0) {
+    return [];
+  }
+  const maxMerge = Number.isFinite(mergeDistance) && mergeDistance > 0 ? mergeDistance : 0;
+  /** @type {Array<{ anchor: T, members: T[], maxOffset: number, _dim: string }>} */
+  const internal = [];
+
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) {
+      continue;
+    }
+    const dimId = p.dimId ?? "";
+    let placed = false;
+    for (let c = 0; c < internal.length; c++) {
+      const cluster = internal[c];
+      if (cluster._dim !== dimId) {
+        continue;
+      }
+      const dist = Math.hypot(
+        p.x - cluster.anchor.x,
+        p.y - cluster.anchor.y,
+        p.z - cluster.anchor.z,
+      );
+      if (dist <= maxMerge) {
+        cluster.members.push(p);
+        if (dist > cluster.maxOffset) {
+          cluster.maxOffset = dist;
+        }
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      internal.push({ anchor: p, members: [p], maxOffset: 0, _dim: dimId });
+    }
+  }
+
+  return internal.map(({ anchor, members, maxOffset }) => ({ anchor, members, maxOffset }));
+}
+

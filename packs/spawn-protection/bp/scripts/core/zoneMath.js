@@ -696,3 +696,58 @@ export function computeBorderParticlePoints({
   }
   return result;
 }
+
+export const HOSTILE_SWEEP_MERGE_DISTANCE = 24;
+
+/**
+ * Zero-miss greedy spatial player clustering helper using the triangle-inequality
+ * exact bound (`queryRadius = R + Math.ceil(cluster.maxOffset)`).
+ * Accepts points with `{ x, y, z, dimId? }` and never clusters across different dimensions.
+ *
+ * @template {{ x: number, y: number, z: number, dimId?: string }} T
+ * @param {readonly T[]} points
+ * @param {number} [mergeDistance=HOSTILE_SWEEP_MERGE_DISTANCE]
+ * @returns {Array<{ anchor: T, members: T[], maxOffset: number }>}
+ */
+export function clusterPlayersZeroMiss(points, mergeDistance = HOSTILE_SWEEP_MERGE_DISTANCE) {
+  if (!Array.isArray(points) || points.length === 0) {
+    return [];
+  }
+  const maxMerge = Number.isFinite(mergeDistance) && mergeDistance > 0 ? mergeDistance : 0;
+  /** @type {Array<{ anchor: T, members: T[], maxOffset: number, _dim: string }>} */
+  const internal = [];
+
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) {
+      continue;
+    }
+    const dimId = p.dimId ?? "";
+    let placed = false;
+    for (let c = 0; c < internal.length; c++) {
+      const cluster = internal[c];
+      if (cluster._dim !== dimId) {
+        continue;
+      }
+      const dist = Math.hypot(
+        p.x - cluster.anchor.x,
+        p.y - cluster.anchor.y,
+        p.z - cluster.anchor.z,
+      );
+      if (dist <= maxMerge) {
+        cluster.members.push(p);
+        if (dist > cluster.maxOffset) {
+          cluster.maxOffset = dist;
+        }
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      internal.push({ anchor: p, members: [p], maxOffset: 0, _dim: dimId });
+    }
+  }
+
+  return internal.map(({ anchor, members, maxOffset }) => ({ anchor, members, maxOffset }));
+}
+

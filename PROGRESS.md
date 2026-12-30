@@ -39,6 +39,7 @@
 - [x] **M20 (`v1.4.5` Durability Viewer Bar Ratio, Label Auto-Size & Centered Shield Icon) - Fix the 3 remaining live visual bugs in `durability-viewer` (`1.0.10`): add `keep_ratio: false` + `bilinear: false` on `bar_bg` and `slot_bar_tier`, remove the height-8 `size: [39, 8]` clip and `text_alignment: "left"` on `slot_durability_label` with `localize: false` and default color vars, and re-center `icon_shield.png` symmetrically inside `x = 2..13, y = 2..13`** (`fix/durability-viewer-bar-ratio-label-size-shield-align`)
 - [x] **M21 (`v1.4.6` Durability Viewer Split Icon Latch & Single Inline Tail-Slice Label) - Fix missing durability text in `durability-viewer` (`1.0.11`) by splitting durability (`!dv[OMHCLB]:`) and icon (`!dv[U-Z]:`) payloads onto sibling `data_control` + `icon_control` latches, replacing the 4-layer mid-string label with one inline `durability_label` (`offset: [16, 3]`, `%.6s` tail-slice, vanilla `\u00a7` color codes), and updating bounded round-robin resync (`RESYNC_INTERVAL_TICKS = 8`)** (`fix/durability-viewer-split-icon-latch-tail-label`)
 - [x] **M22 (`v1.4.7` Durability Viewer Bounded Lifecycle Burst & Anti-Exploit Helio-G99 JNI Fix) - Fix `durability-viewer` (`1.0.12`, `@minecraft/server` `2.12.0`) infinite 8-tick `!dv` title spam with a bounded `96`-tick lifecycle/container-close burst (`RESYNC_BURST_TICKS = 96`) + slow `160`-tick equipped safety heartbeat (`RESYNC_HEARTBEAT_INTERVAL_TICKS = 160`, `0` titles when empty); optimize `anti-exploit` (`1.0.1`) with bundle-only container fast path, `20`-tick session-cached `isChestHopperFed` + hopper/minecart invalidation, all 8 Bedrock `26.70` Copper Chest IDs, and bounded `256`-entry `EnchantCompatCache`** (`fix/durability-resync-and-anti-exploit-jni`)
+- [x] **M23 (`v1.4.8` Multiplayer Helio G99 MSPT Hardening: Zero-Miss Spatial Clustering, Gallium Engine Fixes & Demand-Driven Sleep Loops) - Add triangle-inequality `clusterPlayersZeroMiss` across `gallium` (`1.0.2`: `itemManager.js` `R=48, D_merge=24`, `xpClumper.js` `R=32, D_merge=16`), `heartbar` (`0.6.9`: `billboardController.js` `R=32, D_merge=16`), and `spawn-protection` (`1.1.6`: `worldLoops.js` hostile sweep `R=64, D_merge=24`); eliminate `gallium` `< FEW` `gatherMobs()` thrash, fix `entityHurt` kill-chamber un-cull bug with `now` lease timestamp, and enforce 1-to-1 BP/RP `CULLABLE_ENTITY_NAMES` parity; put `heartbar`'s 1-tick `tickSync()` and `spawn-protection`/`world-border` (`1.0.5`) periodic intervals cleanly to sleep when idle/0-player with randomized property tests and multi-player disconnect soak tests** (`perf/cluster-scans-gallium-fixes-and-sleep-loops`)
 
 ---
 
@@ -125,15 +126,15 @@
 | `packs/durability-viewer/rp` | RP `resources` Module | `1.0.12` (`[1, 0, 12]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
 | `packs/fast-loading-screen/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `4b9fe4ee-4cbd-4515-be3c-e28131d26028` |
 | `packs/fast-loading-screen/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `8fb4ec92-4b57-456f-a34e-6e4b57411267` |
-| `packs/gallium/bp` | BP Header | `1.0.1` (`[1, 0, 1]`) | `42d2f0cd-f1eb-40d8-a441-e41aa4a54d38` |
-| `packs/gallium/bp` | BP `script` Module | `1.0.1` (`[1, 0, 1]`) | `0ad10fbe-b716-44a1-a8bb-1562e03a70cb` |
-| `packs/gallium/rp` | RP Header | `1.0.1` (`[1, 0, 1]`) | `7d697b45-ba43-40a9-b3db-0ee0b87b5b1f` |
-| `packs/gallium/rp` | RP `resources` Module | `1.0.1` (`[1, 0, 1]`) | `dd99a5a3-6940-45dc-8882-a0fd0eb7e189` |
-| `packs/heartbar/bp` | BP Header | `0.6.8` (`[0, 6, 8]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
-| `packs/heartbar/bp` | BP `data` Module | `0.6.8` (`[0, 6, 8]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
-| `packs/heartbar/bp` | BP `script` Module | `0.6.8` (`[0, 6, 8]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
-| `packs/heartbar/rp` | RP Header | `0.6.8` (`[0, 6, 8]`) | `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` |
-| `packs/heartbar/rp` | RP `resources` Module | `0.6.8` (`[0, 6, 8]`) | `be48bf5f-187a-4cca-ba0f-5cf9269ebf33` |
+| `packs/gallium/bp` | BP Header | `1.0.2` (`[1, 0, 2]`) | `42d2f0cd-f1eb-40d8-a441-e41aa4a54d38` |
+| `packs/gallium/bp` | BP `script` Module | `1.0.2` (`[1, 0, 2]`) | `0ad10fbe-b716-44a1-a8bb-1562e03a70cb` |
+| `packs/gallium/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `7d697b45-ba43-40a9-b3db-0ee0b87b5b1f` |
+| `packs/gallium/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `dd99a5a3-6940-45dc-8882-a0fd0eb7e189` |
+| `packs/heartbar/bp` | BP Header | `0.6.9` (`[0, 6, 9]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
+| `packs/heartbar/bp` | BP `data` Module | `0.6.9` (`[0, 6, 9]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
+| `packs/heartbar/bp` | BP `script` Module | `0.6.9` (`[0, 6, 9]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
+| `packs/heartbar/rp` | RP Header | `0.6.9` (`[0, 6, 9]`) | `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` |
+| `packs/heartbar/rp` | RP `resources` Module | `0.6.9` (`[0, 6, 9]`) | `be48bf5f-187a-4cca-ba0f-5cf9269ebf33` |
 | `packs/java-saturation/bp` | BP Header | `1.1.5` (`[1, 1, 5]`) | `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` |
 | `packs/java-saturation/bp` | BP `script` Module | `1.1.5` (`[1, 1, 5]`) | `a19c3f57-6e24-4d18-b7c2-93f8a5d1e642` |
 | `packs/java-saturation/bp` | BP `data` Module | `1.1.5` (`[1, 1, 5]`) | `e58b2c94-7f36-41a9-9c2d-6b8e4f17a3c5` |
@@ -141,25 +142,25 @@
 | `packs/java-saturation/rp` | RP `resources` Module | `1.1.5` (`[1, 1, 5]`) | `d4a8c1e6-2f79-4b3a-8e5d-97c3b6f0a214` |
 | `packs/no-grief-creeper/bp` | BP Header | `1.1.2` (`[1, 1, 2]`) | `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` |
 | `packs/no-grief-creeper/bp` | BP `script` Module | `1.1.2` (`[1, 1, 2]`) | `8a4d7f1c-2b96-4e83-9d5a-6c1f8b2e47a0` |
-| `packs/spawn-protection/bp` | BP Header | `1.1.5` (`[1, 1, 5]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
-| `packs/spawn-protection/bp` | BP `script` Module | `1.1.5` (`[1, 1, 5]`) | `78793453-598a-4835-80a4-5df089828a30` |
-| `packs/spawn-protection/rp` | RP Header | `1.1.5` (`[1, 1, 5]`) | `8c2ac0b2-aaff-4967-be8f-90746662df37` |
-| `packs/spawn-protection/rp` | RP `resources` Module | `1.1.5` (`[1, 1, 5]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
+| `packs/spawn-protection/bp` | BP Header | `1.1.6` (`[1, 1, 6]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
+| `packs/spawn-protection/bp` | BP `script` Module | `1.1.6` (`[1, 1, 6]`) | `78793453-598a-4835-80a4-5df089828a30` |
+| `packs/spawn-protection/rp` | RP Header | `1.1.6` (`[1, 1, 6]`) | `8c2ac0b2-aaff-4967-be8f-90746662df37` |
+| `packs/spawn-protection/rp` | RP `resources` Module | `1.1.6` (`[1, 1, 6]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
 | `packs/torch-offhand/bp` | BP Header | `1.2.3` (`[1, 2, 3]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
 | `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.2.3` (`[1, 2, 3]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
-| `packs/world-border/bp` | BP Header | `1.0.4` (`[1, 0, 4]`) | `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` |
-| `packs/world-border/bp` | BP `script` Module | `1.0.4` (`[1, 0, 4]`) | `a0880f29-b152-48f7-9137-8974375c386b` |
-| `packs/world-border/rp` | RP Header | `1.0.4` (`[1, 0, 4]`) | `bc81ce71-74d9-44a0-8d53-f9fd080c35ba` |
-| `packs/world-border/rp` | RP `resources` Module | `1.0.4` (`[1, 0, 4]`) | `05b2482c-a200-4760-bed6-4d4e404b3030` |
+| `packs/world-border/bp` | BP Header | `1.0.5` (`[1, 0, 5]`) | `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` |
+| `packs/world-border/bp` | BP `script` Module | `1.0.5` (`[1, 0, 5]`) | `a0880f29-b152-48f7-9137-8974375c386b` |
+| `packs/world-border/rp` | RP Header | `1.0.5` (`[1, 0, 5]`) | `bc81ce71-74d9-44a0-8d53-f9fd080c35ba` |
+| `packs/world-border/rp` | RP `resources` Module | `1.0.5` (`[1, 0, 5]`) | `05b2482c-a200-4760-bed6-4d4e404b3030` |
 
 ---
 
-## Verification & Test Summary (v1.4.7 Durability Viewer Bounded Resync & Anti-Exploit JNI Fix)
+## Verification & Test Summary (v1.4.8 Multiplayer Helio G99 MSPT Hardening)
 
 - **Stage 1 - JSON / JSONC Syntax:** PASS (405 files checked, 0 errors)
 - **Stage 2 - Manifests & Localization:** PASS (16 manifests checked, 0 errors)
 - **Stage 3 - Script ESM & Imports:** PASS (62 scripts checked, 0 errors)
 - **Stage 4 - XRef, PNG & Molang:** PASS (51 PNGs, 368 asset files checked, 0 errors)
-- **Stage 5 - Unit Test Suite:** PASS (265/265 tests passed, 0 failed, 0 skipped)
-- **Stage 6 - Packaging & ZIP Readback:** PASS (10 versioned artifacts verified: `dist/anti-exploit-v1.0.1.mcpack`, `dist/durability-viewer-v1.0.12.mcaddon`, `dist/fast-loading-screen-v1.0.2.mcpack`, `dist/gallium-v1.0.1.mcaddon`, `dist/heartbar-v0.6.8.mcaddon`, `dist/java-saturation-v1.1.5.mcaddon`, `dist/no-grief-creeper-v1.1.2.mcpack`, `dist/spawn-protection-v1.1.5.mcaddon`, `dist/torch-offhand-v1.2.3.mcpack`, `dist/world-border-v1.0.4.mcaddon`)
-- **Release Generator (`npm run release:prepare -- --tag v1.4.7`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [v1.4.7]`; 10/10 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
+- **Stage 5 - Unit Test Suite:** PASS (277/277 tests passed, 0 failed, 0 skipped)
+- **Stage 6 - Packaging & ZIP Readback:** PASS (10 versioned artifacts verified: `dist/anti-exploit-v1.0.1.mcpack`, `dist/durability-viewer-v1.0.12.mcaddon`, `dist/fast-loading-screen-v1.0.2.mcpack`, `dist/gallium-v1.0.2.mcaddon`, `dist/heartbar-v0.6.9.mcaddon`, `dist/java-saturation-v1.1.5.mcaddon`, `dist/no-grief-creeper-v1.1.2.mcpack`, `dist/spawn-protection-v1.1.6.mcaddon`, `dist/torch-offhand-v1.2.3.mcpack`, `dist/world-border-v1.0.5.mcaddon`)
+- **Release Generator (`npm run release:prepare -- --tag v1.4.8`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [v1.4.8]`; 10/10 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
