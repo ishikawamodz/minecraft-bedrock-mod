@@ -94,13 +94,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("durability-viewer").bp, {
       uuid: "79b58a5a-528b-4d7a-a43a-2fc8e29ef399",
-      version: [1, 0, 6],
-      versionString: "1.0.6",
+      version: [1, 0, 7],
+      versionString: "1.0.7",
     });
     assert.deepEqual(bySlug.get("durability-viewer").rp, {
       uuid: "f2a1f36c-53ff-42ee-88e3-0a212df4888f",
-      version: [1, 0, 6],
-      versionString: "1.0.6",
+      version: [1, 0, 7],
+      versionString: "1.0.7",
     });
 
     assert.equal(bySlug.get("fast-loading-screen").bp, null);
@@ -182,7 +182,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     const expectedNames = expectedArtifactNames(records);
     assert.deepEqual(expectedNames, [
       "anti-exploit-v1.0.0.mcpack",
-      "durability-viewer-v1.0.6.mcaddon",
+      "durability-viewer-v1.0.7.mcaddon",
       "fast-loading-screen-v1.0.2.mcpack",
       "gallium-v1.0.1.mcaddon",
       "heartbar-v0.6.8.mcaddon",
@@ -292,7 +292,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldBehaviorPacks[1], {
       pack_id: "79b58a5a-528b-4d7a-a43a-2fc8e29ef399",
-      version: [1, 0, 6],
+      version: [1, 0, 7],
     });
     assert.deepEqual(worldBehaviorPacks[2], {
       pack_id: "42d2f0cd-f1eb-40d8-a441-e41aa4a54d38",
@@ -312,7 +312,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldResourcePacks[0], {
       pack_id: "f2a1f36c-53ff-42ee-88e3-0a212df4888f",
-      version: [1, 0, 6],
+      version: [1, 0, 7],
     });
     assert.deepEqual(worldResourcePacks[1], {
       pack_id: "4b9fe4ee-4cbd-4515-be3c-e28131d26028",
