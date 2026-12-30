@@ -102,7 +102,7 @@
           "controller.render.villager_v3_masked": "!v.ishiga_gone"
         },
         {
-          "controller.render.villager_v3_level": "!v.ishiga_gone && (!query.is_baby && variable.profession_index != 0 && variable.profession_index != 14)"
+          "controller.render.villager_v3_level": "!v.ishiga_gone && q.distance_from_camera <= 24.0 && (!query.is_baby && variable.profession_index != 0 && variable.profession_index != 14)"
         }
       ],
       "spawn_egg": {

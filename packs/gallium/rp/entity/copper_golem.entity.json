@@ -59,7 +59,7 @@
             "ishiga_motions": "!v.ishiga_gone"
           },
           {
-            "idle_controller": "query.property('minecraft:chest_interaction') == 'none'"
+            "idle_controller": "!v.ishiga_gone && q.distance_from_camera < 40.0 && query.property('minecraft:chest_interaction') == 'none'"
           },
           "chest_interaction_controller"
         ],

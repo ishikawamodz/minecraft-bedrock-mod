@@ -3,18 +3,42 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { CULLABLE_ENTITY_NAMES } from "../../packs/gallium/bp/scripts/core/occlusionLogic.js";
+import { checkXref } from "../../tools/checks/xref.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const BP_DIR = path.join(ROOT, "packs/gallium/bp");
 const RP_DIR = path.join(ROOT, "packs/gallium/rp");
 
+const HUMANOID_ARMOR_ATTACHABLES = [
+  ...["chainmail", "copper", "diamond", "golden", "iron", "leather", "netherite"].flatMap((tier) =>
+    ["boots", "chestplate", "helmet", "leggings"].map((slot) => `${tier}_${slot}.json`),
+  ),
+  "turtle_shell_helmet.json",
+].sort();
+
+const GATED_MOTIONS_LOOK_AT_TARGETS = {
+  "controller.animation.ishiga.armadillo": "look_at_target_controller",
+  "controller.animation.ishiga.breeze": "look_at_controller",
+  "controller.animation.ishiga.cat": "look_at_target.controller",
+  "controller.animation.ishiga.copper_golem": "look_at_target",
+  "controller.animation.ishiga.creaking": "look_at_target_controller",
+  "controller.animation.ishiga.frostbite": "look_at_target_controller",
+  "controller.animation.ishiga.ocelot": "look_at_target.controller",
+  "controller.animation.ishiga.piglin": "look_at_target_controller",
+  "controller.animation.ishiga.piglin_brute": "look_at_target_controller",
+  "controller.animation.ishiga.sheep": "look_at_target",
+  "controller.animation.ishiga.shulker": "look_at_target",
+  "controller.animation.ishiga.vex": "look_at_target",
+  "controller.animation.ishiga.vindicator": "controller_look_at_target",
+};
+
 describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
-  it("declares lockstep 1.0.2 manifests with mutual BP <-> RP UUID dependencies and product_type addon", () => {
+  it("declares lockstep 1.1.0 manifests with mutual BP <-> RP UUID dependencies and product_type addon", () => {
     const bp = JSON.parse(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"));
     const rp = JSON.parse(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"));
 
-    assert.deepEqual(bp.header.version, [1, 0, 2]);
-    assert.deepEqual(rp.header.version, [1, 0, 2]);
+    assert.deepEqual(bp.header.version, [1, 1, 0]);
+    assert.deepEqual(rp.header.version, [1, 1, 0]);
     assert.equal(bp.metadata?.product_type, "addon");
     assert.equal(rp.metadata?.product_type, "addon");
     assert.deepEqual(bp.metadata?.authors, ["ishikawamodz", "TheDemonTuan"]);
@@ -25,15 +49,15 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     assert.equal(serverDep?.version, "2.6.0");
 
     const bpToRp = bp.dependencies.find((d) => d.uuid === rp.header.uuid);
-    assert.deepEqual(bpToRp?.version, [1, 0, 2]);
+    assert.deepEqual(bpToRp?.version, [1, 1, 0]);
 
     const rpToBp = rp.dependencies.find((d) => d.uuid === bp.header.uuid);
-    assert.deepEqual(rpToBp?.version, [1, 0, 2]);
+    assert.deepEqual(rpToBp?.version, [1, 1, 0]);
 
     const bpLang = fs.readFileSync(path.join(BP_DIR, "texts/en_US.lang"), "utf8");
     const rpLang = fs.readFileSync(path.join(RP_DIR, "texts/en_US.lang"), "utf8");
-    assert.match(bpLang, /^pack\.name=Gallium BP v1\.0\.2$/m);
-    assert.match(rpLang, /^pack\.name=Gallium RP v1\.0\.2$/m);
+    assert.match(bpLang, /^pack\.name=Gallium BP v1\.1\.0$/m);
+    assert.match(rpLang, /^pack\.name=Gallium RP v1\.1\.0$/m);
   });
 
   it("enforces exact 1-to-1 parity between BP CULLABLE_ENTITY_NAMES and RP entity/*.entity.json files", () => {
@@ -65,7 +89,7 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     assert.equal(particles.length, 181);
   });
 
-  it("includes exactly 93 non-boss Default entities, 55 uncapped Default attachables, and 43 non-boss still leg-freeze transitions", () => {
+  it("includes exactly 93 non-boss Default entities, 55 attachables, and 43 non-boss still leg-freeze transitions", () => {
     const entityFiles = fs.readdirSync(path.join(RP_DIR, "entity")).filter((f) => f.endsWith(".json")).sort();
     assert.equal(entityFiles.length, 93);
     for (const boss of ["elder_guardian.entity.json", "warden.entity.json", "wither.entity.json"]) {
@@ -101,7 +125,7 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     assert.ok(!fs.existsSync(path.join(RP_DIR, "render_controllers")));
     assert.ok(!fs.existsSync(path.join(RP_DIR, "textures/tdt_lightstep")));
 
-    // Verify 55 Default attachables have zero < 32 distance gates
+    // Verify 55 attachables have zero Balanced < 32 gates and zero tdt_ tokens
     const walk = (d) =>
       fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)],
@@ -113,6 +137,100 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
       assert.ok(!txt.includes("< 32"), `${af} must not contain Balanced < 32 gate`);
       assert.ok(!txt.includes("tdt_"), `${af} must not reference tdt_* identifiers`);
     }
+  });
+
+  it("enforces RenderDragon FPS wave invariants (villager badge <= 24, distant look_at < 40, 29 armor attachables <= 32, zero player overrides, ASCII & XRef)", () => {
+    const walk = (d) =>
+      fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)],
+      );
+    const allRpFiles = walk(RP_DIR);
+
+    // 1. Zero player.entity.json, player.json, or *.player.json overrides anywhere under packs/gallium/rp/
+    for (const file of allRpFiles) {
+      const base = path.basename(file).toLowerCase();
+      assert.notEqual(base, "player.entity.json", `${file}: player.entity.json is forbidden`);
+      assert.notEqual(base, "player.json", `${file}: player.json is forbidden`);
+      assert.ok(!base.endsWith(".player.json"), `${file}: *.player.json attachable override is forbidden`);
+    }
+
+    // 2. villager_v2.entity.json gates villager_v3_level <= 24.0 while keeping base/masked un-gated by distance
+    const villager = JSON.parse(fs.readFileSync(path.join(RP_DIR, "entity/villager_v2.entity.json"), "utf8"));
+    const villagerRcs = villager["minecraft:client_entity"].description.render_controllers;
+    const rcMap = Object.assign({}, ...villagerRcs);
+    assert.equal(rcMap["controller.render.villager_v3_base"], "!v.ishiga_gone");
+    assert.equal(rcMap["controller.render.villager_v3_masked"], "!v.ishiga_gone");
+    const levelCond = rcMap["controller.render.villager_v3_level"];
+    assert.equal(typeof levelCond, "string");
+    assert.ok(levelCond.includes("!v.ishiga_gone"), "villager_v3_level must preserve !v.ishiga_gone");
+    assert.ok(
+      levelCond.includes("q.distance_from_camera <= 24.0"),
+      "villager_v3_level must gate draw pass to q.distance_from_camera <= 24.0",
+    );
+
+    // 3. copper_golem.entity.json gates ambient idle_controller to !v.ishiga_gone && q.distance_from_camera < 40.0
+    const copperGolem = JSON.parse(fs.readFileSync(path.join(RP_DIR, "entity/copper_golem.entity.json"), "utf8"));
+    const cgIdle = copperGolem["minecraft:client_entity"].description.scripts.animate.find(
+      (entry) => typeof entry === "object" && "idle_controller" in entry,
+    );
+    assert.ok(cgIdle, "copper_golem must define idle_controller in scripts.animate");
+    assert.ok(cgIdle.idle_controller.includes("!v.ishiga_gone"));
+    assert.ok(cgIdle.idle_controller.includes("q.distance_from_camera < 40.0"));
+
+    // 4. All 13 non-.still look_at_target controllers in motions.json are gated to q.distance_from_camera < 40.0
+    const motionsAc = JSON.parse(fs.readFileSync(path.join(RP_DIR, "animation_controllers/motions.json"), "utf8"));
+    for (const [acName, animKey] of Object.entries(GATED_MOTIONS_LOOK_AT_TARGETS)) {
+      const def = motionsAc.animation_controllers[acName];
+      assert.ok(def, `missing controller ${acName}`);
+      const state = def.states.default ?? def.states.calm;
+      const entry = state.animations.find((a) => typeof a === "object" && animKey in a);
+      assert.ok(entry, `${acName} must gate ${animKey} as a conditional animation object`);
+      assert.equal(entry[animKey], "q.distance_from_camera < 40.0");
+    }
+
+    // 5. All 29 humanoid armor attachables gate controller.render.armor.v2 to <= 32.0 and exempt player + armor_stand
+    assert.equal(HUMANOID_ARMOR_ATTACHABLES.length, 29);
+    const armorSet = new Set(HUMANOID_ARMOR_ATTACHABLES);
+    const attachableFiles = walk(path.join(RP_DIR, "attachables")).filter((f) => f.endsWith(".json"));
+    let matchedArmor = 0;
+    for (const af of attachableFiles) {
+      const base = path.basename(af);
+      const parsed = JSON.parse(fs.readFileSync(af, "utf8"));
+      const rcs = parsed["minecraft:attachable"].description.render_controllers;
+      assert.equal(rcs.length, 1);
+      const [rcName, cond] = Object.entries(rcs[0])[0];
+      if (armorSet.has(base)) {
+        matchedArmor += 1;
+        assert.equal(rcName, "controller.render.armor.v2", `${base} must keep vanilla controller.render.armor.v2`);
+        assert.ok(cond.includes("!(c.owning_entity -> v.ishiga_gone)"), `${base} must preserve ishiga_gone check`);
+        assert.ok(
+          cond.includes("q.is_owner_identifier_any('minecraft:player', 'minecraft:armor_stand')"),
+          `${base} must exempt minecraft:player and minecraft:armor_stand`,
+        );
+        assert.ok(
+          cond.includes("q.distance_from_camera <= 32.0"),
+          `${base} must distance-gate mob armor to <= 32.0`,
+        );
+      } else {
+        assert.equal(cond, "!(c.owning_entity -> v.ishiga_gone)", `non-armor attachable ${base} must stay uncapped`);
+      }
+    }
+    assert.equal(matchedArmor, 29);
+
+    // 6. Strict 7-bit ASCII and zero tdt_* across all RP entity, animation_controllers, and attachables JSON files
+    for (const sub of ["entity", "animation_controllers", "attachables"]) {
+      for (const file of walk(path.join(RP_DIR, sub)).filter((f) => f.endsWith(".json"))) {
+        const buf = fs.readFileSync(file);
+        for (let i = 0; i < buf.length; i++) {
+          assert.ok(buf[i] <= 0x7f, `${path.relative(ROOT, file)} contains non-ASCII byte 0x${buf[i].toString(16)} at ${i}`);
+        }
+        assert.ok(!buf.toString("utf8").includes("tdt_"), `${path.relative(ROOT, file)} must not contain tdt_`);
+      }
+    }
+
+    // 7. Stage 4 XRef + Molang parser passes with 0 errors
+    const xref = checkXref(path.join(ROOT, "packs"));
+    assert.equal(xref.ok, true, xref.errors.join("\n"));
   });
 
   it("defines 43 non-boss .still animations, 98 non-boss controllers, and lockstep lease animations under ishiga", () => {

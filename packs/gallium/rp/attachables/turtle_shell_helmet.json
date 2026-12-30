@@ -23,7 +23,7 @@
       },
       "render_controllers": [
         {
-          "controller.render.armor.v2": "!(c.owning_entity -> v.ishiga_gone)"
+          "controller.render.armor.v2": "!(c.owning_entity -> v.ishiga_gone) && (q.is_owner_identifier_any('minecraft:player', 'minecraft:armor_stand') || q.distance_from_camera <= 32.0)"
         }
       ]
     }
