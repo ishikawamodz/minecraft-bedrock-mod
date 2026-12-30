@@ -58,9 +58,12 @@ const xpClumper = createXpClumper(mc, XP_CLUMP_CONFIG);
 
 let schedulerStarted = false;
 
-// Register /ga:tps, /ga:status, /ga:hotspots, /ga:toggle, /ga:culling during startup
+// Register /ga:tps, /ga:status, /ga:hotspots, /ga:toggle, /ga:culling, /ga:crowd during startup
 system.beforeEvents.startup.subscribe((startupEvent) => {
-  registerGalliumCommands(startupEvent, store, cullingEngine);
+  registerGalliumCommands(startupEvent, store, cullingEngine, {
+    fogManager,
+    xpClumper,
+  });
 });
 
 // Start event-driven subsystems and ONE unified 1-tick scheduler on worldLoad
@@ -72,6 +75,9 @@ world.afterEvents.worldLoad.subscribe(() => {
 
   restoreLegacySettings(world);
   store.loadFromWorld();
+  fogManager.setEnabled(store.isSubsystemEnabled("fog"));
+  cullingEngine.setEnabled(store.isSubsystemEnabled("culling"));
+  cullingEngine.setCrowdCap(store.getCrowdCap());
   fogManager.start();
   subscribeGuardEvents(store);
   cullingEngine.subscribeEvents();
@@ -100,12 +106,18 @@ world.afterEvents.worldLoad.subscribe(() => {
       return;
     }
 
-    // 3. Occlusion-lease + farm pile culling (adaptive Helio-G99 [12, 48] rays/tick)
-    cullingEngine.tick(players, now);
+    // 3. Occlusion-lease + farm pile + opt-in crowd cap culling (adaptive Helio-G99 [12, 48] rays/tick)
+    if (store.isSubsystemEnabled("culling")) {
+      cullingEngine.tick(players, now);
+    }
 
     // 4. Lossless item stack-packer & zero-loss XP clumper (sliced jobs on adaptive cadence)
-    itemManager.tryTick(players, now);
-    xpClumper.tryTick(players, now);
+    if (store.isSubsystemEnabled("items")) {
+      itemManager.tryTick(players, now);
+    }
+    if (store.isSubsystemEnabled("xp")) {
+      xpClumper.tryTick(players, now);
+    }
 
     // 5. Staggered 100-tick lag-machine guard sweeps (projectiles, vehicles, falling_blocks)
     if (now % phaseIntervalTicks === 0) {

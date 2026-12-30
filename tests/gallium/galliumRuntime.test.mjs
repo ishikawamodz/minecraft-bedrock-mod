@@ -29,9 +29,10 @@ const makeEventSignal = (key) => ({
 
 const mockServerModule = {
   CommandPermissionLevel: { Any: 0, GameDirectors: 1, Admin: 2, Host: 3, Owner: 4 },
-  CustomCommandParamType: { String: "String", Boolean: "Boolean" },
+  CustomCommandParamType: { String: "String", Boolean: "Boolean", Integer: "Integer" },
   CustomCommandStatus: { Success: 0, Failure: 1 },
   PlayerPermissionLevel: { Visitor: 0, Member: 1, Operator: 2 },
+  dynamicProperties: new Map(),
   system: {
     get currentTick() {
       return mockState.currentTick;
@@ -49,6 +50,11 @@ const mockServerModule = {
     getPlayers: () => mockState.players,
     getAllPlayers: () => mockState.players,
     getEntity: (id) => mockState.entitiesById.get(id),
+    getDynamicProperty: (k) => mockServerModule.dynamicProperties.get(k),
+    setDynamicProperty: (k, v) => {
+      if (v === undefined) mockServerModule.dynamicProperties.delete(k);
+      else mockServerModule.dynamicProperties.set(k, v);
+    },
     afterEvents: {
       playerBreakBlock: makeEventSignal("playerBreakBlock"),
       playerPlaceBlock: makeEventSignal("playerPlaceBlock"),
@@ -91,7 +97,9 @@ module.registerHooks({
 });
 
 const { OcclusionEngine } = await import("../../packs/gallium/bp/scripts/runtime/cullingEngine.js");
+const { GalliumStore } = await import("../../packs/gallium/bp/scripts/runtime/stateStore.js");
 const {
+  handleCrowdCommand,
   handleCullingCommand,
   handleHotspotsCommand,
   handleStatusCommand,
@@ -517,9 +525,189 @@ describe("Gallium runtime engine & /ga:* command authorization", () => {
       handleCullingCommand(nonOpOrigin, engine),
       handleHotspotsCommand(nonOpOrigin),
       handleToggleCommand(nonOpOrigin, store, "piston", false),
+      handleToggleCommand(nonOpOrigin, store, "culling", false),
+      handleCrowdCommand(nonOpOrigin, store, engine, 40),
     ]) {
       assert.equal(res.status, mockServerModule.CustomCommandStatus.Failure);
       assert.match(res.message, /Only Operators/);
     }
+  });
+
+  it("/ga:crowd validates caps, persists to GalliumStore, and immediately un-culls mob.over entities when set back to 0", () => {
+    mockServerModule.dynamicProperties.clear();
+    mockState.currentTick = 1000;
+    const store = new GalliumStore();
+    const engine = new OcclusionEngine();
+    const opOrigin = {
+      sourceEntity: {
+        isValid: true,
+        playerPermissionLevel: mockServerModule.PlayerPermissionLevel.Operator,
+        commandPermissionLevel: mockServerModule.CommandPermissionLevel.GameDirectors,
+      },
+    };
+
+    const dim = { id: "minecraft:overworld" };
+    const eye = { x: 0, y: 64, z: 0 };
+    const player = makeMockPlayer("p_crowd", dim, eye, { x: 0, y: 0, z: 1 });
+    mockState.players = [player];
+    mockState.entitiesById.set("p_crowd", player);
+
+    // Invalid caps rejected
+    for (const badCap of [15, -5, 250]) {
+      const badRes = handleCrowdCommand(opOrigin, store, engine, badCap);
+      assert.equal(badRes.status, mockServerModule.CustomCommandStatus.Failure);
+    }
+
+    // Valid caps persisted (70, 40)
+    const res70 = handleCrowdCommand(opOrigin, store, engine, 70);
+    assert.equal(res70.status, mockServerModule.CustomCommandStatus.Success);
+    assert.equal(store.getCrowdCap(), 70);
+    assert.equal(engine.crowdCap, 70);
+
+    const res40 = handleCrowdCommand(opOrigin, store, engine, 40);
+    assert.equal(res40.status, mockServerModule.CustomCommandStatus.Success);
+    assert.equal(store.getCrowdCap(), 40);
+    assert.equal(engine.crowdCap, 40);
+
+    // Reload into fresh GalliumStore confirms persistence
+    const reloaded = new GalliumStore();
+    reloaded.loadFromWorld();
+    assert.equal(reloaded.getCrowdCap(), 40);
+
+    // Simulate a mob hidden solely by mob.over and a mob hidden by mob.pile
+    const overEntity = makeMockMob("cow_over", { x: 0, y: 64, z: 45 });
+    const pileEntity = makeMockMob("cow_pile", { x: 0, y: 64, z: 15 });
+    const state = makePlayerState(eye, { x: 0, y: 0, z: 1 });
+    const overMob = {
+      e: overEntity,
+      hidden: true,
+      due: 1200,
+      until: 1200,
+      seen: 0,
+      soon: false,
+      off: false,
+      told: 45,
+      sure: 0,
+      was: overEntity.location,
+      at: overEntity.location,
+      body: { x: 0.45, y: 0.7, z: 0.45 },
+      looks: "cow",
+      pile: false,
+      over: true,
+      bare: 0,
+      keep: false,
+      exempt: false,
+    };
+    const pileMob = {
+      ...overMob,
+      e: pileEntity,
+      was: pileEntity.location,
+      at: pileEntity.location,
+      pile: true,
+      over: false,
+    };
+    state.mobs.set(overEntity.id, overMob);
+    state.mobs.set(pileEntity.id, pileMob);
+    state.list = [overMob, pileMob];
+    engine.watching.set("p_crowd", state);
+
+    // /ga:crowd 0 immediately un-culls mob.over while leaving mob.pile untouched
+    const res0 = handleCrowdCommand(opOrigin, store, engine, 0);
+    assert.equal(res0.status, mockServerModule.CustomCommandStatus.Success);
+    assert.equal(store.getCrowdCap(), 0);
+    assert.equal(engine.crowdCap, 0);
+    assert.equal(overMob.over, false);
+    assert.equal(overMob.hidden, false);
+    assert.equal(overEntity.animations.at(-1)?.name, "animation.ishiga.show");
+    assert.equal(pileMob.hidden, true, "piled mob must remain hidden when only crowd cap disables");
+  });
+
+  it("/ga:toggle persists and live-toggles culling, items, xp, and fog subsystems", () => {
+    mockServerModule.dynamicProperties.clear();
+    const store = new GalliumStore();
+    const engine = new OcclusionEngine();
+    const opOrigin = {
+      sourceEntity: {
+        isValid: true,
+        playerPermissionLevel: mockServerModule.PlayerPermissionLevel.Operator,
+        commandPermissionLevel: mockServerModule.CommandPermissionLevel.GameDirectors,
+      },
+    };
+
+    const dim = { id: "minecraft:overworld" };
+    const eye = { x: 0, y: 64, z: 0 };
+    const player = makeMockPlayer("p_sub", dim, eye, { x: 0, y: 0, z: 1 });
+    mockState.players = [player];
+    mockState.entitiesById.set("p_sub", player);
+
+    const hiddenEntity = makeMockMob("zombie_hidden", { x: 0, y: 64, z: 25 });
+    const state = makePlayerState(eye, { x: 0, y: 0, z: 1 });
+    const hiddenMob = {
+      e: hiddenEntity,
+      hidden: true,
+      due: 1200,
+      until: 1200,
+      seen: 0,
+      soon: false,
+      off: false,
+      told: 25,
+      sure: 0,
+      was: hiddenEntity.location,
+      at: hiddenEntity.location,
+      body: { x: 0.45, y: 0.9, z: 0.45 },
+      looks: "zombie",
+      pile: false,
+      over: false,
+      bare: 0,
+      keep: false,
+      exempt: false,
+    };
+    state.mobs.set(hiddenEntity.id, hiddenMob);
+    state.list = [hiddenMob];
+    engine.watching.set("p_sub", state);
+
+    const fogEvents = [];
+    let xpResetCalls = 0;
+    const hooks = {
+      engine,
+      fogManager: { setEnabled: (v) => fogEvents.push(v) },
+      xpClumper: { resetIdle: () => { xpResetCalls += 1; } },
+    };
+
+    // Toggle culling OFF -> reveals all hidden mobs immediately via showAll
+    const cullOff = handleToggleCommand(opOrigin, store, "culling", false, hooks);
+    assert.equal(cullOff.status, mockServerModule.CustomCommandStatus.Success);
+    assert.equal(store.isSubsystemEnabled("culling"), false);
+    assert.equal(engine.enabled, false);
+    assert.equal(hiddenMob.hidden, false);
+    assert.equal(hiddenEntity.animations.at(-1)?.name, "animation.ishiga.show");
+    assert.equal(state.list.length, 0);
+
+    // Toggle items OFF
+    const itemsOff = handleToggleCommand(opOrigin, store, "items", false, hooks);
+    assert.equal(itemsOff.status, mockServerModule.CustomCommandStatus.Success);
+    assert.equal(store.isSubsystemEnabled("items"), false);
+
+    // Toggle xp OFF -> idles xpClumper
+    const xpOff = handleToggleCommand(opOrigin, store, "xp", false, hooks);
+    assert.equal(xpOff.status, mockServerModule.CustomCommandStatus.Success);
+    assert.equal(store.isSubsystemEnabled("xp"), false);
+    assert.equal(xpResetCalls, 1);
+
+    // Toggle fog OFF -> ON
+    const fogOff = handleToggleCommand(opOrigin, store, "fog", false, hooks);
+    const fogOn = handleToggleCommand(opOrigin, store, "fog", true, hooks);
+    assert.equal(fogOff.status, mockServerModule.CustomCommandStatus.Success);
+    assert.equal(fogOn.status, mockServerModule.CustomCommandStatus.Success);
+    assert.deepEqual(fogEvents, [false, true]);
+    assert.equal(store.isSubsystemEnabled("fog"), true);
+
+    // Verify dynamic property persistence on fresh reload
+    const reloaded = new GalliumStore();
+    reloaded.loadFromWorld();
+    assert.equal(reloaded.isSubsystemEnabled("culling"), false);
+    assert.equal(reloaded.isSubsystemEnabled("items"), false);
+    assert.equal(reloaded.isSubsystemEnabled("xp"), false);
+    assert.equal(reloaded.isSubsystemEnabled("fog"), true);
   });
 });

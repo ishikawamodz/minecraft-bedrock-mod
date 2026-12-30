@@ -112,6 +112,15 @@ export const FEW = 8;
 export const FACES = 12;
 export const CLOSE = 2.5;
 export const CROWD = 0;
+export const DEFAULT_CROWD_CAP = 0;
+export const CROWD_MIN_CAP = 20;
+export const CROWD_MAX_CAP = 200;
+export const CROWD_PRESETS = Object.freeze([0, 70, 40]);
+export const CROWD_HYSTERESIS_HALF_BAND = 2;
+export const CROWD_PLAYER_HIT_EXEMPT_TICKS = 100;
+export const CROWD_DIST_BUCKET_EDGES = Object.freeze([
+  8, 12, 16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 84, 100, 128,
+]);
 export const MIN_RAYS = 12;
 export const MAX_RAYS = 48;
 export const INITIAL_RAYS = 32;
@@ -366,6 +375,151 @@ export function assignPileCulling(list, faces = FACES) {
       }
     }
   }
+}
+
+const CROWD_BUCKET_COUNT = CROWD_DIST_BUCKET_EDGES.length;
+const crowdBuckets = new Uint16Array(CROWD_BUCKET_COUNT);
+
+/**
+ * Validates and normalizes a runtime crowd cap value.
+ * Accepts integer 0 (disabled) or integers in [CROWD_MIN_CAP, CROWD_MAX_CAP].
+ *
+ * @param {unknown} raw
+ * @returns {number | null}
+ */
+export function normalizeCrowdCap(raw) {
+  if (typeof raw !== "number" || !Number.isInteger(raw)) {
+    return null;
+  }
+  if (raw === 0) {
+    return 0;
+  }
+  if (raw >= CROWD_MIN_CAP && raw <= CROWD_MAX_CAP) {
+    return raw;
+  }
+  return null;
+}
+
+/**
+ * O(N) 16-bucket distance-histogram crowd cap with +-2 block hysteresis.
+ * Zero Array.prototype.sort() calls and zero per-mob heap allocations.
+ *
+ * Strictly exempts named mobs (`keep`), ridden/leashed mobs (`exempt`),
+ * recently player-hit mobs (`now <= bare`), close mobs (`dist < NEAR`),
+ * and piled mobs (`pile`, already handled by FACES=12).
+ *
+ * @param {Array<{
+ *   at: { x: number, y: number, z: number },
+ *   pile: boolean,
+ *   over: boolean,
+ *   due: number,
+ *   bare?: number,
+ *   keep?: boolean,
+ *   exempt?: boolean,
+ *   _crowdDist?: number,
+ * }>} list
+ * @param {{ x: number, y: number, z: number }} eye
+ * @param {number} cap
+ * @param {number} now
+ * @returns {{ active: boolean, cutoff: number, overCount: number }}
+ */
+export function assignCrowdCap(list, eye, cap, now) {
+  if (typeof cap !== "number" || !Number.isFinite(cap) || cap <= 0) {
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (m.over) {
+        m.over = false;
+        m.due = 0;
+      }
+    }
+    return { active: false, cutoff: Infinity, overCount: 0 };
+  }
+
+  crowdBuckets.fill(0);
+  const lastBucket = CROWD_BUCKET_COUNT - 1;
+  const ex = eye.x;
+  const ey = eye.y;
+  const ez = eye.z;
+
+  // Pass 1: compute Euclidean distances and populate 16-bucket histogram
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (m.pile) {
+      if (m.over) {
+        m.over = false;
+        m.due = 0;
+      }
+      continue;
+    }
+    const d = Math.hypot(m.at.x - ex, m.at.y - ey, m.at.z - ez);
+    m._crowdDist = d;
+    let b = lastBucket;
+    for (let k = 0; k < CROWD_BUCKET_COUNT; k++) {
+      if (d <= CROWD_DIST_BUCKET_EDGES[k]) {
+        b = k;
+        break;
+      }
+    }
+    crowdBuckets[b] += 1;
+  }
+
+  // Find first bucket where cumulative visible non-piled count exceeds cap
+  let cumulative = 0;
+  let cutoff = Infinity;
+  for (let b = 0; b < CROWD_BUCKET_COUNT; b++) {
+    cumulative += crowdBuckets[b];
+    if (cumulative > cap) {
+      cutoff = CROWD_DIST_BUCKET_EDGES[b];
+      break;
+    }
+  }
+
+  // Pass 2: assign mob.over with +-2 block hysteresis and strict exemptions
+  let overCount = 0;
+  const hideThreshold = cutoff + CROWD_HYSTERESIS_HALF_BAND;
+  const revealThreshold = cutoff - CROWD_HYSTERESIS_HALF_BAND;
+
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (m.pile) {
+      continue;
+    }
+    const d = m._crowdDist ?? 0;
+    const isExempt =
+      m.keep === true ||
+      m.exempt === true ||
+      now <= (m.bare ?? 0) ||
+      d < NEAR;
+    if (isExempt) {
+      if (m.over) {
+        m.over = false;
+        m.due = 0;
+      }
+      continue;
+    }
+
+    const wasOver = m.over === true;
+    let nextOver = wasOver;
+    if (cutoff === Infinity) {
+      nextOver = false;
+    } else if (wasOver) {
+      if (d < revealThreshold) {
+        nextOver = false;
+      }
+    } else if (d > hideThreshold) {
+      nextOver = true;
+    }
+
+    if (nextOver !== wasOver) {
+      m.over = nextOver;
+      m.due = 0;
+    }
+    if (nextOver) {
+      overCount += 1;
+    }
+  }
+
+  return { active: true, cutoff, overCount };
 }
 
 /**

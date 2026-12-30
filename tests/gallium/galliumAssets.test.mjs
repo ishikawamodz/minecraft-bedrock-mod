@@ -33,12 +33,12 @@ const GATED_MOTIONS_LOOK_AT_TARGETS = {
 };
 
 describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
-  it("declares lockstep 1.1.0 manifests with mutual BP <-> RP UUID dependencies and product_type addon", () => {
+  it("declares lockstep 1.2.0 manifests with mutual BP <-> RP UUID dependencies and product_type addon", () => {
     const bp = JSON.parse(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"));
     const rp = JSON.parse(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"));
 
-    assert.deepEqual(bp.header.version, [1, 1, 0]);
-    assert.deepEqual(rp.header.version, [1, 1, 0]);
+    assert.deepEqual(bp.header.version, [1, 2, 0]);
+    assert.deepEqual(rp.header.version, [1, 2, 0]);
     assert.equal(bp.metadata?.product_type, "addon");
     assert.equal(rp.metadata?.product_type, "addon");
     assert.deepEqual(bp.metadata?.authors, ["ishikawamodz", "TheDemonTuan"]);
@@ -49,15 +49,15 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     assert.equal(serverDep?.version, "2.6.0");
 
     const bpToRp = bp.dependencies.find((d) => d.uuid === rp.header.uuid);
-    assert.deepEqual(bpToRp?.version, [1, 1, 0]);
+    assert.deepEqual(bpToRp?.version, [1, 2, 0]);
 
     const rpToBp = rp.dependencies.find((d) => d.uuid === bp.header.uuid);
-    assert.deepEqual(rpToBp?.version, [1, 1, 0]);
+    assert.deepEqual(rpToBp?.version, [1, 2, 0]);
 
     const bpLang = fs.readFileSync(path.join(BP_DIR, "texts/en_US.lang"), "utf8");
     const rpLang = fs.readFileSync(path.join(RP_DIR, "texts/en_US.lang"), "utf8");
-    assert.match(bpLang, /^pack\.name=Gallium BP v1\.1\.0$/m);
-    assert.match(rpLang, /^pack\.name=Gallium RP v1\.1\.0$/m);
+    assert.match(bpLang, /^pack\.name=Gallium BP v1\.2\.0$/m);
+    assert.match(rpLang, /^pack\.name=Gallium RP v1\.2\.0$/m);
   });
 
   it("enforces exact 1-to-1 parity between BP CULLABLE_ENTITY_NAMES and RP entity/*.entity.json files", () => {

@@ -3,9 +3,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  CROWD_CAP_PROPERTY_KEY,
   GUARD_NAMES,
   GUARD_PROPERTY_KEYS,
+  SUBSYSTEM_NAMES,
+  SUBSYSTEM_PROPERTY_KEYS,
+  TOGGLE_TARGET_NAMES,
   normalizeGuardName,
+  normalizeSubsystemName,
+  normalizeToggleTarget,
 } from "../../packs/gallium/bp/scripts/core/config.js";
 import {
   AlertCooldownTracker,
@@ -24,13 +30,24 @@ import { formatHotspotReport, rankEntityHotspots } from "../../packs/gallium/bp/
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
 describe("Gallium lag-machine guards, TPS tracker, hotspots, and /ga:* command contract", () => {
-  it("persists guard keys under ishiga:guard_* and normalizes guard names", () => {
+  it("persists guard keys under ishiga:guard_*, subsystem keys under ishiga:sub_*, and normalizes toggle targets", () => {
     assert.equal(GUARD_NAMES.length, 5);
+    assert.equal(SUBSYSTEM_NAMES.length, 4);
+    assert.equal(TOGGLE_TARGET_NAMES.length, 9);
+    assert.equal(CROWD_CAP_PROPERTY_KEY, "ishiga:crowd_cap");
     for (const g of GUARD_NAMES) {
       assert.ok(GUARD_PROPERTY_KEYS[g].startsWith("ishiga:guard_"));
       assert.equal(normalizeGuardName(`  ${g.toUpperCase()}  `), g);
+      assert.deepEqual(normalizeToggleTarget(` ${g.toUpperCase()} `), { kind: "guard", name: g });
+    }
+    for (const s of SUBSYSTEM_NAMES) {
+      assert.ok(SUBSYSTEM_PROPERTY_KEYS[s].startsWith("ishiga:sub_"));
+      assert.equal(normalizeSubsystemName(`  ${s.toUpperCase()}  `), s);
+      assert.deepEqual(normalizeToggleTarget(` ${s.toUpperCase()} `), { kind: "subsystem", name: s });
     }
     assert.equal(normalizeGuardName("invalid"), null);
+    assert.equal(normalizeSubsystemName("invalid"), null);
+    assert.equal(normalizeToggleTarget("invalid"), null);
   });
 
   it("tracks rolling TPS/MSPT and resets cleanly after idle gaps", () => {
@@ -155,9 +172,9 @@ describe("Gallium lag-machine guards, TPS tracker, hotspots, and /ga:* command c
     assert.ok(formatHotspotReport(ranked, 65).includes("[HOT]"));
   });
 
-  it("registers all 5 /ga:* commands via startup and uses a single scheduler in main.js", () => {
+  it("registers all 6 /ga:* commands via startup and uses a single scheduler in main.js", () => {
     const cmdSrc = fs.readFileSync(path.join(ROOT, "packs/gallium/bp/scripts/runtime/commands.js"), "utf8");
-    for (const name of ["ga:tps", "ga:status", "ga:hotspots", "ga:toggle", "ga:culling"]) {
+    for (const name of ["ga:tps", "ga:status", "ga:hotspots", "ga:toggle", "ga:culling", "ga:crowd"]) {
       assert.ok(cmdSrc.includes(`name: "${name}"`), `missing command ${name}`);
     }
     const mainSrc = fs.readFileSync(path.join(ROOT, "packs/gallium/bp/scripts/main.js"), "utf8");

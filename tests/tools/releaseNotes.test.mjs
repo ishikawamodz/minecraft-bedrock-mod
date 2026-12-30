@@ -112,13 +112,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("gallium").bp, {
       uuid: "42d2f0cd-f1eb-40d8-a441-e41aa4a54d38",
-      version: [1, 1, 0],
-      versionString: "1.1.0",
+      version: [1, 2, 0],
+      versionString: "1.2.0",
     });
     assert.deepEqual(bySlug.get("gallium").rp, {
       uuid: "7d697b45-ba43-40a9-b3db-0ee0b87b5b1f",
-      version: [1, 1, 0],
-      versionString: "1.1.0",
+      version: [1, 2, 0],
+      versionString: "1.2.0",
     });
 
     assert.deepEqual(bySlug.get("heartbar").bp, {
@@ -184,7 +184,8 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "anti-exploit-v1.0.1.mcpack",
       "durability-viewer-v1.0.12.mcaddon",
       "fast-loading-screen-v1.0.2.mcpack",
-      "gallium-v1.1.0.mcaddon",
+      "gallium-v1.2.0.mcaddon",
+      "gallium-visuals-v1.2.0.mcpack",
       "heartbar-v0.6.9.mcaddon",
       "java-saturation-v1.1.5.mcaddon",
       "no-grief-creeper-v1.1.2.mcpack",
@@ -296,7 +297,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldBehaviorPacks[2], {
       pack_id: "42d2f0cd-f1eb-40d8-a441-e41aa4a54d38",
-      version: [1, 1, 0],
+      version: [1, 2, 0],
     });
     assert.deepEqual(worldBehaviorPacks[3], {
       pack_id: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
@@ -320,8 +321,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldResourcePacks[2], {
       pack_id: "7d697b45-ba43-40a9-b3db-0ee0b87b5b1f",
-      version: [1, 1, 0],
+      version: [1, 2, 0],
     });
+    assert.equal(
+      worldResourcePacks.some((e) => e.pack_id === "e6a4b8c2-91d3-4f7a-8b5e-2c1d9a4f6e80"),
+      false,
+      "gallium-visuals Global Resources RP must NOT be duplicated into BDS world_resource_packs.json",
+    );
     assert.deepEqual(worldResourcePacks[5], {
       pack_id: "8c2ac0b2-aaff-4967-be8f-90746662df37",
       version: [1, 1, 6],
@@ -346,13 +352,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 });
 
 describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration", () => {
-  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md with injected changelog for exact 10 versioned archives and rejects missing or stale archives", () => {
+  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md with injected changelog for exact 11 versioned archives and rejects missing or stale archives", () => {
     const tmp = makeTempDir();
     try {
       const distDir = path.join(tmp, "dist");
       const pkg = packagePacks(LIVE_PACKS_DIR, distDir);
       assert.equal(pkg.ok, true, pkg.errors.join("\n"));
-      assert.equal(pkg.artifacts.length, 10);
+      assert.equal(pkg.artifacts.length, 11);
 
       const res = generateReleaseArtifacts({
         packsDir: LIVE_PACKS_DIR,
@@ -361,7 +367,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       });
 
       assert.equal(res.tag, "v1.1.0");
-      assert.equal(res.artifactCount, 10);
+      assert.equal(res.artifactCount, 11);
       assert.equal(fs.existsSync(res.sumsPath), true);
       assert.equal(fs.existsSync(res.notesPath), true);
       assert.ok(
@@ -380,7 +386,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
 
       // Verify every line in SHA256SUMS.txt matches actual file digest
       const sumLines = sumsText.trim().split("\n");
-      assert.equal(sumLines.length, 10);
+      assert.equal(sumLines.length, 11);
       for (const line of sumLines) {
         const match = line.match(/^([0-9a-f]{64})  (.+)$/);
         assert.ok(match, `Invalid SHA256SUMS line: ${line}`);
@@ -410,6 +416,11 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       assert.ok(notesText.includes('"pack_id": "8c2ac0b2-aaff-4967-be8f-90746662df37"'));
       assert.ok(notesText.includes('"pack_id": "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c"'));
       assert.ok(notesText.includes('"pack_id": "bc81ce71-74d9-44a0-8d53-f9fd080c35ba"'));
+      assert.equal(
+        notesText.includes('"pack_id": "e6a4b8c2-91d3-4f7a-8b5e-2c1d9a4f6e80"'),
+        false,
+        "gallium-visuals UUID must not appear in BDS world_resource_packs.json JSON snippet",
+      );
 
       // Also verify pure buildReleaseNotes matches generated output
       assert.equal(
@@ -475,7 +486,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       assert.equal(fs.existsSync(staleSums), false, "stale SHA256SUMS.txt must be deleted");
       assert.equal(fs.existsSync(staleNotes), false, "stale RELEASE_NOTES.md must be deleted");
       assert.equal(fs.existsSync(staleArchive), false, "stale .mcpack must be deleted");
-      assert.equal(pkg.artifacts.length, 10);
+      assert.equal(pkg.artifacts.length, 11);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -499,7 +510,7 @@ describe(".github/workflows/release.yml — workflow hygiene & security checks",
     assert.match(yaml, /npm run release:prepare/);
     assert.match(yaml, /sha256sum -c SHA256SUMS\.txt/);
     assert.match(yaml, /wc -l < dist\/SHA256SUMS\.txt/);
-    assert.match(yaml, /\$\{#assets\[@\]\} < 11/);
+    assert.match(yaml, /\$\{#assets\[@\]\} < 12/);
     assert.match(yaml, /gh release view/);
     assert.match(yaml, /gh release edit/);
     assert.match(yaml, /gh release upload/);

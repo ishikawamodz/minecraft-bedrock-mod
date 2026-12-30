@@ -34,6 +34,10 @@ export function formatMcpackFilename(slug, versionString) {
   return `${slug}-v${versionString}.mcpack`;
 }
 
+export const GALLIUM_VISUALS_SLUG = "gallium-visuals";
+export const GALLIUM_VISUALS_HEADER_UUID = "e6a4b8c2-91d3-4f7a-8b5e-2c1d9a4f6e80";
+export const GALLIUM_VISUALS_MODULE_UUID = "5c8d2a1f-4e6b-4a9c-9d3e-7f1a2b5c8d90";
+
 /**
  * Formats an inner pack folder name inside a paired `.mcaddon` archive.
  *
@@ -44,6 +48,85 @@ export function formatMcpackFilename(slug, versionString) {
  */
 export function formatInnerPackFolder(slug, role, versionString) {
   return `${slug}_${role}-v${versionString}`;
+}
+
+/**
+ * Clones `packs/gallium/rp/manifest.json` in memory into a standalone pure-RP
+ * Global Resources manifest with distinct RFC-4122 v4 UUIDs, zero `dependencies`,
+ * `"format_version": 2`, `"capabilities": ["pbr"]`, `"product_type": "addon"`,
+ * and zero `"pack_scope"`.
+ *
+ * @param {Record<string, any>} rpManifest
+ * @returns {Record<string, any>}
+ */
+export function buildGalliumVisualsManifest(rpManifest) {
+  const cloned = structuredClone(rpManifest);
+  cloned.format_version = 2;
+  delete cloned.pack_scope;
+  delete cloned.dependencies;
+
+  if (cloned.header && typeof cloned.header === "object") {
+    cloned.header.uuid = GALLIUM_VISUALS_HEADER_UUID;
+    delete cloned.header.pack_scope;
+  }
+
+  if (Array.isArray(cloned.modules) && cloned.modules.length > 0) {
+    cloned.modules[0] = {
+      ...cloned.modules[0],
+      description: "Gallium Visuals Global Resources Pack",
+      type: "resources",
+      uuid: GALLIUM_VISUALS_MODULE_UUID,
+    };
+  }
+
+  cloned.capabilities = Array.isArray(cloned.capabilities)
+    ? [...new Set([...cloned.capabilities, "pbr"])]
+    : ["pbr"];
+
+  cloned.metadata = {
+    ...(cloned.metadata && typeof cloned.metadata === "object" ? cloned.metadata : {}),
+    product_type: "addon",
+  };
+
+  return cloned;
+}
+
+/**
+ * Transforms `packs/gallium/rp/texts/en_US.lang` in memory for the standalone
+ * Global Resources build (`gallium-visuals-vX.Y.Z.mcpack`).
+ *
+ * @param {string} rpLangText
+ * @param {string} versionString
+ * @returns {string}
+ */
+export function buildGalliumVisualsLang(rpLangText, versionString) {
+  const lines = String(rpLangText ?? "").replace(/\r\n/g, "\n").split("\n");
+  let sawName = false;
+  let sawDesc = false;
+  const out = [];
+  for (const line of lines) {
+    if (line.startsWith("pack.name=")) {
+      out.push(`pack.name=Gallium Visuals RP v${versionString}`);
+      sawName = true;
+    } else if (line.startsWith("pack.description=")) {
+      out.push(
+        "pack.description=Standalone visuals-only Global Resources pack (no scripts, safe for external servers): fast opaque leaves, slowed flipbooks, 3-tier particle scaling, distant leg freeze, and RenderDragon FPS optimizations.",
+      );
+      sawDesc = true;
+    } else {
+      out.push(line);
+    }
+  }
+  if (!sawName) {
+    out.unshift(`pack.name=Gallium Visuals RP v${versionString}`);
+  }
+  if (!sawDesc) {
+    out.push(
+      "pack.description=Standalone visuals-only Global Resources pack (no scripts, safe for external servers): fast opaque leaves, slowed flipbooks, 3-tier particle scaling, distant leg freeze, and RenderDragon FPS optimizations.",
+    );
+  }
+  const normalized = out.join("\n").replace(/\n+$/, "");
+  return `${normalized}\n`;
 }
 
 /**
@@ -221,6 +304,58 @@ export function packagePacks(packsDir, distDir) {
         entries: check.entryCount,
         bytes: check.bytes,
       });
+
+      // Emit derived standalone Global Resources pure-RP build for gallium (zero duplicated source files)
+      if (parentName === "gallium") {
+        try {
+          const rpManifestPath = path.join(rpDir, "manifest.json");
+          const rpManifest = parseJsonc(assertValidUtf8Text(rpManifestPath), rpManifestPath);
+          const derivedManifest = buildGalliumVisualsManifest(rpManifest);
+          const derivedManifestBuf = Buffer.from(
+            `${JSON.stringify(derivedManifest, null, 2)}\n`,
+            "utf8",
+          );
+
+          const rpLangPath = path.join(rpDir, "texts", "en_US.lang");
+          const derivedLangBuf = fs.existsSync(rpLangPath)
+            ? Buffer.from(
+                buildGalliumVisualsLang(assertValidUtf8Text(rpLangPath), rpVer),
+                "utf8",
+              )
+            : null;
+
+          const visualsEntries = collectDirectoryEntries(rpDir, "").map((entry) => {
+            if (entry.name === "manifest.json") {
+              return { name: entry.name, data: derivedManifestBuf };
+            }
+            if (entry.name === "texts/en_US.lang" && derivedLangBuf) {
+              return { name: entry.name, data: derivedLangBuf };
+            }
+            return entry;
+          });
+
+          const visualsOut = path.join(
+            distDir,
+            formatMcpackFilename(GALLIUM_VISUALS_SLUG, rpVer),
+          );
+          writeZipFile(visualsOut, visualsEntries);
+
+          const visualsCheck = verifyArchive(visualsOut, "mcpack", ["manifest.json"]);
+          if (!visualsCheck.ok) {
+            errors.push(...visualsCheck.errors);
+          }
+          artifacts.push({
+            file: visualsOut,
+            kind: "mcpack",
+            entries: visualsCheck.entryCount,
+            bytes: visualsCheck.bytes,
+          });
+        } catch (err) {
+          errors.push(
+            `gallium-visuals packaging failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
 
       // Package any other standalone sibling packs in the same parent if present
       for (const extraDir of packDirs) {

@@ -2,13 +2,21 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   CROWD,
+  CROWD_DIST_BUCKET_EDGES,
+  CROWD_HYSTERESIS_HALF_BAND,
+  CROWD_MAX_CAP,
+  CROWD_MIN_CAP,
+  CROWD_PLAYER_HIT_EXEMPT_TICKS,
+  CROWD_PRESETS,
   CULLABLE_ENTITY_IDS,
   CULLABLE_ENTITY_NAMES,
+  DEFAULT_CROWD_CAP,
   FACES,
   INITIAL_RAYS,
   MAX_RAYS,
   MAX_TRANSPARENT_STEPS,
   MIN_RAYS,
+  assignCrowdCap,
   assignPileCulling,
   canReuseBackCameraSpot,
   castTransparentRay,
@@ -19,6 +27,7 @@ import {
   getLeaseAnimationName,
   isSeeThroughBlock,
   isSpectatorGameMode,
+  normalizeCrowdCap,
   parseHoldTicks,
   runIfPlayersOnline,
 } from "../../packs/gallium/bp/scripts/core/occlusionLogic.js";
@@ -34,6 +43,13 @@ describe("Gallium occlusion-lease & Lightstep 1.1.0 Default pile culling", () =>
     assert.ok(CULLABLE_ENTITY_IDS.has("minecraft:wither_skeleton"));
     assert.equal(FACES, 12);
     assert.equal(CROWD, 0);
+    assert.equal(DEFAULT_CROWD_CAP, 0);
+    assert.equal(CROWD_MIN_CAP, 20);
+    assert.equal(CROWD_MAX_CAP, 200);
+    assert.deepEqual(CROWD_PRESETS, [0, 70, 40]);
+    assert.equal(CROWD_HYSTERESIS_HALF_BAND, 2);
+    assert.equal(CROWD_PLAYER_HIT_EXEMPT_TICKS, 100);
+    assert.equal(CROWD_DIST_BUCKET_EDGES.length, 16);
     assert.equal(MIN_RAYS, 12);
     assert.equal(MAX_RAYS, 48);
     assert.equal(MAX_TRANSPARENT_STEPS, 3);
@@ -102,6 +118,86 @@ describe("Gallium occlusion-lease & Lightstep 1.1.0 Default pile culling", () =>
     const piled = mobs.filter((m) => m.pile);
     assert.ok(piled.length > 0, "dense farm pile > 16 must cull excess mobs");
     assert.equal(mobs[19].pile, false, "named mob must never be pile-culled");
+  });
+
+  it("validates crowd cap values via normalizeCrowdCap", () => {
+    for (const valid of [0, 20, 40, 70, 200]) {
+      assert.equal(normalizeCrowdCap(valid), valid);
+    }
+    for (const invalid of [-1, 1, 19, 201, 1.5, Number.NaN, Infinity, "40", null, undefined]) {
+      assert.equal(normalizeCrowdCap(invalid), null, `expected ${String(invalid)} to be rejected`);
+    }
+  });
+
+  it("enforces O(N) 16-bucket crowd cap with strict exemptions, +-2 hysteresis, and instant clear on 40 -> 0", () => {
+    const eye = { x: 0, y: 64, z: 0 };
+    const now = 500;
+    const list = [];
+
+    // 300 regular mobs spread evenly from 9..60 blocks
+    for (let i = 0; i < 300; i++) {
+      const dist = 9 + (i / 299) * 51;
+      list.push({
+        at: { x: dist, y: 64, z: 0 },
+        pile: false,
+        over: false,
+        due: 1000,
+        bare: 0,
+        keep: false,
+        exempt: false,
+      });
+    }
+
+    // Add far exempt mobs at 50 blocks (named, ridden/leashed, recently player-hit) and close mob at 5 blocks
+    const namedMob = { at: { x: 50, y: 64, z: 0 }, pile: false, over: false, due: 1000, bare: 0, keep: true, exempt: false };
+    const exemptMob = { at: { x: 50, y: 64, z: 0 }, pile: false, over: false, due: 1000, bare: 0, keep: false, exempt: true };
+    const hitMob = { at: { x: 50, y: 64, z: 0 }, pile: false, over: false, due: 1000, bare: now + 50, keep: false, exempt: false };
+    const closeMob = { at: { x: 5, y: 64, z: 0 }, pile: false, over: false, due: 1000, bare: 0, keep: false, exempt: false };
+    list.push(namedMob, exemptMob, hitMob, closeMob);
+
+    const res = assignCrowdCap(list, eye, 40, now);
+    assert.equal(res.active, true);
+    assert.ok(Number.isFinite(res.cutoff), "cutoff must be finite with 300 mobs and cap=40");
+    assert.ok(res.overCount > 0, "excess distant mobs must be marked over");
+    assert.equal(namedMob.over, false, "named mob must never be crowd-capped");
+    assert.equal(exemptMob.over, false, "ridden/leashed mob must never be crowd-capped");
+    assert.equal(hitMob.over, false, "recently player-hit mob must never be crowd-capped");
+    assert.equal(closeMob.over, false, "mob < NEAR (8b) must never be crowd-capped");
+
+    // Hysteresis test: oscillating a probe mob by +-1.5 blocks around cutoff must never flip-flop
+    const visibleProbe = {
+      at: { x: res.cutoff - 1.5, y: 64, z: 0 },
+      pile: false,
+      over: false,
+      due: 1000,
+      bare: 0,
+      keep: false,
+      exempt: false,
+    };
+    const hiddenProbe = {
+      at: { x: res.cutoff + 1.5, y: 64, z: 0 },
+      pile: false,
+      over: true,
+      due: 1000,
+      bare: 0,
+      keep: false,
+      exempt: false,
+    };
+    list.push(visibleProbe, hiddenProbe);
+    for (let step = 0; step < 6; step++) {
+      visibleProbe.at.x = step % 2 === 0 ? res.cutoff + 1.5 : res.cutoff - 1.5;
+      hiddenProbe.at.x = step % 2 === 0 ? res.cutoff - 1.5 : res.cutoff + 1.5;
+      assignCrowdCap(list, eye, 40, now);
+      assert.equal(visibleProbe.over, false, "visible mob oscillating within +-1.5b of cutoff must stay visible");
+      assert.equal(hiddenProbe.over, true, "hidden mob oscillating within +-1.5b of cutoff must stay hidden");
+    }
+
+    // Switching cap from 40 -> 0 clears all mob.over flags and wakes due=0
+    const offRes = assignCrowdCap(list, eye, 0, now);
+    assert.equal(offRes.active, false);
+    assert.equal(offRes.cutoff, Infinity);
+    assert.equal(offRes.overCount, 0);
+    assert.equal(list.some((m) => m.over), false, "all mob.over flags must clear when cap=0");
   });
 
   it("supports O(1) idle guard, back-camera reuse, hold ticks, spectator check, and bounded WallCache", () => {
