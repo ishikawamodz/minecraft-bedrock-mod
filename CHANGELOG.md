@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.4.9] - 2026-12-31
+
+### Changed
+- **`gallium` (BP `1.1.0` / RP `1.1.0`, `gallium-v1.1.0.mcaddon`):**
+  - **Villager Level-Badge Draw-Pass Gate (`<= 24.0`):** Distance-gated `controller.render.villager_v3_level` in `packs/gallium/rp/entity/villager_v2.entity.json` to `!v.ishiga_gone && q.distance_from_camera <= 24.0 && (!query.is_baby && variable.profession_index != 0 && variable.profession_index != 14)` while keeping `controller.render.villager_v3_base` and `controller.render.villager_v3_masked` un-gated by distance (`!v.ishiga_gone`), preserving 100% vanilla texture-pack layering and Vibrant Visuals PBR (`zombie_villager_v2.entity.json` has no separate level-badge render controller and remains untouched).
+  - **Distant Animation & `look_at_target` Audit (`< 40.0`):** Audited `packs/gallium/rp/animation_controllers/motions.json` and all 93 `packs/gallium/rp/entity/*.entity.json` files; gated `idle_controller` in `copper_golem.entity.json` to `!v.ishiga_gone && q.distance_from_camera < 40.0` and gated all 13 unconditional `look_at_target*` entries across non-`.still` controllers in `motions.json` (`armadillo`, `breeze`, `cat`, `copper_golem`, `creaking`, `frostbite`, `ocelot`, `piglin`, `piglin_brute`, `sheep`, `shulker`, `vex`, `vindicator`) to `q.distance_from_camera < 40.0`, while preserving all 43 existing `> 42` / `< 40` `.still` hysteresis transitions and all combat/attack/interaction controllers (`copper_golem` and `frostbite` use custom geometry/attack controllers and were left without guessed `.still` bone poses).
+  - **Non-Player Armor Attachables Distance Gate (`<= 32.0`):** Distance-gated `controller.render.armor.v2` across all 29 non-player humanoid armor attachables (`chainmail`, `copper`, `diamond`, `golden`, `iron`, `leather`, `netherite` x 4 + `turtle_shell_helmet`) to `!(c.owning_entity -> v.ishiga_gone) && (q.is_owner_identifier_any('minecraft:player', 'minecraft:armor_stand') || q.distance_from_camera <= 32.0)`, strictly exempting players and armor stands, leaving all `*.player.json` attachables absent so Bedrock `26.70` `invisibleArmor`, armor trims, and Vibrant Visuals PBR stay 100% vanilla, and keeping the other 26 attachables (`shield`, `spyglass`, `*_spear`, `harness_*`, `wolf_armor`) uncapped. Enchantment glint gating was intentionally skipped because vanilla `controller.render.armor.v2` evaluates `query.is_enchanted` directly rather than `variable.is_enchanted` in `scripts.pre_animation`, avoiding custom armor render controllers that could break trims or PBR.
+  - **Asset & Molang Test Coverage:** Expanded `tests/gallium/galliumAssets.test.mjs` to enforce villager badge `<= 24.0`, `copper_golem` `idle_controller` and 13 `motions.json` `look_at_target*` `< 40.0`, all 29 armor attachables `<= 32.0` with `minecraft:player` + `minecraft:armor_stand` exemption, zero `player.entity.json` / `*.player.json` overrides, strict 7-bit ASCII, zero `tdt_*` tokens, and Stage 4 `checkXref` 0-error validation.
+
 ## [v1.4.8] - 2026-12-31
 
 ### Fixed

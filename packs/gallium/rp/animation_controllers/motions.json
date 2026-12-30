@@ -60,7 +60,9 @@
       "states": {
         "default": {
           "animations": [
-            "look_at_target_controller",
+            {
+              "look_at_target_controller": "q.distance_from_camera < 40.0"
+            },
             "walk_controller"
           ]
         }
@@ -237,7 +239,9 @@
       "states": {
         "default": {
           "animations": [
-            "look_at_controller",
+            {
+              "look_at_controller": "q.distance_from_camera < 40.0"
+            },
             "idle_controller",
             "ground_particles_controller"
           ]
@@ -269,7 +273,9 @@
       "states": {
         "default": {
           "animations": [
-            "look_at_target.controller",
+            {
+              "look_at_target.controller": "q.distance_from_camera < 40.0"
+            },
             "move"
           ]
         }
@@ -399,7 +405,9 @@
       "states": {
         "default": {
           "animations": [
-            "look_at_target",
+            {
+              "look_at_target": "q.distance_from_camera < 40.0"
+            },
             {
               "walk_controller": "query.property('minecraft:chest_interaction') == 'none'"
             }
@@ -441,7 +449,9 @@
       "states": {
         "default": {
           "animations": [
-            "look_at_target_controller",
+            {
+              "look_at_target_controller": "q.distance_from_camera < 40.0"
+            },
             "walk_controller",
             "attack_controller"
           ]
@@ -715,7 +725,9 @@
       "states": {
         "default": {
           "animations": [
-            "look_at_target_controller",
+            {
+              "look_at_target_controller": "q.distance_from_camera < 40.0"
+            },
             "move_controller",
             "riding_controller",
             "holding_controller",
@@ -1205,7 +1217,9 @@
         "default": {
           "animations": [
             "move",
-            "look_at_target.controller"
+            {
+              "look_at_target.controller": "q.distance_from_camera < 40.0"
+            }
           ]
         }
       }
@@ -1349,7 +1363,9 @@
             {
               "celebrate_hunt_special": "query.is_celebrating_special"
             },
-            "look_at_target_controller",
+            {
+              "look_at_target_controller": "q.distance_from_camera < 40.0"
+            },
             "piglin_attack_controller",
             "riding_controller",
             {
@@ -1369,7 +1385,9 @@
             },
             "move",
             "bob",
-            "look_at_target_controller",
+            {
+              "look_at_target_controller": "q.distance_from_camera < 40.0"
+            },
             "piglin_attack_controller",
             "riding_controller"
           ]
@@ -1539,7 +1557,9 @@
       "states": {
         "default": {
           "animations": [
-            "look_at_target",
+            {
+              "look_at_target": "q.distance_from_camera < 40.0"
+            },
             "move"
           ]
         }
@@ -1552,7 +1572,9 @@
           "animations": [
             "facing",
             "move",
-            "look_at_target"
+            {
+              "look_at_target": "q.distance_from_camera < 40.0"
+            }
           ]
         }
       }
@@ -2002,7 +2024,9 @@
       "states": {
         "default": {
           "animations": [
-            "look_at_target",
+            {
+              "look_at_target": "q.distance_from_camera < 40.0"
+            },
             "vex_charge.controller",
             "vex_idle.controller"
           ]
@@ -2110,7 +2134,9 @@
           "animations": [
             "vindicator_base",
             "vindicator_walk",
-            "controller_look_at_target",
+            {
+              "controller_look_at_target": "q.distance_from_camera < 40.0"
+            },
             "controller_vindicator_base",
             "controller_riding"
           ]

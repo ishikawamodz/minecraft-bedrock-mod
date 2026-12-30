@@ -40,6 +40,7 @@
 - [x] **M21 (`v1.4.6` Durability Viewer Split Icon Latch & Single Inline Tail-Slice Label) - Fix missing durability text in `durability-viewer` (`1.0.11`) by splitting durability (`!dv[OMHCLB]:`) and icon (`!dv[U-Z]:`) payloads onto sibling `data_control` + `icon_control` latches, replacing the 4-layer mid-string label with one inline `durability_label` (`offset: [16, 3]`, `%.6s` tail-slice, vanilla `\u00a7` color codes), and updating bounded round-robin resync (`RESYNC_INTERVAL_TICKS = 8`)** (`fix/durability-viewer-split-icon-latch-tail-label`)
 - [x] **M22 (`v1.4.7` Durability Viewer Bounded Lifecycle Burst & Anti-Exploit Helio-G99 JNI Fix) - Fix `durability-viewer` (`1.0.12`, `@minecraft/server` `2.12.0`) infinite 8-tick `!dv` title spam with a bounded `96`-tick lifecycle/container-close burst (`RESYNC_BURST_TICKS = 96`) + slow `160`-tick equipped safety heartbeat (`RESYNC_HEARTBEAT_INTERVAL_TICKS = 160`, `0` titles when empty); optimize `anti-exploit` (`1.0.1`) with bundle-only container fast path, `20`-tick session-cached `isChestHopperFed` + hopper/minecart invalidation, all 8 Bedrock `26.70` Copper Chest IDs, and bounded `256`-entry `EnchantCompatCache`** (`fix/durability-resync-and-anti-exploit-jni`)
 - [x] **M23 (`v1.4.8` Multiplayer Helio G99 MSPT Hardening: Zero-Miss Spatial Clustering, Gallium Engine Fixes & Demand-Driven Sleep Loops) - Add triangle-inequality `clusterPlayersZeroMiss` across `gallium` (`1.0.2`: `itemManager.js` `R=48, D_merge=24`, `xpClumper.js` `R=32, D_merge=16`), `heartbar` (`0.6.9`: `billboardController.js` `R=32, D_merge=16`), and `spawn-protection` (`1.1.6`: `worldLoops.js` hostile sweep `R=64, D_merge=24`); eliminate `gallium` `< FEW` `gatherMobs()` thrash, fix `entityHurt` kill-chamber un-cull bug with `now` lease timestamp, and enforce 1-to-1 BP/RP `CULLABLE_ENTITY_NAMES` parity; put `heartbar`'s 1-tick `tickSync()` and `spawn-protection`/`world-border` (`1.0.5`) periodic intervals cleanly to sleep when idle/0-player with randomized property tests and multi-player disconnect soak tests** (`perf/cluster-scans-gallium-fixes-and-sleep-loops`)
+- [x] **M24 (`v1.4.9` Gallium `1.1.0` Client RenderDragon & Vibrant Visuals PBR FPS Wave) - Distance-gate `villager_v2` `controller.render.villager_v3_level` badge pass (`<= 24.0`, preserving base/masked & PBR), gate `copper_golem` `idle_controller` and 13 non-`.still` `motions.json` `look_at_target*` controllers (`< 40.0`, preserving all 43 `> 42` / `< 40` `.still` transitions and combat/interaction controllers), distance-gate all 29 non-player humanoid armor attachables (`controller.render.armor.v2`, `<= 32.0`, strictly exempting `minecraft:player` and `minecraft:armor_stand` with zero `*.player.json` overrides and skipping glint custom RC to preserve trims/PBR), and enforce all RenderDragon/attachable/ASCII/XRef invariants in `tests/gallium/galliumAssets.test.mjs`** (`perf/gallium-renderdragon-fps-wave`)
 
 ---
 
@@ -126,10 +127,10 @@
 | `packs/durability-viewer/rp` | RP `resources` Module | `1.0.12` (`[1, 0, 12]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
 | `packs/fast-loading-screen/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `4b9fe4ee-4cbd-4515-be3c-e28131d26028` |
 | `packs/fast-loading-screen/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `8fb4ec92-4b57-456f-a34e-6e4b57411267` |
-| `packs/gallium/bp` | BP Header | `1.0.2` (`[1, 0, 2]`) | `42d2f0cd-f1eb-40d8-a441-e41aa4a54d38` |
-| `packs/gallium/bp` | BP `script` Module | `1.0.2` (`[1, 0, 2]`) | `0ad10fbe-b716-44a1-a8bb-1562e03a70cb` |
-| `packs/gallium/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `7d697b45-ba43-40a9-b3db-0ee0b87b5b1f` |
-| `packs/gallium/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `dd99a5a3-6940-45dc-8882-a0fd0eb7e189` |
+| `packs/gallium/bp` | BP Header | `1.1.0` (`[1, 1, 0]`) | `42d2f0cd-f1eb-40d8-a441-e41aa4a54d38` |
+| `packs/gallium/bp` | BP `script` Module | `1.1.0` (`[1, 1, 0]`) | `0ad10fbe-b716-44a1-a8bb-1562e03a70cb` |
+| `packs/gallium/rp` | RP Header | `1.1.0` (`[1, 1, 0]`) | `7d697b45-ba43-40a9-b3db-0ee0b87b5b1f` |
+| `packs/gallium/rp` | RP `resources` Module | `1.1.0` (`[1, 1, 0]`) | `dd99a5a3-6940-45dc-8882-a0fd0eb7e189` |
 | `packs/heartbar/bp` | BP Header | `0.6.9` (`[0, 6, 9]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
 | `packs/heartbar/bp` | BP `data` Module | `0.6.9` (`[0, 6, 9]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
 | `packs/heartbar/bp` | BP `script` Module | `0.6.9` (`[0, 6, 9]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
@@ -155,12 +156,12 @@
 
 ---
 
-## Verification & Test Summary (v1.4.8 Multiplayer Helio G99 MSPT Hardening)
+## Verification & Test Summary (v1.4.9 Gallium Client RenderDragon & Vibrant Visuals PBR FPS Wave)
 
 - **Stage 1 - JSON / JSONC Syntax:** PASS (405 files checked, 0 errors)
 - **Stage 2 - Manifests & Localization:** PASS (16 manifests checked, 0 errors)
 - **Stage 3 - Script ESM & Imports:** PASS (62 scripts checked, 0 errors)
 - **Stage 4 - XRef, PNG & Molang:** PASS (51 PNGs, 368 asset files checked, 0 errors)
-- **Stage 5 - Unit Test Suite:** PASS (277/277 tests passed, 0 failed, 0 skipped)
-- **Stage 6 - Packaging & ZIP Readback:** PASS (10 versioned artifacts verified: `dist/anti-exploit-v1.0.1.mcpack`, `dist/durability-viewer-v1.0.12.mcaddon`, `dist/fast-loading-screen-v1.0.2.mcpack`, `dist/gallium-v1.0.2.mcaddon`, `dist/heartbar-v0.6.9.mcaddon`, `dist/java-saturation-v1.1.5.mcaddon`, `dist/no-grief-creeper-v1.1.2.mcpack`, `dist/spawn-protection-v1.1.6.mcaddon`, `dist/torch-offhand-v1.2.3.mcpack`, `dist/world-border-v1.0.5.mcaddon`)
-- **Release Generator (`npm run release:prepare -- --tag v1.4.8`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [v1.4.8]`; 10/10 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
+- **Stage 5 - Unit Test Suite:** PASS (278/278 tests passed, 0 failed, 0 skipped)
+- **Stage 6 - Packaging & ZIP Readback:** PASS (10 versioned artifacts verified: `dist/anti-exploit-v1.0.1.mcpack`, `dist/durability-viewer-v1.0.12.mcaddon`, `dist/fast-loading-screen-v1.0.2.mcpack`, `dist/gallium-v1.1.0.mcaddon`, `dist/heartbar-v0.6.9.mcaddon`, `dist/java-saturation-v1.1.5.mcaddon`, `dist/no-grief-creeper-v1.1.2.mcpack`, `dist/spawn-protection-v1.1.6.mcaddon`, `dist/torch-offhand-v1.2.3.mcpack`, `dist/world-border-v1.0.5.mcaddon`)
+- **Release Generator (`npm run release:prepare -- --tag v1.4.9`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [v1.4.9]`; 10/10 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
