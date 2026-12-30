@@ -85,11 +85,12 @@
     "anchor_from": "top_left",
     "anchor_to": "top_left",
     "offset": [16, 2],
-    "size": [39, 8],
     "font_scale_factor": 0.62,
-    "text_alignment": "left",
+    "localize": false,
     "shadow": true,
     "layer": 3,
+    "$dv_color_code|default": "G",
+    "$dv_label_color|default": [0.33, 1.0, 0.33],
     "color": "$dv_label_color",
     "text": "#text",
     "bindings": [
@@ -112,6 +113,8 @@
   "slot_bar_tier": {
     "type": "image",
     "texture": "textures/durability_viewer/bar_fill",
+    "keep_ratio": false,
+    "bilinear": false,
     "anchor_from": "top_left",
     "anchor_to": "top_left",
     "offset": [16, 11],
@@ -253,6 +256,8 @@
         "bar_bg": {
           "type": "image",
           "texture": "textures/durability_viewer/bar_fill",
+          "keep_ratio": false,
+          "bilinear": false,
           "color": [0.0, 0.0, 0.0],
           "alpha": 0.95,
           "size": [39, 2],
