@@ -205,7 +205,8 @@
           "anchor_to": "top_left",
           "offset": [3, 2],
           "layer": 3,
-          "texture": "#texture",
+          "texture": "textures/durability_viewer/icon_generic",
+          "force_texture_reload": true,
           "bindings": [
             {
               "binding_type": "view",

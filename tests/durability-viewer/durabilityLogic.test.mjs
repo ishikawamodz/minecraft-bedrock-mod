@@ -78,11 +78,14 @@ describe("durability-viewer core/durabilityLogic.js — dynamic vanilla icons, 1
     assert.equal(resolveItemTexturePath("minecraft:diamond_shovel", 1561), "textures/items/diamond_shovel");
     assert.equal(resolveItemTexturePath("minecraft:netherite_hoe", 2031), "textures/items/netherite_hoe");
 
-    // Spears (Bedrock 1.26)
-    assert.equal(resolveItemTexturePath("minecraft:wooden_spear", 59), "textures/items/wooden_spear");
-    assert.equal(resolveItemTexturePath("minecraft:copper_spear", 180), "textures/items/copper_spear");
-    assert.equal(resolveItemTexturePath("minecraft:golden_spear", 32), "textures/items/golden_spear");
-    assert.equal(resolveItemTexturePath("minecraft:netherite_spear", 2031), "textures/items/netherite_spear");
+    // Spears (Bedrock 1.26 textures/items/spear/*)
+    assert.equal(resolveItemTexturePath("minecraft:wooden_spear", 59), "textures/items/spear/wood_spear");
+    assert.equal(resolveItemTexturePath("minecraft:stone_spear", 131), "textures/items/spear/stone_spear");
+    assert.equal(resolveItemTexturePath("minecraft:copper_spear", 180), "textures/items/spear/copper_spear");
+    assert.equal(resolveItemTexturePath("minecraft:iron_spear", 250), "textures/items/spear/iron_spear");
+    assert.equal(resolveItemTexturePath("minecraft:golden_spear", 32), "textures/items/spear/gold_spear");
+    assert.equal(resolveItemTexturePath("minecraft:diamond_spear", 1561), "textures/items/spear/diamond_spear");
+    assert.equal(resolveItemTexturePath("minecraft:netherite_spear", 2031), "textures/items/spear/netherite_spear");
 
     // Unknown / custom-namespace fallback
     assert.equal(resolveItemTexturePath("custom:magic_wand", 100), GENERIC_ICON_TEXTURE);

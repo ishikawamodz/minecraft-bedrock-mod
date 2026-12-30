@@ -52,7 +52,7 @@ const STANDARD_ARMOR_RE =
   /^(?:leather|chainmail|iron|copper|diamond|netherite)_(?:helmet|chestplate|leggings|boots)$/;
 const STANDARD_TOOL_RE =
   /^(?:stone|copper|iron|diamond|netherite)_(?:sword|pickaxe|axe|shovel|hoe)$/;
-const SPEAR_RE = /^(?:wooden|stone|copper|iron|golden|diamond|netherite)_spear$/;
+const SPEAR_RE = /^(wooden|stone|copper|iron|golden|diamond|netherite)_spear$/;
 
 /**
  * Returns true when `typeId` identifies a shield item.
@@ -114,11 +114,18 @@ export function resolveItemTexturePath(typeId, current) {
     return `textures/items/wood_${woodenMatch[1]}`;
   }
 
-  if (
-    STANDARD_ARMOR_RE.test(shortId) ||
-    STANDARD_TOOL_RE.test(shortId) ||
-    SPEAR_RE.test(shortId)
-  ) {
+  const spearMatch = SPEAR_RE.exec(shortId);
+  if (spearMatch) {
+    const tier =
+      spearMatch[1] === "wooden"
+        ? "wood"
+        : spearMatch[1] === "golden"
+          ? "gold"
+          : spearMatch[1];
+    return `textures/items/spear/${tier}_spear`;
+  }
+
+  if (STANDARD_ARMOR_RE.test(shortId) || STANDARD_TOOL_RE.test(shortId)) {
     return `textures/items/${shortId}`;
   }
 

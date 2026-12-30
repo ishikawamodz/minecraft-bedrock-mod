@@ -288,7 +288,8 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.8"
     assert.deepEqual(slotIcon.size, [11, 11]);
     assert.deepEqual(slotIcon.offset, [3, 2]);
     assert.equal(slotIcon.layer, 3);
-    assert.equal(slotIcon.texture, "#texture");
+    assert.equal(slotIcon.texture, "textures/durability_viewer/icon_generic");
+    assert.equal(slotIcon.force_texture_reload, true);
     assert.equal(slotIcon.bindings.length, 2);
     assert.equal(slotIcon.bindings[0].target_property_name, "#visible");
     assert.equal(slotIcon.bindings[0].resolve_sibling_scope, true);
