@@ -7,8 +7,11 @@
  */
 
 export const POLL_INTERVAL_TICKS = 4;
-export const FLUSH_INTERVAL_TICKS = 2;
+export const FLUSH_INTERVAL_TICKS = 4;
 export const SPAWN_REHYDRATE_DELAY_TICKS = 40;
+export const RESYNC_INTERVAL_TICKS = 10;
+export const RESYNC_IDLE_TIMEOUT_TICKS = 120;
+export const MAX_DISPLAY_NAME_LENGTH = 14;
 
 export const SLOT_SPECS = Object.freeze([
   Object.freeze({ key: "Offhand", tag: "!dvO:" }),
@@ -40,6 +43,76 @@ export const ICON_CODES = Object.freeze({
   RANGED: "R",
   GENERIC: "T",
 });
+
+const WORD_ABBREVIATIONS = Object.freeze({
+  netherite: "Neth.",
+  diamond: "Dia.",
+  golden: "Gold",
+  chainmail: "Chain",
+  chestplate: "Chest",
+  leggings: "Legs",
+  and: "&",
+});
+
+/**
+ * Returns true when `typeId` identifies a shield item.
+ *
+ * @param {string | null | undefined} typeId
+ * @returns {boolean}
+ */
+export function isShieldTypeId(typeId) {
+  return String(typeId ?? "").toLowerCase().includes("shield");
+}
+
+/**
+ * Sanitizes an optional custom `nameTag` or formats a Minecraft `typeId` into a
+ * concise <= 14-char 7-bit ASCII label so Line 1 never wraps inside a HUD card.
+ *
+ * @param {string | null | undefined} typeId
+ * @param {string | null | undefined} [nameTag]
+ * @returns {string}
+ */
+export function formatItemDisplayName(typeId, nameTag = "") {
+  if (typeof nameTag === "string" && nameTag.length > 0) {
+    const cleaned = nameTag
+      .replace(/\u00a7./g, "")
+      .replace(/\u00a7/g, "")
+      .replace(/[\x00-\x1f\x7f]+/g, " ")
+      .replace(/[^\x20-\x7e]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (cleaned.length > 0) {
+      return cleaned.slice(0, MAX_DISPLAY_NAME_LENGTH).trimEnd();
+    }
+  }
+
+  const rawId = String(typeId ?? "")
+    .trim()
+    .replace(/^[^:]+:/, "")
+    .replace(/[\x00-\x1f\x7f]+/g, "_")
+    .replace(/[^\x20-\x7e]/g, "");
+
+  const tokens = rawId
+    .split(/[_\s]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0);
+
+  if (tokens.length === 0) {
+    return "Item";
+  }
+
+  const formatted = tokens
+    .map((token) => {
+      const lower = token.toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(WORD_ABBREVIATIONS, lower)) {
+        return WORD_ABBREVIATIONS[lower];
+      }
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(" ");
+
+  return formatted.slice(0, MAX_DISPLAY_NAME_LENGTH).trimEnd() || "Item";
+}
 
 /**
  * Maps a Minecraft item typeId and equipment slot key to a single-character icon code.
@@ -114,8 +187,8 @@ export function computeBarBucket(current, max) {
 }
 
 /**
- * Resolves the Minecraft section color code for a durability ratio:
- * >=75% cyan (`\u00a7b`), 50-74% green (`\u00a7a`), 25-49% yellow (`\u00a7e`), <25% red (`\u00a7c`).
+ * Resolves the Minecraft section color code for a durability ratio (vanilla palette):
+ * >=75% green (`\u00a7a`), 50-74% yellow (`\u00a7e`), 25-49% orange/gold (`\u00a76`), <25% red (`\u00a7c`).
  *
  * @param {number} current
  * @param {number} max
@@ -127,24 +200,24 @@ export function resolveDurabilityColorCode(current, max) {
   }
   const ratio = (Number.isFinite(current) ? Math.max(0, current) : 0) / max;
   if (ratio >= 0.75) {
-    return "\u00a7b";
-  }
-  if (ratio >= 0.5) {
     return "\u00a7a";
   }
-  if (ratio >= 0.25) {
+  if (ratio >= 0.5) {
     return "\u00a7e";
+  }
+  if (ratio >= 0.25) {
+    return "\u00a76";
   }
   return "\u00a7c";
 }
 
 /**
  * Encodes a slot's current durability into a fixed-prefix title payload:
- * - Empty / non-durable: `"!dv<Tag>:0"`
- * - Durable: `"!dv<Tag>:<ICON><BUCKET>\u00a7<color><current>"` (7-char prefix, remaining-only)
+ * - Empty / non-durable (or non-shield in Offhand): `"!dv<Tag>:0"`
+ * - Durable: `"!dv<Tag>:<ICON><BUCKET>\u00a7f<displayName>\n<color><current>\u00a77/<max>"`
  *
  * @param {string} slotKey
- * @param {{ typeId?: string, current: number, max: number } | null | undefined} itemInfo
+ * @param {{ typeId?: string, nameTag?: string, current: number, max: number } | null | undefined} itemInfo
  * @returns {string}
  */
 export function encodeSlotPayload(slotKey, itemInfo) {
@@ -155,16 +228,20 @@ export function encodeSlotPayload(slotKey, itemInfo) {
   if (!itemInfo || !Number.isFinite(itemInfo.max) || itemInfo.max <= 0) {
     return `${tag}0`;
   }
+  if (slotKey === "Offhand" && !isShieldTypeId(itemInfo.typeId)) {
+    return `${tag}0`;
+  }
   const max = Math.max(1, Math.floor(itemInfo.max));
   const current = Math.max(0, Math.min(max, Math.floor(itemInfo.current ?? 0)));
   const icon = classifyIconCode(itemInfo.typeId, slotKey);
   const bucket = computeBarBucket(current, max);
   const color = resolveDurabilityColorCode(current, max);
-  return `${tag}${icon}${bucket}${color}${current}`;
+  const displayName = formatItemDisplayName(itemInfo.typeId, itemInfo.nameTag);
+  return `${tag}${icon}${bucket}\u00a7f${displayName}\n${color}${current}\u00a77/${max}`;
 }
 
 /**
- * Per-player diff cache and deduplicated FIFO queue flushing at most 1 slot payload per tick.
+ * Per-player diff cache, deduplicated FIFO queue, and round-robin resync cursor.
  */
 export class PlayerDurabilityState {
   constructor() {
@@ -174,6 +251,12 @@ export class PlayerDurabilityState {
     this.pendingPayload = new Map();
     /** @type {string[]} */
     this.queue = [];
+    /** @type {number} */
+    this.resyncCursor = 0;
+    /** @type {number} */
+    this.lastChangeTick = 0;
+    /** @type {number} */
+    this.lastTitleSentTick = -Infinity;
   }
 
   /**
@@ -182,9 +265,10 @@ export class PlayerDurabilityState {
    *
    * @param {string} slotKey
    * @param {string} payload
+   * @param {number} [currentTick]
    * @returns {boolean} true if the queue has pending entries after this call
    */
-  updateSlot(slotKey, payload) {
+  updateSlot(slotKey, payload, currentTick) {
     if (this.pendingPayload.has(slotKey)) {
       if (this.lastSent.get(slotKey) === payload) {
         this.pendingPayload.delete(slotKey);
@@ -193,6 +277,9 @@ export class PlayerDurabilityState {
           this.queue.splice(idx, 1);
         }
       } else {
+        if (this.pendingPayload.get(slotKey) !== payload && Number.isFinite(currentTick)) {
+          this.lastChangeTick = currentTick;
+        }
         this.pendingPayload.set(slotKey, payload);
       }
       return this.queue.length > 0;
@@ -201,6 +288,9 @@ export class PlayerDurabilityState {
     if (this.lastSent.get(slotKey) !== payload) {
       this.pendingPayload.set(slotKey, payload);
       this.queue.push(slotKey);
+      if (Number.isFinite(currentTick)) {
+        this.lastChangeTick = currentTick;
+      }
     }
 
     return this.queue.length > 0;
@@ -233,23 +323,81 @@ export class PlayerDurabilityState {
   }
 
   /**
-   * Clears cached payloads and pending queue so all slots re-hydrate on next poll.
+   * Returns true if at least one cached slot holds a non-empty durability payload.
+   *
+   * @returns {boolean}
    */
-  reset() {
+  hasAnyEquippedSlot() {
+    for (let i = 0; i < SLOT_SPECS.length; i++) {
+      const spec = SLOT_SPECS[i];
+      const payload = this.lastSent.get(spec.key);
+      if (payload && payload !== `${spec.tag}0`) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns true when this player is eligible for a periodic round-robin resync tick.
+   *
+   * @param {number} currentTick
+   * @param {number} [idleTimeoutTicks]
+   * @returns {boolean}
+   */
+  shouldResync(currentTick, idleTimeoutTicks = RESYNC_IDLE_TIMEOUT_TICKS) {
+    if (this.hasPending() || this.lastSent.size === 0) {
+      return false;
+    }
+    if (this.hasAnyEquippedSlot()) {
+      return true;
+    }
+    return currentTick - this.lastChangeTick <= idleTimeoutTicks;
+  }
+
+  /**
+   * Returns the next cached slot payload in round-robin order and advances `resyncCursor`.
+   *
+   * @returns {{ slotKey: string, payload: string } | null}
+   */
+  nextResyncPayload() {
+    for (let i = 0; i < SLOT_SPECS.length; i++) {
+      const spec = SLOT_SPECS[this.resyncCursor];
+      this.resyncCursor = (this.resyncCursor + 1) % SLOT_SPECS.length;
+      const payload = this.lastSent.get(spec.key);
+      if (payload) {
+        return { slotKey: spec.key, payload };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Clears cached payloads and pending queue so all slots re-hydrate on next poll.
+   *
+   * @param {number} [currentTick]
+   */
+  reset(currentTick) {
     this.lastSent.clear();
     this.pendingPayload.clear();
     this.queue.length = 0;
+    this.resyncCursor = 0;
+    if (Number.isFinite(currentTick)) {
+      this.lastChangeTick = currentTick;
+    }
   }
 }
 
 /**
  * Reads durability metadata for a single equipment slot from a player's equippable component.
+ * For `"Offhand"`, strictly returns durability only when the equipped item is a shield.
  *
  * @param {any} equippable
  * @param {any} equipmentSlot
- * @returns {{ typeId: string, current: number, max: number } | null}
+ * @param {string} [slotKey]
+ * @returns {{ typeId: string, nameTag: string, current: number, max: number } | null}
  */
-export function readEquipmentSlotDurability(equippable, equipmentSlot) {
+export function readEquipmentSlotDurability(equippable, equipmentSlot, slotKey = "") {
   if (!equippable || typeof equippable.getEquipment !== "function") {
     return null;
   }
@@ -260,6 +408,11 @@ export function readEquipmentSlotDurability(equippable, equipmentSlot) {
     return null;
   }
   if (!item || typeof item.getComponent !== "function") {
+    return null;
+  }
+  const typeId = typeof item.typeId === "string" ? item.typeId : "";
+  const resolvedSlotKey = slotKey || (typeof equipmentSlot === "string" ? equipmentSlot : "");
+  if (resolvedSlotKey === "Offhand" && !isShieldTypeId(typeId)) {
     return null;
   }
   let dur = null;
@@ -274,15 +427,24 @@ export function readEquipmentSlotDurability(equippable, equipmentSlot) {
   const max = dur.maxDurability;
   const damage = Number.isFinite(dur.damage) ? dur.damage : 0;
   const current = Math.max(0, max - damage);
+  let nameTag = "";
+  try {
+    if (typeof item.nameTag === "string") {
+      nameTag = item.nameTag;
+    }
+  } catch {
+    nameTag = "";
+  }
   return {
-    typeId: typeof item.typeId === "string" ? item.typeId : "",
+    typeId,
+    nameTag,
     current,
     max,
   };
 }
 
-const TITLE_DISPLAY_OPTIONS = Object.freeze({
-  stayDuration: 4,
+export const TITLE_DISPLAY_OPTIONS = Object.freeze({
+  stayDuration: 8,
   fadeInDuration: 0,
   fadeOutDuration: 0,
 });
@@ -291,7 +453,7 @@ const TITLE_DISPLAY_OPTIONS = Object.freeze({
  * Creates and starts the Durability Viewer runtime controller using injected Bedrock APIs.
  *
  * @param {{
- *   systemApi: { runInterval: Function, clearRun: Function, runTimeout?: Function },
+ *   systemApi: { runInterval: Function, clearRun: Function, runTimeout?: Function, currentTick?: number },
  *   worldApi: { getAllPlayers: Function, afterEvents: any },
  *   equipmentSlots: Record<string, any>
  * }} deps
@@ -303,11 +465,22 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
   const rehydrateTimers = new Map();
   /** @type {number | null} */
   let flushIntervalId = null;
+  let fallbackTick = 0;
 
   const slotEntries = SLOT_SPECS.map((spec) => ({
     key: spec.key,
     eqSlot: equipmentSlots[spec.key],
   }));
+
+  function getCurrentTick(advanceFallbackBy = 0) {
+    if (typeof systemApi.currentTick === "number" && Number.isFinite(systemApi.currentTick)) {
+      return systemApi.currentTick;
+    }
+    if (advanceFallbackBy > 0) {
+      fallbackTick += advanceFallbackBy;
+    }
+    return fallbackTick;
+  }
 
   function getOrCreateState(playerId) {
     let state = playerStates.get(playerId);
@@ -382,6 +555,7 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
       return;
     }
 
+    const currentTick = getCurrentTick(FLUSH_INTERVAL_TICKS);
     const onlineIds = new Set();
     let anyRemaining = false;
 
@@ -401,6 +575,7 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
       if (next && next.payload) {
         try {
           player.onScreenDisplay.setTitle(next.payload, TITLE_DISPLAY_OPTIONS);
+          state.lastTitleSentTick = currentTick;
         } catch {
           // Ignore transient HUD display errors
         }
@@ -433,7 +608,7 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
     flushIntervalId = systemApi.runInterval(flushOneTick, FLUSH_INTERVAL_TICKS);
   }
 
-  function pollPlayer(player) {
+  function pollPlayer(player, currentTick = getCurrentTick()) {
     if (!player || !player.isValid) {
       return false;
     }
@@ -451,9 +626,9 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
     let queued = false;
     for (let s = 0; s < slotEntries.length; s++) {
       const { key, eqSlot } = slotEntries[s];
-      const info = readEquipmentSlotDurability(equippable, eqSlot);
+      const info = readEquipmentSlotDurability(equippable, eqSlot, key);
       const payload = encodeSlotPayload(key, info);
-      if (state.updateSlot(key, payload)) {
+      if (state.updateSlot(key, payload, currentTick)) {
         queued = true;
       }
     }
@@ -478,9 +653,10 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
       return;
     }
 
+    const currentTick = getCurrentTick(POLL_INTERVAL_TICKS);
     let anyQueued = false;
     for (let i = 0; i < players.length; i++) {
-      if (pollPlayer(players[i])) {
+      if (pollPlayer(players[i], currentTick)) {
         anyQueued = true;
       }
     }
@@ -490,7 +666,51 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
     }
   }
 
+  function resyncTick() {
+    if (playerStates.size === 0) {
+      return;
+    }
+
+    let players;
+    try {
+      players = worldApi.getAllPlayers();
+    } catch {
+      return;
+    }
+    if (players.length === 0) {
+      playerStates.clear();
+      clearAllRehydrateTimers();
+      stopFlushIfIdle();
+      return;
+    }
+
+    const currentTick = getCurrentTick(RESYNC_INTERVAL_TICKS);
+    for (let i = 0; i < players.length; i++) {
+      const player = players[i];
+      if (!player || !player.isValid) {
+        continue;
+      }
+      const state = playerStates.get(player.id);
+      if (!state || !state.shouldResync(currentTick, RESYNC_IDLE_TIMEOUT_TICKS)) {
+        continue;
+      }
+      if (currentTick - state.lastTitleSentTick < FLUSH_INTERVAL_TICKS) {
+        continue;
+      }
+      const next = state.nextResyncPayload();
+      if (next && next.payload) {
+        try {
+          player.onScreenDisplay.setTitle(next.payload, TITLE_DISPLAY_OPTIONS);
+          state.lastTitleSentTick = currentTick;
+        } catch {
+          // Ignore transient HUD display errors
+        }
+      }
+    }
+  }
+
   const pollIntervalId = systemApi.runInterval(pollAllPlayers, POLL_INTERVAL_TICKS);
+  const resyncIntervalId = systemApi.runInterval(resyncTick, RESYNC_INTERVAL_TICKS);
 
   const onResetPlayer = (player) => {
     if (!player || !player.isValid) {
@@ -498,9 +718,10 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
     }
     const playerId = player.id;
     clearPlayerRehydrateTimer(playerId);
+    const currentTick = getCurrentTick();
     const state = getOrCreateState(playerId);
-    state.reset();
-    if (pollPlayer(player)) {
+    state.reset(currentTick);
+    if (pollPlayer(player, currentTick)) {
       ensureFlushRunning();
     }
 
@@ -510,9 +731,10 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
         if (!player.isValid) {
           return;
         }
+        const delayedTick = getCurrentTick();
         const delayedState = getOrCreateState(playerId);
-        delayedState.reset();
-        if (pollPlayer(player)) {
+        delayedState.reset(delayedTick);
+        if (pollPlayer(player, delayedTick)) {
           ensureFlushRunning();
         }
       }, SPAWN_REHYDRATE_DELAY_TICKS);
@@ -548,9 +770,11 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
     playerStates,
     rehydrateTimers,
     pollIntervalId,
+    resyncIntervalId,
     getFlushIntervalId: () => flushIntervalId,
     isFlushRunning: () => flushIntervalId !== null,
     pollAllPlayers,
     flushOneTick,
+    resyncTick,
   };
 }

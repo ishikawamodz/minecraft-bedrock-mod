@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.4.2] - 2026-12-30
+
+### Fixed
+- **`durability-viewer` (BP `1.0.7` / RP `1.0.7`, `durability-viewer-v1.0.7.mcaddon`):**
+  - Fixed missed armor/shield updates after closing Inventory/Chest/Pause screens and eliminated frame-latch races by raising `FLUSH_INTERVAL_TICKS` from `2` to `4` (`200 ms`) and `TITLE_DISPLAY_OPTIONS.stayDuration` from `4` to `8` (`400 ms`), and adding a lightweight 10-tick round-robin periodic resync (`RESYNC_INTERVAL_TICKS = 10`, cycling all 6 slots every `3.0s` while any slot is equipped or within `120` ticks of the last change, emitting zero `setTitle` calls when all 6 slots are empty and idle `> 120` ticks).
+  - Enforced Offhand shield-only filtering in `readEquipmentSlotDurability` and `encodeSlotPayload` so only shields display in the Offhand slot while Mainhand and all 4 Armor slots remain active for any durable item.
+
+### Changed
+- **`durability-viewer` (`1.0.7`):**
+  - Added `formatItemDisplayName(typeId, nameTag)` (sanitizing custom `nameTag` and formatting `typeId` into `<= 14`-char ASCII labels such as `Neth. Helmet`, `Dia. Chest`, `Gold Legs`, `Iron Boots`, `Shield`, `Stone Sword`, `Dia. Pickaxe`, `Elytra`) and updated `encodeSlotPayload` to render 2-line `\u00a7f<name>\n<color><current>\u00a77/<max>` labels using vanilla durability colors (`>= 75%` `\u00a7a` green, `50-74%` `\u00a7e` yellow, `25-49%` `\u00a76` orange/gold, `< 25%` `\u00a7c` red).
+  - Rebuilt `ui/durability_viewer/durability_hud.json` into a clean right-aligned 2-column x 3-row auto-collapsing card grid (`armor_top_row`, `armor_bottom_row`, `hands_row`) with `[80, 24]` spacers, `[78, 22]` cards at `[1, 1]`, `[14, 14]` icons at `[4, 5]`, `[55, 14]` left-aligned 2-line labels (`font_scale_factor: 0.58`), and `[56, 2]` 8-tier progress bars (`[7, 2]..[56, 2]`) synced to the vanilla durability color palette.
+
 ## [v1.4.1] - 2026-12-30
 
 ### Fixed
