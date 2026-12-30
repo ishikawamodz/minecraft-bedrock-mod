@@ -51,21 +51,21 @@ function assertNoDollarVarsInJsonArrays(node, pathLabel) {
   }
 }
 
-describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10", () => {
-  it("enforces lockstep 1.0.10 BP/RP manifests, @minecraft/server 2.6.0, mutual BP <-> RP link, and PBR capability", () => {
+describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.11", () => {
+  it("enforces lockstep 1.0.11 BP/RP manifests, @minecraft/server 2.6.0, mutual BP <-> RP link, and PBR capability", () => {
     const bpManifestPath = path.join(BP_DIR, "manifest.json");
     const rpManifestPath = path.join(RP_DIR, "manifest.json");
     const bpManifest = parseJsonc(fs.readFileSync(bpManifestPath, "utf8"), bpManifestPath);
     const rpManifest = parseJsonc(fs.readFileSync(rpManifestPath, "utf8"), rpManifestPath);
 
     assert.equal(bpManifest.format_version, 2);
-    assert.deepEqual(bpManifest.header.version, [1, 0, 10]);
+    assert.deepEqual(bpManifest.header.version, [1, 0, 11]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.match(bpManifest.header.uuid, UUID_RE);
     assert.equal(bpManifest.modules.length, 1);
     assert.equal(bpManifest.modules[0].type, "script");
     assert.equal(bpManifest.modules[0].entry, "scripts/main.js");
-    assert.deepEqual(bpManifest.modules[0].version, [1, 0, 10]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 0, 11]);
     assert.match(bpManifest.modules[0].uuid, UUID_RE);
     assert.notEqual(bpManifest.modules[0].uuid, bpManifest.header.uuid);
     assert.equal(bpManifest.metadata?.product_type, "addon");
@@ -73,18 +73,18 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10
     const serverDep = bpManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
     assert.deepEqual(serverDep, { module_name: "@minecraft/server", version: "2.6.0" });
     const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
-    assert.deepEqual(rpDep, { uuid: "f2a1f36c-53ff-42ee-88e3-0a212df4888f", version: [1, 0, 10] });
+    assert.deepEqual(rpDep, { uuid: "f2a1f36c-53ff-42ee-88e3-0a212df4888f", version: [1, 0, 11] });
 
     assert.equal(rpManifest.format_version, 2);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
     assert.equal(rpManifest.metadata?.product_type, "addon");
     const bpDep = rpManifest.dependencies.find((d) => d.uuid === bpManifest.header.uuid);
-    assert.deepEqual(bpDep, { uuid: bpManifest.header.uuid, version: [1, 0, 10] });
-    assert.deepEqual(rpManifest.header.version, [1, 0, 10]);
+    assert.deepEqual(bpDep, { uuid: bpManifest.header.uuid, version: [1, 0, 11] });
+    assert.deepEqual(rpManifest.header.version, [1, 0, 11]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(rpManifest.header.uuid, "f2a1f36c-53ff-42ee-88e3-0a212df4888f");
-    assert.deepEqual(rpManifest.modules[0].version, [1, 0, 10]);
+    assert.deepEqual(rpManifest.modules[0].version, [1, 0, 11]);
   });
 
   it("keeps ui/hud_screen.json strictly surgical (< 1 KB) with direct bindings on hud_title_text/title_frame", () => {
@@ -162,7 +162,7 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10
     assert.deepEqual(nineslice.base_size, [12, 12]);
   });
 
-  it("uses vertical 2-and-4 hud_columns, [58,16]/[56,14]/[12,12]/[39,2]/[3..39,1] geometry, 0.42 opacity, 4 letter-coded labels, and 13 letter-coded vanilla HSV bars", () => {
+  it("uses vertical 2-and-4 hud_columns, dual data_control/icon_control latches, single inline durability_label, and 13 letter-coded vanilla HSV bars", () => {
     const durHudPath = path.join(RP_DIR, "ui", "durability_viewer", "durability_hud.json");
     const durHudRaw = fs.readFileSync(durHudPath, "utf8");
     assert.equal(durHudRaw.includes("\r"), false, "durability_hud.json must use LF");
@@ -180,6 +180,7 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10
     assertNoDollarVarsInJsonArrays(durHud, "durability_hud");
     assert.deepEqual(durHud.main_panel["$dv_offset|default"], [-2, -2]);
     assert.equal(durHud.main_panel["$dv_opacity|default"], 0.42);
+    assert.equal("slot_durability_label" in durHud, false, "obsolete slot_durability_label template must be removed");
 
     const cols = durHud.main_panel.controls[0].hud_columns;
     assert.equal(cols.type, "stack_panel");
@@ -217,6 +218,10 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10
       handsCol.controls.map((c) => Object.values(c)[0]["$empty_string"]),
       ["!dvO:0", "!dvM:0"],
     );
+    assert.deepEqual(
+      handsCol.controls.map((c) => Object.values(c)[0]["$icon_string"]),
+      ["!dvU:", "!dvV:"],
+    );
 
     assert.deepEqual(
       armorCol.controls.map((c) => Object.keys(c)[0]),
@@ -235,6 +240,10 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10
       armorCol.controls.map((c) => Object.values(c)[0]["$empty_string"]),
       ["!dvH:0", "!dvC:0", "!dvL:0", "!dvB:0"],
     );
+    assert.deepEqual(
+      armorCol.controls.map((c) => Object.values(c)[0]["$icon_string"]),
+      ["!dvW:", "!dvX:", "!dvY:", "!dvZ:"],
+    );
 
     // Flat slot_chip_template: 100%cm max-child sizing, unconditionally alive outer panel
     const tpl = durHud.slot_chip_template;
@@ -242,6 +251,7 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10
     assert.deepEqual(tpl.size, ["100%cm", "100%cm"]);
     assert.equal(tpl["$update_string|default"], "!dvM:");
     assert.equal(tpl["$empty_string|default"], "!dvM:0");
+    assert.equal(tpl["$icon_string|default"], "!dvV:");
 
     const directMap = new Map(tpl.controls.map((c) => [Object.keys(c)[0], Object.values(c)[0]]));
     const dataControl = directMap.get("data_control");
@@ -269,6 +279,24 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10
       "data_control must never use binding_type: view targeting #preserved_text",
     );
 
+    const iconControl = directMap.get("icon_control");
+    assert.ok(iconControl, "icon_control must be direct child of slot_chip_template");
+    assert.deepEqual(iconControl.size, [0, 0]);
+    assert.equal(iconControl.visible, false, "icon_control must start hidden (visible: false)");
+    assert.deepEqual(iconControl.property_bag, { "#preserved_text": "" });
+    assert.equal(iconControl.bindings.length, 3);
+    assert.equal(iconControl.bindings[0].binding_name, "#hud_title_text_string");
+    assert.equal(iconControl.bindings[1].binding_name, "#hud_title_text_string");
+    assert.equal(iconControl.bindings[1].binding_name_override, "#preserved_text");
+    assert.equal(iconControl.bindings[1].binding_condition, "visibility_changed");
+    assert.equal("binding_type" in iconControl.bindings[1], false);
+    assert.equal(iconControl.bindings[2].binding_type, "view");
+    assert.equal(
+      iconControl.bindings[2].source_property_name,
+      "((not (#hud_title_text_string = #preserved_text)) and (('%.5s' * #hud_title_text_string) = $icon_string))",
+    );
+    assert.equal(iconControl.bindings[2].target_property_name, "#visible");
+
     const cardSpacer = directMap.get("card_spacer");
     assert.deepEqual(cardSpacer.size, [58, 16]);
     assert.equal(cardSpacer.bindings[0].source_control_name, "data_control");
@@ -281,7 +309,7 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10
     assert.equal(cardBg.bindings[0].source_control_name, "data_control");
     assert.equal(cardBg.bindings[0].resolve_sibling_scope, true);
 
-    // Single dynamic #texture slot_icon
+    // Single dynamic #texture slot_icon reading #visible from data_control and #texture from icon_control
     const slotIcon = directMap.get("slot_icon");
     assert.ok(slotIcon, "slot_icon must be direct child of slot_chip_template");
     assert.equal(slotIcon.type, "image");
@@ -291,55 +319,50 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10
     assert.equal(slotIcon.texture, "textures/durability_viewer/icon_generic");
     assert.equal(slotIcon.force_texture_reload, true);
     assert.equal(slotIcon.bindings.length, 2);
+    assert.equal(slotIcon.bindings[0].source_control_name, "data_control");
     assert.equal(slotIcon.bindings[0].target_property_name, "#visible");
     assert.equal(slotIcon.bindings[0].resolve_sibling_scope, true);
+    assert.equal(slotIcon.bindings[1].source_control_name, "icon_control");
     assert.equal(
       slotIcon.bindings[1].source_property_name,
-      "(#preserved_text - ('%.16s' * #preserved_text))",
+      "(#preserved_text - ('%.5s' * #preserved_text))",
     );
     assert.equal(slotIcon.bindings[1].target_property_name, "#texture");
     assert.equal(slotIcon.bindings[1].resolve_sibling_scope, true);
 
-    // 4 letter-coded durability label layers
-    const labelTpl = durHud.slot_durability_label;
-    assert.deepEqual(labelTpl.offset, [16, 2]);
-    assert.equal("size" in labelTpl, false, "slot_durability_label must auto-size instead of clipping at height 8");
-    assert.equal("text_alignment" in labelTpl, false);
-    assert.equal(labelTpl.font_scale_factor, 0.62);
-    assert.equal(labelTpl.localize, false);
-    assert.equal(labelTpl["$dv_color_code|default"], "G");
-    assert.deepEqual(labelTpl["$dv_label_color|default"], [0.33, 1.0, 0.33]);
-    assert.equal(labelTpl.shadow, true);
-    assert.equal(labelTpl.layer, 3);
-    assert.equal(labelTpl.text, "#text");
+    // Single inline durability_label using proven %.6s tail-slice (zero 4-layer label_* children)
     assert.equal(
-      labelTpl.bindings[0].source_property_name,
-      "((('%.7s' * #preserved_text) - ('%.6s' * #preserved_text)) = $dv_color_code)",
+      tpl.controls.filter((c) => Object.keys(c)[0].startsWith("label_")).length,
+      0,
+      "must not contain 4-layer label_* children",
     );
+    const durLabel = directMap.get("durability_label");
+    assert.ok(durLabel, "durability_label must be direct inline child of slot_chip_template");
+    assert.equal(durLabel.type, "label");
+    assert.equal(durLabel.anchor_from, "top_left");
+    assert.equal(durLabel.anchor_to, "top_left");
+    assert.deepEqual(durLabel.offset, [16, 3]);
+    assert.equal("size" in durLabel, false, "durability_label must auto-size");
+    assert.equal("color" in durLabel, false, "durability_label must inherit color from \\u00a7 codes");
+    assert.equal(durLabel.font_scale_factor, 0.62);
+    assert.equal(durLabel.shadow, true);
+    assert.equal(durLabel.layer, 3);
+    assert.equal(durLabel.text, "#text");
+    assert.equal(durLabel.bindings.length, 2);
+    assert.equal(durLabel.bindings[0].source_control_name, "data_control");
+    assert.equal(durLabel.bindings[0].resolve_sibling_scope, true);
     assert.equal(
-      labelTpl.bindings[1].source_property_name,
-      "(('%.16s' * #preserved_text) - ('%.7s' * #preserved_text))",
+      durLabel.bindings[0].source_property_name,
+      "(not ((#preserved_text = '') or (#preserved_text = $empty_string)))",
     );
-
-    const labelEntries = tpl.controls.filter((c) => Object.keys(c)[0].startsWith("label_"));
-    assert.equal(labelEntries.length, 4);
-    assert.deepEqual(
-      labelEntries.map((c) => ({
-        key: Object.keys(c)[0],
-        code: Object.values(c)[0]["$dv_color_code"],
-        color: Object.values(c)[0]["$dv_label_color"],
-      })),
-      [
-        { key: "label_red@durability_viewer.slot_durability_label", code: "R", color: [1.0, 0.32, 0.32] },
-        { key: "label_orange@durability_viewer.slot_durability_label", code: "O", color: [1.0, 0.65, 0.18] },
-        { key: "label_yellow@durability_viewer.slot_durability_label", code: "Y", color: [1.0, 0.95, 0.25] },
-        { key: "label_green@durability_viewer.slot_durability_label", code: "G", color: [0.33, 1.0, 0.33] },
-      ],
+    assert.equal(durLabel.bindings[0].target_property_name, "#visible");
+    assert.equal(durLabel.bindings[1].source_control_name, "data_control");
+    assert.equal(durLabel.bindings[1].resolve_sibling_scope, true);
+    assert.equal(
+      durLabel.bindings[1].source_property_name,
+      "(#preserved_text - ('%.6s' * #preserved_text))",
     );
-    for (const c of labelEntries) {
-      const code = Object.values(c)[0]["$dv_color_code"];
-      assert.match(code, /^[A-Z]$/, `label $dv_color_code must be an uppercase ASCII letter, got "${code}"`);
-    }
+    assert.equal(durLabel.bindings[1].target_property_name, "#text");
 
     const barBg = directMap.get("bar_bg");
     assert.equal(barBg.keep_ratio, false);
@@ -417,7 +440,7 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10
       }
       if (!node || typeof node !== "object") return;
       for (const [k, v] of Object.entries(node)) {
-        if ((k === "$dv_bar_code" || k === "$dv_color_code") && typeof v === "string") {
+        if (k === "$dv_bar_code" && typeof v === "string") {
           assert.equal(
             /^\d+$/.test(v),
             false,
@@ -427,12 +450,15 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10
       }
       if (Array.isArray(node.bindings)) {
         for (const binding of node.bindings) {
-          if (binding?.source_control_name === "data_control") {
+          if (
+            binding?.source_control_name === "data_control" ||
+            binding?.source_control_name === "icon_control"
+          ) {
             siblingBindingsChecked += 1;
             assert.equal(
               binding.resolve_sibling_scope,
               true,
-              `${pathLabel}: binding referencing data_control must set resolve_sibling_scope: true`,
+              `${pathLabel}: binding referencing ${binding.source_control_name} must set resolve_sibling_scope: true`,
             );
           }
           if (typeof binding?.source_property_name === "string") {

@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.4.6] - 2026-12-31
+
+### Fixed
+- **`durability-viewer` (BP `1.0.11` / RP `1.0.11`, `durability-viewer-v1.0.11.mcaddon`):**
+  - Fixed missing durability text in Bedrock `26.70` JSON-UI by splitting durability and icon payloads onto two sibling `!dv`-prefixed latches (`data_control` on `!dv[OMHCLB]:` and `icon_control` on `!dv[U-Z]:`), replacing the 4-layer `slot_durability_label` mid-string slice with a single inline `durability_label` (`offset: [16, 3]`, `font_scale_factor: 0.62`) using the live-proven tail-slice `(#preserved_text - ('%.6s' * #preserved_text))` and vanilla `\u00a7` durability color codes (`resolveDurabilityColorCode`: `\u00a7a` `>= 75%`, `\u00a7e` `>= 50%`, `\u00a76` `>= 25%`, `\u00a7c` `< 25%`, strictly 6 pure 7-bit ASCII bytes `[0..5]` before the first `\u00a7`).
+  - Bound `slot_icon` `#visible` to `data_control` and `#texture` to `icon_control` (`(#preserved_text - ('%.5s' * #preserved_text))`), enqueuing icon payloads via `encodeSlotIconPayload` before durability payloads only when active (sending 0 extra icon titles on durability loss when the texture does not change), and updated bounded round-robin resync (`RESYNC_INTERVAL_TICKS = 8`) to cycle active durability + equipped icon channels (`<= 4.8s` full 12-channel cycle; 0 `setTitle` calls once all 6 slots are empty for `> 120` ticks).
+
 ## [v1.4.5] - 2026-12-31
 
 ### Fixed

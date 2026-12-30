@@ -9,22 +9,20 @@
 export const POLL_INTERVAL_TICKS = 4;
 export const FLUSH_INTERVAL_TICKS = 4;
 export const SPAWN_REHYDRATE_DELAY_TICKS = 40;
-export const RESYNC_INTERVAL_TICKS = 10;
+export const RESYNC_INTERVAL_TICKS = 8;
 export const RESYNC_IDLE_TIMEOUT_TICKS = 120;
-export const DURABILITY_FIELD_WIDTH = 9;
-export const PAYLOAD_TEXTURE_OFFSET = 16;
 export const BAR_CODE_CHARS = "ABCDEFGHIJKLM";
 
 export const SHIELD_ICON_TEXTURE = "textures/durability_viewer/icon_shield";
 export const GENERIC_ICON_TEXTURE = "textures/durability_viewer/icon_generic";
 
 export const SLOT_SPECS = Object.freeze([
-  Object.freeze({ key: "Offhand", tag: "!dvO:" }),
-  Object.freeze({ key: "Mainhand", tag: "!dvM:" }),
-  Object.freeze({ key: "Head", tag: "!dvH:" }),
-  Object.freeze({ key: "Chest", tag: "!dvC:" }),
-  Object.freeze({ key: "Legs", tag: "!dvL:" }),
-  Object.freeze({ key: "Feet", tag: "!dvB:" }),
+  Object.freeze({ key: "Offhand", tag: "!dvO:", iconTag: "!dvU:" }),
+  Object.freeze({ key: "Mainhand", tag: "!dvM:", iconTag: "!dvV:" }),
+  Object.freeze({ key: "Head", tag: "!dvH:", iconTag: "!dvW:" }),
+  Object.freeze({ key: "Chest", tag: "!dvC:", iconTag: "!dvX:" }),
+  Object.freeze({ key: "Legs", tag: "!dvL:", iconTag: "!dvY:" }),
+  Object.freeze({ key: "Feet", tag: "!dvB:", iconTag: "!dvZ:" }),
 ]);
 
 export const SLOT_TAG_BY_KEY = Object.freeze({
@@ -35,6 +33,22 @@ export const SLOT_TAG_BY_KEY = Object.freeze({
   Legs: "!dvL:",
   Feet: "!dvB:",
 });
+
+export const ICON_TAG_BY_KEY = Object.freeze({
+  Offhand: "!dvU:",
+  Mainhand: "!dvV:",
+  Head: "!dvW:",
+  Chest: "!dvX:",
+  Legs: "!dvY:",
+  Feet: "!dvZ:",
+});
+
+const RESYNC_CHANNELS = Object.freeze(
+  SLOT_SPECS.flatMap((spec) => [
+    Object.freeze({ spec, key: `${spec.key}:icon`, isIcon: true }),
+    Object.freeze({ spec, key: spec.key, isIcon: false }),
+  ]),
+);
 
 const DIRECT_VANILLA_ITEM_IDS = new Set([
   "turtle_helmet",
@@ -151,43 +165,41 @@ export function computeBarCode(current, max) {
 }
 
 /**
- * Classifies durability ratio into a single uppercase ASCII color code:
- * - `>= 0.75`: `"G"` (green)
- * - `>= 0.50`: `"Y"` (yellow)
- * - `>= 0.25`: `"O"` (orange)
- * - `< 0.25`:  `"R"` (red)
+ * Classifies durability ratio into a vanilla Minecraft `\u00a7` color code:
+ * - `>= 0.75`: `"\u00a7a"` (green)
+ * - `>= 0.50`: `"\u00a7e"` (yellow)
+ * - `>= 0.25`: `"\u00a76"` (orange/gold)
+ * - `< 0.25`:  `"\u00a7c"` (red)
  *
  * @param {number} current
  * @param {number} max
  * @returns {string}
  */
-export function computeColorCode(current, max) {
+export function resolveDurabilityColorCode(current, max) {
   if (!Number.isFinite(max) || max <= 0) {
-    return "R";
+    return "\u00a7c";
   }
   const cur = Number.isFinite(current) ? Math.max(0, Math.min(max, current)) : 0;
   const ratio = cur / max;
   if (ratio >= 0.75) {
-    return "G";
+    return "\u00a7a";
   }
   if (ratio >= 0.5) {
-    return "Y";
+    return "\u00a7e";
   }
   if (ratio >= 0.25) {
-    return "O";
+    return "\u00a76";
   }
-  return "R";
+  return "\u00a7c";
 }
 
 /**
- * Encodes a slot's current durability into a strict 7-bit ASCII 16-char fixed-prefix title payload:
+ * Encodes a slot's current durability into a title payload with a strict 6-byte 7-bit ASCII prefix:
  * - Empty / non-durable (or non-shield in Offhand): `"!dv<Tag>:0"`
- * - Durable: `"!dv<Tag>:<BAR_A..M><COLOR_G|Y|O|R><durability9><texturePath>"`
- *   - `[0..4]`   5-char slot tag (`!dvH:`, `!dvC:`, `!dvL:`, `!dvB:`, `!dvO:`, `!dvM:`)
- *   - `[5]`      1-char letter bar code (`"A"`..`"M"`)
- *   - `[6]`      1-char letter color code (`"G"`, `"Y"`, `"O"`, `"R"`)
- *   - `[7..15]`  9-char right-padded `${current}/${max}` (clamped to 9 chars)
- *   - `[16..]`   resolved Bedrock texture path for dynamic `#texture` binding
+ * - Durable: `"!dv<Tag>:<BAR_A..M><colorCode><current>\u00a77/<max>"`
+ *   - `[0..4]`  5-char slot tag (`!dvH:`, `!dvC:`, `!dvL:`, `!dvB:`, `!dvO:`, `!dvM:`)
+ *   - `[5]`     1-char letter bar code (`"A"`..`"M"`)
+ *   - `[6..]`   vanilla `\u00a7`-colored durability text sliced via `(#preserved_text - ('%.6s' * #preserved_text))`
  *
  * @param {string} slotKey
  * @param {{ typeId?: string, current: number, max: number } | null | undefined} itemInfo
@@ -207,10 +219,34 @@ export function encodeSlotPayload(slotKey, itemInfo) {
   const max = Math.max(1, Math.floor(itemInfo.max));
   const current = Math.max(0, Math.min(max, Math.floor(itemInfo.current ?? 0)));
   const barCode = computeBarCode(current, max);
-  const colorCode = computeColorCode(current, max);
-  const durability9 = `${current}/${max}`.padEnd(DURABILITY_FIELD_WIDTH, " ").slice(0, DURABILITY_FIELD_WIDTH);
+  const colorCode = resolveDurabilityColorCode(current, max);
+  return `${tag}${barCode}${colorCode}${current}\u00a77/${max}`;
+}
+
+/**
+ * Encodes a slot's resolved icon texture path onto its sibling `!dv[U-Z]:` icon latch:
+ * - Empty / non-durable (or non-shield in Offhand): `""` (not enqueued; `data_control` hides `slot_icon`)
+ * - Durable: `"!dv<IconTag>:<texturePath>"`
+ *
+ * @param {string} slotKey
+ * @param {{ typeId?: string, current: number, max: number } | null | undefined} itemInfo
+ * @returns {string}
+ */
+export function encodeSlotIconPayload(slotKey, itemInfo) {
+  const iconTag = ICON_TAG_BY_KEY[slotKey];
+  if (!iconTag) {
+    return "";
+  }
+  if (!itemInfo || !Number.isFinite(itemInfo.max) || itemInfo.max <= 0) {
+    return "";
+  }
+  if (slotKey === "Offhand" && !isShieldTypeId(itemInfo.typeId)) {
+    return "";
+  }
+  const max = Math.max(1, Math.floor(itemInfo.max));
+  const current = Math.max(0, Math.min(max, Math.floor(itemInfo.current ?? 0)));
   const texturePath = resolveItemTexturePath(itemInfo.typeId, current);
-  return `${tag}${barCode}${colorCode}${durability9}${texturePath}`;
+  return `${iconTag}${texturePath}`;
 }
 
 /**
@@ -329,17 +365,29 @@ export class PlayerDurabilityState {
   }
 
   /**
-   * Returns the next cached slot payload in round-robin order and advances `resyncCursor`.
+   * Returns the next active cached channel payload in round-robin order and advances `resyncCursor`.
+   * Cycles across all 6 durability keys plus `${spec.key}:icon` strictly for equipped slots.
    *
    * @returns {{ slotKey: string, payload: string } | null}
    */
   nextResyncPayload() {
-    for (let i = 0; i < SLOT_SPECS.length; i++) {
-      const spec = SLOT_SPECS[this.resyncCursor];
-      this.resyncCursor = (this.resyncCursor + 1) % SLOT_SPECS.length;
-      const payload = this.lastSent.get(spec.key);
+    for (let i = 0; i < RESYNC_CHANNELS.length; i++) {
+      const channel = RESYNC_CHANNELS[this.resyncCursor];
+      this.resyncCursor = (this.resyncCursor + 1) % RESYNC_CHANNELS.length;
+      if (channel.isIcon) {
+        const durPayload = this.lastSent.get(channel.spec.key);
+        if (!durPayload || durPayload === `${channel.spec.tag}0`) {
+          continue;
+        }
+        const iconPayload = this.lastSent.get(channel.key);
+        if (iconPayload) {
+          return { slotKey: channel.key, payload: iconPayload };
+        }
+        continue;
+      }
+      const payload = this.lastSent.get(channel.key);
       if (payload) {
-        return { slotKey: spec.key, payload };
+        return { slotKey: channel.key, payload };
       }
     }
     return null;
@@ -591,6 +639,10 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
     for (let s = 0; s < slotEntries.length; s++) {
       const { key, eqSlot } = slotEntries[s];
       const info = readEquipmentSlotDurability(equippable, eqSlot, key);
+      const iconPayload = encodeSlotIconPayload(key, info);
+      if (iconPayload && state.updateSlot(`${key}:icon`, iconPayload, currentTick)) {
+        queued = true;
+      }
       const payload = encodeSlotPayload(key, info);
       if (state.updateSlot(key, payload, currentTick)) {
         queued = true;
