@@ -11,6 +11,8 @@ export const FLUSH_INTERVAL_TICKS = 4;
 export const SPAWN_REHYDRATE_DELAY_TICKS = 40;
 export const RESYNC_INTERVAL_TICKS = 8;
 export const RESYNC_IDLE_TIMEOUT_TICKS = 120;
+export const RESYNC_BURST_TICKS = 96;
+export const RESYNC_HEARTBEAT_INTERVAL_TICKS = 160;
 export const BAR_CODE_CHARS = "ABCDEFGHIJKLM";
 
 export const SHIELD_ICON_TEXTURE = "textures/durability_viewer/icon_shield";
@@ -266,6 +268,20 @@ export class PlayerDurabilityState {
     this.lastChangeTick = 0;
     /** @type {number} */
     this.lastTitleSentTick = -Infinity;
+    /** @type {number} */
+    this.burstUntilTick = -Infinity;
+  }
+
+  /**
+   * Opens or extends a bounded round-robin resync burst window.
+   *
+   * @param {number} currentTick
+   * @param {number} [durationTicks=RESYNC_BURST_TICKS]
+   */
+  triggerBurst(currentTick, durationTicks = RESYNC_BURST_TICKS) {
+    if (Number.isFinite(currentTick)) {
+      this.burstUntilTick = Math.max(this.burstUntilTick, currentTick + durationTicks);
+    }
   }
 
   /**
@@ -348,20 +364,31 @@ export class PlayerDurabilityState {
   }
 
   /**
-   * Returns true when this player is eligible for a periodic round-robin resync tick.
+   * Returns true when this player is eligible for a periodic round-robin resync tick:
+   * - Fast burst phase (`currentTick <= burstUntilTick`): active when equipped or recently changed.
+   * - Post-burst idle phase: 0 sends when all 6 slots are empty; slow `heartbeatIntervalTicks`
+   *   recovery when equipped.
    *
    * @param {number} currentTick
-   * @param {number} [idleTimeoutTicks]
+   * @param {number} [idleTimeoutTicks=RESYNC_IDLE_TIMEOUT_TICKS]
+   * @param {number} [heartbeatIntervalTicks=RESYNC_HEARTBEAT_INTERVAL_TICKS]
    * @returns {boolean}
    */
-  shouldResync(currentTick, idleTimeoutTicks = RESYNC_IDLE_TIMEOUT_TICKS) {
+  shouldResync(
+    currentTick,
+    idleTimeoutTicks = RESYNC_IDLE_TIMEOUT_TICKS,
+    heartbeatIntervalTicks = RESYNC_HEARTBEAT_INTERVAL_TICKS,
+  ) {
     if (this.hasPending() || this.lastSent.size === 0) {
       return false;
     }
-    if (this.hasAnyEquippedSlot()) {
-      return true;
+    if (currentTick <= this.burstUntilTick) {
+      return this.hasAnyEquippedSlot() || currentTick - this.lastChangeTick <= idleTimeoutTicks;
     }
-    return currentTick - this.lastChangeTick <= idleTimeoutTicks;
+    if (!this.hasAnyEquippedSlot()) {
+      return false;
+    }
+    return currentTick - this.lastTitleSentTick >= heartbeatIntervalTicks;
   }
 
   /**
@@ -394,7 +421,8 @@ export class PlayerDurabilityState {
   }
 
   /**
-   * Clears cached payloads and pending queue so all slots re-hydrate on next poll.
+   * Clears cached payloads and pending queue so all slots re-hydrate on next poll,
+   * opening a fresh bounded resync burst window.
    *
    * @param {number} [currentTick]
    */
@@ -403,8 +431,10 @@ export class PlayerDurabilityState {
     this.pendingPayload.clear();
     this.queue.length = 0;
     this.resyncCursor = 0;
+    this.burstUntilTick = -Infinity;
     if (Number.isFinite(currentTick)) {
       this.lastChangeTick = currentTick;
+      this.triggerBurst(currentTick);
     }
   }
 }
@@ -707,7 +737,14 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
         continue;
       }
       const state = playerStates.get(player.id);
-      if (!state || !state.shouldResync(currentTick, RESYNC_IDLE_TIMEOUT_TICKS)) {
+      if (
+        !state ||
+        !state.shouldResync(
+          currentTick,
+          RESYNC_IDLE_TIMEOUT_TICKS,
+          RESYNC_HEARTBEAT_INTERVAL_TICKS,
+        )
+      ) {
         continue;
       }
       if (currentTick - state.lastTitleSentTick < FLUSH_INTERVAL_TICKS) {
@@ -758,6 +795,37 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
     }
   };
 
+  const onContainerClosed = (event) => {
+    try {
+      const entity = event?.closeSource?.entity;
+      if (
+        !entity ||
+        !entity.isValid ||
+        typeof entity.id !== "string" ||
+        typeof entity.getComponent !== "function"
+      ) {
+        return;
+      }
+      if (entity.typeId !== undefined) {
+        if (entity.typeId !== "minecraft:player") {
+          return;
+        }
+      } else if (typeof entity.onScreenDisplay?.setTitle !== "function") {
+        return;
+      }
+      const now = getCurrentTick();
+      const state = getOrCreateState(entity.id);
+      if (pollPlayer(entity, now)) {
+        ensureFlushRunning();
+      }
+      if (state.hasAnyEquippedSlot() || state.hasPending()) {
+        state.triggerBurst(now);
+      }
+    } catch {
+      // Isolate transient container close errors
+    }
+  };
+
   worldApi.afterEvents.playerSpawn.subscribe((event) => {
     try {
       onResetPlayer(event.player);
@@ -773,6 +841,9 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
       // Isolate transient dimension change errors
     }
   });
+
+  worldApi.afterEvents.blockContainerClosed?.subscribe(onContainerClosed);
+  worldApi.afterEvents.entityContainerClosed?.subscribe(onContainerClosed);
 
   worldApi.afterEvents.playerLeave.subscribe((event) => {
     if (event && typeof event.playerId === "string") {

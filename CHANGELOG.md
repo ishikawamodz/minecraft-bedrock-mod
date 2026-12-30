@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.4.7] - 2026-12-31
+
+### Fixed
+- **`durability-viewer` (BP `1.0.12` / RP `1.0.12`, `durability-viewer-v1.0.12.mcaddon`):**
+  - Eliminated the infinite `8`-tick `!dv` title resync loop that wiped real server `/title` commands within `<= 400 ms` and spammed `SetTitlePacket` on every armored player. Replaced it with a bounded `96`-tick (`4.8s`) lifecycle burst (`RESYNC_BURST_TICKS = 96`) triggered strictly on `playerSpawn`, `playerDimensionChange`, `SPAWN_REHYDRATE_DELAY_TICKS`, and `blockContainerClosed` / `entityContainerClosed` (never on normal mining/combat durability ticks), followed by a slow `160`-tick (`8.0s`) equipped safety heartbeat (`RESYNC_HEARTBEAT_INTERVAL_TICKS = 160`) while keeping strictly `0` `setTitle` calls once all 6 slots are empty.
+- **`anti-exploit` (`1.0.1`, `anti-exploit-v1.0.1.mcpack`):**
+  - Eliminated unnecessary Helio G99 JNI storms during normal chest/barrel sorting and combat equipment sweeps by gating `checkTrackedOpenContainerForBundles()` on `*_bundle` involvement in `playerInventoryItemChange` and `playerCursorItemRelease` (`0` `dimension.getBlock()` / `dimension.getEntities()` calls on non-bundle moves), caching `isChestHopperFed` per open-container session (`20`-tick TTL) with immediate invalidation on `minecraft:hopper` placement and `minecraft:hopper_minecart` spawn, and caching verified enchantment-compatibility verdicts in a bounded `256`-entry `EnchantCompatCache` inside `extractItemInfo()` (preserving 100% of incompatible and conflicting enchantment detection with zero repeated `new ItemStack()` probes on identical gear).
+
+### Changed
+- **`durability-viewer` (`1.0.12`):** Bumped `@minecraft/server` dependency from `"2.6.0"` to `"2.12.0"` for stable `blockContainerClosed` / `entityContainerClosed` HUD resync triggers.
+- **`anti-exploit` (`1.0.1`):** Added all 8 Bedrock `26.70` Copper Chest block IDs (`minecraft:copper_chest`, `exposed_copper_chest`, `weathered_copper_chest`, `oxidized_copper_chest`, and all 4 `waxed_*` variants) to `CHEST_BARREL_BLOCK_IDS` so hopper-fed Copper Chests receive full `bundle_dupe` protection.
+
 ## [v1.4.6] - 2026-12-31
 
 ### Fixed
