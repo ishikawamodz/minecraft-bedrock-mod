@@ -51,21 +51,21 @@ function assertNoDollarVarsInJsonArrays(node, pathLabel) {
   }
 }
 
-describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.9", () => {
-  it("enforces lockstep 1.0.9 BP/RP manifests, @minecraft/server 2.6.0, mutual BP <-> RP link, and PBR capability", () => {
+describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.10", () => {
+  it("enforces lockstep 1.0.10 BP/RP manifests, @minecraft/server 2.6.0, mutual BP <-> RP link, and PBR capability", () => {
     const bpManifestPath = path.join(BP_DIR, "manifest.json");
     const rpManifestPath = path.join(RP_DIR, "manifest.json");
     const bpManifest = parseJsonc(fs.readFileSync(bpManifestPath, "utf8"), bpManifestPath);
     const rpManifest = parseJsonc(fs.readFileSync(rpManifestPath, "utf8"), rpManifestPath);
 
     assert.equal(bpManifest.format_version, 2);
-    assert.deepEqual(bpManifest.header.version, [1, 0, 9]);
+    assert.deepEqual(bpManifest.header.version, [1, 0, 10]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.match(bpManifest.header.uuid, UUID_RE);
     assert.equal(bpManifest.modules.length, 1);
     assert.equal(bpManifest.modules[0].type, "script");
     assert.equal(bpManifest.modules[0].entry, "scripts/main.js");
-    assert.deepEqual(bpManifest.modules[0].version, [1, 0, 9]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 0, 10]);
     assert.match(bpManifest.modules[0].uuid, UUID_RE);
     assert.notEqual(bpManifest.modules[0].uuid, bpManifest.header.uuid);
     assert.equal(bpManifest.metadata?.product_type, "addon");
@@ -73,18 +73,18 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.9"
     const serverDep = bpManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
     assert.deepEqual(serverDep, { module_name: "@minecraft/server", version: "2.6.0" });
     const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
-    assert.deepEqual(rpDep, { uuid: "f2a1f36c-53ff-42ee-88e3-0a212df4888f", version: [1, 0, 9] });
+    assert.deepEqual(rpDep, { uuid: "f2a1f36c-53ff-42ee-88e3-0a212df4888f", version: [1, 0, 10] });
 
     assert.equal(rpManifest.format_version, 2);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
     assert.equal(rpManifest.metadata?.product_type, "addon");
     const bpDep = rpManifest.dependencies.find((d) => d.uuid === bpManifest.header.uuid);
-    assert.deepEqual(bpDep, { uuid: bpManifest.header.uuid, version: [1, 0, 9] });
-    assert.deepEqual(rpManifest.header.version, [1, 0, 9]);
+    assert.deepEqual(bpDep, { uuid: bpManifest.header.uuid, version: [1, 0, 10] });
+    assert.deepEqual(rpManifest.header.version, [1, 0, 10]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(rpManifest.header.uuid, "f2a1f36c-53ff-42ee-88e3-0a212df4888f");
-    assert.deepEqual(rpManifest.modules[0].version, [1, 0, 9]);
+    assert.deepEqual(rpManifest.modules[0].version, [1, 0, 10]);
   });
 
   it("keeps ui/hud_screen.json strictly surgical (< 1 KB) with direct bindings on hud_title_text/title_frame", () => {
@@ -303,9 +303,12 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.9"
     // 4 letter-coded durability label layers
     const labelTpl = durHud.slot_durability_label;
     assert.deepEqual(labelTpl.offset, [16, 2]);
-    assert.deepEqual(labelTpl.size, [39, 8]);
+    assert.equal("size" in labelTpl, false, "slot_durability_label must auto-size instead of clipping at height 8");
+    assert.equal("text_alignment" in labelTpl, false);
     assert.equal(labelTpl.font_scale_factor, 0.62);
-    assert.equal(labelTpl.text_alignment, "left");
+    assert.equal(labelTpl.localize, false);
+    assert.equal(labelTpl["$dv_color_code|default"], "G");
+    assert.deepEqual(labelTpl["$dv_label_color|default"], [0.33, 1.0, 0.33]);
     assert.equal(labelTpl.shadow, true);
     assert.equal(labelTpl.layer, 3);
     assert.equal(labelTpl.text, "#text");
@@ -339,6 +342,8 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.9"
     }
 
     const barBg = directMap.get("bar_bg");
+    assert.equal(barBg.keep_ratio, false);
+    assert.equal(barBg.bilinear, false);
     assert.deepEqual(barBg.size, [39, 2]);
     assert.deepEqual(barBg.offset, [16, 11]);
     assert.deepEqual(barBg.color, [0.0, 0.0, 0.0]);
@@ -349,6 +354,8 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.9"
 
     const barEntries = tpl.controls.filter((c) => /^bar_[a-m]@/.test(Object.keys(c)[0]));
     assert.equal(barEntries.length, 13);
+    assert.equal(durHud.slot_bar_tier.keep_ratio, false);
+    assert.equal(durHud.slot_bar_tier.bilinear, false);
     assert.deepEqual(durHud.slot_bar_tier.offset, [16, 11]);
     assert.equal(durHud.slot_bar_tier.layer, 3);
     assert.equal(durHud.slot_bar_tier.bindings[0].source_control_name, "data_control");

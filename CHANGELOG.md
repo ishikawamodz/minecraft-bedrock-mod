@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.4.5] - 2026-12-31
+
+### Fixed
+- **`durability-viewer` (BP `1.0.10` / RP `1.0.10`, `durability-viewer-v1.0.10.mcaddon`):**
+  - Fixed the 1x1 centered durability bar dot by adding `"keep_ratio": false` and `"bilinear": false` to both `bar_bg` (`[39, 2]`) and `slot_bar_tier` (`[3..39, 1]`) in `ui/durability_viewer/durability_hud.json` so square `bar_fill.png` stretches across the full bar width.
+  - Fixed invisible durability text by removing the height-8 `"size": [39, 8]` clip and `"text_alignment": "left"` on `slot_durability_label` (allowing Bedrock default auto-sizing `["default", "default"]` inside `card_spacer [58, 16]`) and adding `"localize": false`, `"$dv_color_code|default": "G"`, and `"$dv_label_color|default": [0.33, 1.0, 0.33]`.
+  - Re-centered `textures/durability_viewer/icon_shield.png` (`16x16` RGBA) symmetrically inside `x = 2..13, y = 2..13` (exact 2px transparent margin on all 4 sides) to align identically with vanilla `16x16` item icons.
+
 ## [v1.4.4] - 2026-12-31
 
 ### Fixed
