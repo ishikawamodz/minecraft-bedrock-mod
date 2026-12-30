@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.4.3] - 2026-12-30
+
+### Changed
+- **`durability-viewer` (BP `1.0.8` / RP `1.0.8`, `durability-viewer-v1.0.8.mcaddon`):**
+  - Rebuilt `ui/durability_viewer/durability_hud.json` into a bottom-right vertical `2 and 4` auto-collapsing column layout (`hud_columns` at `offset: [-2, -2]`, `alpha: 0.72`) placing `hands_column` (`Offhand Shield`, `Mainhand`) bottom-aligned beside `armor_column` (`Helmet`, `Chestplate`, `Leggings`, `Boots`).
+  - Removed item names and shrank cards by `55%` (`[56, 15]` spacer, `[54, 13]` card at `[1, 1]`, `[11, 11]` icon at `[3, 2]`, `[37, 8]` `current/max` label at `[16, 2]` with `font_scale_factor: 0.60`, and `[36, 2]` 8-tier progress bar `[5, 2]..[36, 2]` at `[16, 10]`), using 4 bucket-synced durability label layers (`label_red`, `label_orange`, `label_yellow`, `label_green`) and a tightened `('%.5s' * #hud_title_text_string) = $update_string` `data_control` latch.
+  - Added texture-pack-flexible dynamic vanilla icons across all 6 slots via `resolveItemTexturePath(typeId, current)` mapping `minecraft:*` armor, tools, weapons, spears, bows, crossbows, fishing rods, and intact/broken elytra to exact `textures/items/*` paths bound dynamically to `slot_icon` `#texture`, backed by a strict 7-bit ASCII 15-char fixed-prefix payload (`!dv<Tag>:<BUCKET><durability9><texturePath>`) with zero `\u00a7` multibyte slicing risk.
+- **Removed obsolete static icons (`packs/durability-viewer/rp/`):** Deleted the 8 static icon PNGs (`icon_boots.png`, `icon_chestplate.png`, `icon_elytra.png`, `icon_helmet.png`, `icon_leggings.png`, `icon_ranged.png`, `icon_tool.png`, `icon_weapon.png`), keeping only `icon_shield.png` and `icon_generic.png` alongside `bar_fill.png` and `card_frame.png` in `textures/textures_list.json`.
+
 ## [v1.4.2] - 2026-12-30
 
 ### Fixed

@@ -3,14 +3,14 @@
   "main_panel": {
     "type": "panel",
     "size": ["100%", "100%"],
-    "$dv_offset|default": [-6, -6],
-    "$dv_opacity|default": 0.88,
+    "$dv_offset|default": [-2, -2],
+    "$dv_opacity|default": 0.72,
     "controls": [
       {
-        "hud_rows": {
+        "hud_columns": {
           "type": "stack_panel",
-          "orientation": "vertical",
-          "size": ["100%cm", "100%c"],
+          "orientation": "horizontal",
+          "size": ["100%c", "100%cm"],
           "anchor_from": "bottom_right",
           "anchor_to": "bottom_right",
           "offset": "$dv_offset",
@@ -18,58 +18,12 @@
           "layer": 10,
           "controls": [
             {
-              "armor_top_row": {
+              "hands_column": {
                 "type": "stack_panel",
-                "orientation": "horizontal",
-                "size": ["100%c", "100%cm"],
-                "anchor_from": "top_right",
-                "anchor_to": "top_right",
-                "controls": [
-                  {
-                    "slot_helmet@durability_viewer.slot_chip_template": {
-                      "$update_string": "!dvH:",
-                      "$empty_string": "!dvH:0"
-                    }
-                  },
-                  {
-                    "slot_chestplate@durability_viewer.slot_chip_template": {
-                      "$update_string": "!dvC:",
-                      "$empty_string": "!dvC:0"
-                    }
-                  }
-                ]
-              }
-            },
-            {
-              "armor_bottom_row": {
-                "type": "stack_panel",
-                "orientation": "horizontal",
-                "size": ["100%c", "100%cm"],
-                "anchor_from": "top_right",
-                "anchor_to": "top_right",
-                "controls": [
-                  {
-                    "slot_leggings@durability_viewer.slot_chip_template": {
-                      "$update_string": "!dvL:",
-                      "$empty_string": "!dvL:0"
-                    }
-                  },
-                  {
-                    "slot_boots@durability_viewer.slot_chip_template": {
-                      "$update_string": "!dvB:",
-                      "$empty_string": "!dvB:0"
-                    }
-                  }
-                ]
-              }
-            },
-            {
-              "hands_row": {
-                "type": "stack_panel",
-                "orientation": "horizontal",
-                "size": ["100%c", "100%cm"],
-                "anchor_from": "top_right",
-                "anchor_to": "top_right",
+                "orientation": "vertical",
+                "size": ["100%cm", "100%c"],
+                "anchor_from": "bottom_left",
+                "anchor_to": "bottom_left",
                 "controls": [
                   {
                     "slot_offhand@durability_viewer.slot_chip_template": {
@@ -85,27 +39,73 @@
                   }
                 ]
               }
+            },
+            {
+              "armor_column": {
+                "type": "stack_panel",
+                "orientation": "vertical",
+                "size": ["100%cm", "100%c"],
+                "anchor_from": "bottom_left",
+                "anchor_to": "bottom_left",
+                "controls": [
+                  {
+                    "slot_helmet@durability_viewer.slot_chip_template": {
+                      "$update_string": "!dvH:",
+                      "$empty_string": "!dvH:0"
+                    }
+                  },
+                  {
+                    "slot_chestplate@durability_viewer.slot_chip_template": {
+                      "$update_string": "!dvC:",
+                      "$empty_string": "!dvC:0"
+                    }
+                  },
+                  {
+                    "slot_leggings@durability_viewer.slot_chip_template": {
+                      "$update_string": "!dvL:",
+                      "$empty_string": "!dvL:0"
+                    }
+                  },
+                  {
+                    "slot_boots@durability_viewer.slot_chip_template": {
+                      "$update_string": "!dvB:",
+                      "$empty_string": "!dvB:0"
+                    }
+                  }
+                ]
+              }
             }
           ]
         }
       }
     ]
   },
-  "slot_icon_layer": {
-    "type": "image",
-    "size": [14, 14],
+  "slot_durability_label": {
+    "type": "label",
     "anchor_from": "top_left",
     "anchor_to": "top_left",
-    "offset": [4, 5],
+    "offset": [16, 2],
+    "size": [37, 8],
+    "font_scale_factor": 0.60,
+    "text_alignment": "left",
+    "shadow": true,
     "layer": 3,
-    "texture": "$dv_icon_texture",
+    "color": "$dv_label_color",
+    "text": "#text",
     "bindings": [
       {
         "binding_type": "view",
         "source_control_name": "data_control",
         "resolve_sibling_scope": true,
-        "source_property_name": "((('%.6s' * #preserved_text) - ('%.5s' * #preserved_text)) = $dv_icon_code)",
+        "source_property_name": "(((('%.6s' * #preserved_text) - ('%.5s' * #preserved_text)) = $dv_bucket_a) or ((('%.6s' * #preserved_text) - ('%.5s' * #preserved_text)) = $dv_bucket_b))",
         "target_property_name": "#visible"
+      },
+      {
+        "binding_type": "view",
+        "source_control_name": "data_control",
+        "resolve_sibling_scope": true,
+        "source_property_name": "(('%.15s' * #preserved_text) - ('%.6s' * #preserved_text))",
+        "target_property_name": "#text"
       }
     ]
   },
@@ -114,7 +114,7 @@
     "texture": "textures/durability_viewer/bar_fill",
     "anchor_from": "top_left",
     "anchor_to": "top_left",
-    "offset": [21, 19],
+    "offset": [16, 10],
     "layer": 3,
     "size": "$dv_bar_size",
     "color": "$dv_bar_color",
@@ -123,7 +123,7 @@
         "binding_type": "view",
         "source_control_name": "data_control",
         "resolve_sibling_scope": true,
-        "source_property_name": "((('%.7s' * #preserved_text) - ('%.6s' * #preserved_text)) = $dv_bar_bucket)",
+        "source_property_name": "((('%.6s' * #preserved_text) - ('%.5s' * #preserved_text)) = $dv_bar_bucket)",
         "target_property_name": "#visible"
       }
     ]
@@ -153,7 +153,7 @@
             },
             {
               "binding_type": "view",
-              "source_property_name": "((not (#hud_title_text_string = #preserved_text)) and (not ((#hud_title_text_string - $update_string) = #hud_title_text_string)))",
+              "source_property_name": "((not (#hud_title_text_string = #preserved_text)) and (('%.5s' * #hud_title_text_string) = $update_string))",
               "target_property_name": "#visible"
             }
           ]
@@ -162,7 +162,7 @@
       {
         "card_spacer": {
           "type": "panel",
-          "size": [80, 24],
+          "size": [56, 15],
           "anchor_from": "top_left",
           "anchor_to": "top_left",
           "bindings": [
@@ -180,7 +180,7 @@
         "card_bg": {
           "type": "image",
           "texture": "textures/durability_viewer/card_frame",
-          "size": [78, 22],
+          "size": [54, 13],
           "anchor_from": "top_left",
           "anchor_to": "top_left",
           "offset": [1, 1],
@@ -198,77 +198,14 @@
         }
       },
       {
-        "icon_helmet@durability_viewer.slot_icon_layer": {
-          "$dv_icon_code": "H",
-          "$dv_icon_texture": "textures/durability_viewer/icon_helmet"
-        }
-      },
-      {
-        "icon_chestplate@durability_viewer.slot_icon_layer": {
-          "$dv_icon_code": "C",
-          "$dv_icon_texture": "textures/durability_viewer/icon_chestplate"
-        }
-      },
-      {
-        "icon_elytra@durability_viewer.slot_icon_layer": {
-          "$dv_icon_code": "E",
-          "$dv_icon_texture": "textures/durability_viewer/icon_elytra"
-        }
-      },
-      {
-        "icon_leggings@durability_viewer.slot_icon_layer": {
-          "$dv_icon_code": "L",
-          "$dv_icon_texture": "textures/durability_viewer/icon_leggings"
-        }
-      },
-      {
-        "icon_boots@durability_viewer.slot_icon_layer": {
-          "$dv_icon_code": "B",
-          "$dv_icon_texture": "textures/durability_viewer/icon_boots"
-        }
-      },
-      {
-        "icon_shield@durability_viewer.slot_icon_layer": {
-          "$dv_icon_code": "S",
-          "$dv_icon_texture": "textures/durability_viewer/icon_shield"
-        }
-      },
-      {
-        "icon_weapon@durability_viewer.slot_icon_layer": {
-          "$dv_icon_code": "W",
-          "$dv_icon_texture": "textures/durability_viewer/icon_weapon"
-        }
-      },
-      {
-        "icon_tool@durability_viewer.slot_icon_layer": {
-          "$dv_icon_code": "P",
-          "$dv_icon_texture": "textures/durability_viewer/icon_tool"
-        }
-      },
-      {
-        "icon_ranged@durability_viewer.slot_icon_layer": {
-          "$dv_icon_code": "R",
-          "$dv_icon_texture": "textures/durability_viewer/icon_ranged"
-        }
-      },
-      {
-        "icon_generic@durability_viewer.slot_icon_layer": {
-          "$dv_icon_code": "T",
-          "$dv_icon_texture": "textures/durability_viewer/icon_generic"
-        }
-      },
-      {
-        "durability_label": {
-          "type": "label",
+        "slot_icon": {
+          "type": "image",
+          "size": [11, 11],
           "anchor_from": "top_left",
           "anchor_to": "top_left",
-          "offset": [21, 3],
-          "size": [55, 14],
-          "font_scale_factor": 0.58,
-          "text_alignment": "left",
-          "shadow": true,
+          "offset": [3, 2],
           "layer": 3,
-          "text": "#text",
+          "texture": "#texture",
           "bindings": [
             {
               "binding_type": "view",
@@ -281,10 +218,38 @@
               "binding_type": "view",
               "source_control_name": "data_control",
               "resolve_sibling_scope": true,
-              "source_property_name": "(#preserved_text - ('%.7s' * #preserved_text))",
-              "target_property_name": "#text"
+              "source_property_name": "(#preserved_text - ('%.15s' * #preserved_text))",
+              "target_property_name": "#texture"
             }
           ]
+        }
+      },
+      {
+        "label_red@durability_viewer.slot_durability_label": {
+          "$dv_bucket_a": "1",
+          "$dv_bucket_b": "2",
+          "$dv_label_color": [1.0, 0.32, 0.32]
+        }
+      },
+      {
+        "label_orange@durability_viewer.slot_durability_label": {
+          "$dv_bucket_a": "3",
+          "$dv_bucket_b": "4",
+          "$dv_label_color": [1.0, 0.65, 0.18]
+        }
+      },
+      {
+        "label_yellow@durability_viewer.slot_durability_label": {
+          "$dv_bucket_a": "5",
+          "$dv_bucket_b": "6",
+          "$dv_label_color": [1.0, 0.92, 0.28]
+        }
+      },
+      {
+        "label_green@durability_viewer.slot_durability_label": {
+          "$dv_bucket_a": "7",
+          "$dv_bucket_b": "8",
+          "$dv_label_color": [0.35, 0.95, 0.38]
         }
       },
       {
@@ -293,10 +258,10 @@
           "texture": "textures/durability_viewer/bar_fill",
           "color": [0.09, 0.11, 0.15],
           "alpha": 0.9,
-          "size": [56, 2],
+          "size": [36, 2],
           "anchor_from": "top_left",
           "anchor_to": "top_left",
-          "offset": [21, 19],
+          "offset": [16, 10],
           "layer": 2,
           "bindings": [
             {
@@ -312,56 +277,56 @@
       {
         "bar_1@durability_viewer.slot_bar_tier": {
           "$dv_bar_bucket": "1",
-          "$dv_bar_size": [7, 2],
+          "$dv_bar_size": [5, 2],
           "$dv_bar_color": [1.0, 0.28, 0.28]
         }
       },
       {
         "bar_2@durability_viewer.slot_bar_tier": {
           "$dv_bar_bucket": "2",
-          "$dv_bar_size": [14, 2],
+          "$dv_bar_size": [9, 2],
           "$dv_bar_color": [1.0, 0.28, 0.28]
         }
       },
       {
         "bar_3@durability_viewer.slot_bar_tier": {
           "$dv_bar_bucket": "3",
-          "$dv_bar_size": [21, 2],
+          "$dv_bar_size": [14, 2],
           "$dv_bar_color": [1.0, 0.62, 0.14]
         }
       },
       {
         "bar_4@durability_viewer.slot_bar_tier": {
           "$dv_bar_bucket": "4",
-          "$dv_bar_size": [28, 2],
+          "$dv_bar_size": [18, 2],
           "$dv_bar_color": [1.0, 0.62, 0.14]
         }
       },
       {
         "bar_5@durability_viewer.slot_bar_tier": {
           "$dv_bar_bucket": "5",
-          "$dv_bar_size": [35, 2],
+          "$dv_bar_size": [23, 2],
           "$dv_bar_color": [1.0, 0.9, 0.22]
         }
       },
       {
         "bar_6@durability_viewer.slot_bar_tier": {
           "$dv_bar_bucket": "6",
-          "$dv_bar_size": [42, 2],
+          "$dv_bar_size": [27, 2],
           "$dv_bar_color": [1.0, 0.9, 0.22]
         }
       },
       {
         "bar_7@durability_viewer.slot_bar_tier": {
           "$dv_bar_bucket": "7",
-          "$dv_bar_size": [49, 2],
+          "$dv_bar_size": [32, 2],
           "$dv_bar_color": [0.32, 0.92, 0.36]
         }
       },
       {
         "bar_8@durability_viewer.slot_bar_tier": {
           "$dv_bar_bucket": "8",
-          "$dv_bar_size": [56, 2],
+          "$dv_bar_size": [36, 2],
           "$dv_bar_color": [0.32, 0.92, 0.36]
         }
       }

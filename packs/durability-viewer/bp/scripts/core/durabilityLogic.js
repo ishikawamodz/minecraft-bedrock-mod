@@ -11,7 +11,11 @@ export const FLUSH_INTERVAL_TICKS = 4;
 export const SPAWN_REHYDRATE_DELAY_TICKS = 40;
 export const RESYNC_INTERVAL_TICKS = 10;
 export const RESYNC_IDLE_TIMEOUT_TICKS = 120;
-export const MAX_DISPLAY_NAME_LENGTH = 14;
+export const DURABILITY_FIELD_WIDTH = 9;
+export const PAYLOAD_TEXTURE_OFFSET = 15;
+
+export const SHIELD_ICON_TEXTURE = "textures/durability_viewer/icon_shield";
+export const GENERIC_ICON_TEXTURE = "textures/durability_viewer/icon_generic";
 
 export const SLOT_SPECS = Object.freeze([
   Object.freeze({ key: "Offhand", tag: "!dvO:" }),
@@ -31,28 +35,24 @@ export const SLOT_TAG_BY_KEY = Object.freeze({
   Feet: "!dvB:",
 });
 
-export const ICON_CODES = Object.freeze({
-  HELMET: "H",
-  CHESTPLATE: "C",
-  ELYTRA: "E",
-  LEGGINGS: "L",
-  BOOTS: "B",
-  SHIELD: "S",
-  WEAPON: "W",
-  TOOL: "P",
-  RANGED: "R",
-  GENERIC: "T",
-});
+const DIRECT_VANILLA_ITEM_IDS = new Set([
+  "turtle_helmet",
+  "trident",
+  "mace",
+  "brush",
+  "shears",
+  "flint_and_steel",
+  "carrot_on_a_stick",
+  "warped_fungus_on_a_stick",
+]);
 
-const WORD_ABBREVIATIONS = Object.freeze({
-  netherite: "Neth.",
-  diamond: "Dia.",
-  golden: "Gold",
-  chainmail: "Chain",
-  chestplate: "Chest",
-  leggings: "Legs",
-  and: "&",
-});
+const GOLDEN_PIECE_RE = /^golden_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$/;
+const WOODEN_TOOL_RE = /^wooden_(sword|pickaxe|axe|shovel|hoe)$/;
+const STANDARD_ARMOR_RE =
+  /^(?:leather|chainmail|iron|copper|diamond|netherite)_(?:helmet|chestplate|leggings|boots)$/;
+const STANDARD_TOOL_RE =
+  /^(?:stone|copper|iron|diamond|netherite)_(?:sword|pickaxe|axe|shovel|hoe)$/;
+const SPEAR_RE = /^(?:wooden|stone|copper|iron|golden|diamond|netherite)_spear$/;
 
 /**
  * Returns true when `typeId` identifies a shield item.
@@ -65,111 +65,69 @@ export function isShieldTypeId(typeId) {
 }
 
 /**
- * Sanitizes an optional custom `nameTag` or formats a Minecraft `typeId` into a
- * concise <= 14-char 7-bit ASCII label so Line 1 never wraps inside a HUD card.
+ * Maps a Minecraft item `typeId` (and optional `current` durability for elytra)
+ * to its exact vanilla Bedrock `textures/items/*` path so active resource/texture
+ * packs automatically override every HUD icon.
+ *
+ * Falls back to bundled `icon_shield` for `minecraft:shield` (no vanilla 2D item
+ * sprite) and `icon_generic` for unknown or custom-namespace items.
  *
  * @param {string | null | undefined} typeId
- * @param {string | null | undefined} [nameTag]
+ * @param {number} [current]
  * @returns {string}
  */
-export function formatItemDisplayName(typeId, nameTag = "") {
-  if (typeof nameTag === "string" && nameTag.length > 0) {
-    const cleaned = nameTag
-      .replace(/\u00a7./g, "")
-      .replace(/\u00a7/g, "")
-      .replace(/[\x00-\x1f\x7f]+/g, " ")
-      .replace(/[^\x20-\x7e]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (cleaned.length > 0) {
-      return cleaned.slice(0, MAX_DISPLAY_NAME_LENGTH).trimEnd();
-    }
+export function resolveItemTexturePath(typeId, current) {
+  const raw = String(typeId ?? "").trim().toLowerCase();
+  if (!raw.startsWith("minecraft:")) {
+    return GENERIC_ICON_TEXTURE;
   }
 
-  const rawId = String(typeId ?? "")
-    .trim()
-    .replace(/^[^:]+:/, "")
-    .replace(/[\x00-\x1f\x7f]+/g, "_")
-    .replace(/[^\x20-\x7e]/g, "");
-
-  const tokens = rawId
-    .split(/[_\s]+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0);
-
-  if (tokens.length === 0) {
-    return "Item";
+  const shortId = raw.slice("minecraft:".length);
+  if (shortId === "shield") {
+    return SHIELD_ICON_TEXTURE;
+  }
+  if (shortId === "elytra") {
+    return Number.isFinite(current) && current <= 1
+      ? "textures/items/broken_elytra"
+      : "textures/items/elytra";
+  }
+  if (shortId === "bow") {
+    return "textures/items/bow_standby";
+  }
+  if (shortId === "crossbow") {
+    return "textures/items/crossbow_standby";
+  }
+  if (shortId === "fishing_rod") {
+    return "textures/items/fishing_rod_uncast";
+  }
+  if (DIRECT_VANILLA_ITEM_IDS.has(shortId)) {
+    return `textures/items/${shortId}`;
   }
 
-  const formatted = tokens
-    .map((token) => {
-      const lower = token.toLowerCase();
-      if (Object.prototype.hasOwnProperty.call(WORD_ABBREVIATIONS, lower)) {
-        return WORD_ABBREVIATIONS[lower];
-      }
-      return lower.charAt(0).toUpperCase() + lower.slice(1);
-    })
-    .join(" ");
+  const goldenMatch = GOLDEN_PIECE_RE.exec(shortId);
+  if (goldenMatch) {
+    return `textures/items/gold_${goldenMatch[1]}`;
+  }
 
-  return formatted.slice(0, MAX_DISPLAY_NAME_LENGTH).trimEnd() || "Item";
+  const woodenMatch = WOODEN_TOOL_RE.exec(shortId);
+  if (woodenMatch) {
+    return `textures/items/wood_${woodenMatch[1]}`;
+  }
+
+  if (
+    STANDARD_ARMOR_RE.test(shortId) ||
+    STANDARD_TOOL_RE.test(shortId) ||
+    SPEAR_RE.test(shortId)
+  ) {
+    return `textures/items/${shortId}`;
+  }
+
+  return GENERIC_ICON_TEXTURE;
 }
 
 /**
- * Maps a Minecraft item typeId and equipment slot key to a single-character icon code.
- *
- * @param {string | null | undefined} typeId
- * @param {string} [slotKey]
- * @returns {string}
- */
-export function classifyIconCode(typeId, slotKey = "") {
-  const id = String(typeId ?? "")
-    .toLowerCase()
-    .replace(/^minecraft:/, "");
-
-  if (id.includes("elytra")) {
-    return ICON_CODES.ELYTRA;
-  }
-  if (id.includes("shield")) {
-    return ICON_CODES.SHIELD;
-  }
-  if (id.includes("helmet") || id.includes("turtle_shell")) {
-    return ICON_CODES.HELMET;
-  }
-  if (id.includes("chestplate")) {
-    return ICON_CODES.CHESTPLATE;
-  }
-  if (id.includes("leggings")) {
-    return ICON_CODES.LEGGINGS;
-  }
-  if (id.includes("boots")) {
-    return ICON_CODES.BOOTS;
-  }
-  if (/(?:pickaxe|shovel|hoe|shears|brush)$/.test(id)) {
-    return ICON_CODES.TOOL;
-  }
-  if (/(?:sword|axe|mace|trident|spear)$/.test(id)) {
-    return ICON_CODES.WEAPON;
-  }
-  if (/(?:bow|crossbow|fishing_rod|flint_and_steel|on_a_stick)$/.test(id)) {
-    return ICON_CODES.RANGED;
-  }
-
-  switch (slotKey) {
-    case "Head":
-      return ICON_CODES.HELMET;
-    case "Chest":
-      return ICON_CODES.CHESTPLATE;
-    case "Legs":
-      return ICON_CODES.LEGGINGS;
-    case "Feet":
-      return ICON_CODES.BOOTS;
-    default:
-      return ICON_CODES.GENERIC;
-  }
-}
-
-/**
- * Quantizes durability ratio into integer bucket `'1'..'8'` for static-width JSON-UI bars.
+ * Quantizes durability ratio into integer bucket `'1'..'8'` for static-width JSON-UI bars
+ * and bucket-synced durability text colors.
  *
  * @param {number} current
  * @param {number} max
@@ -187,37 +145,16 @@ export function computeBarBucket(current, max) {
 }
 
 /**
- * Resolves the Minecraft section color code for a durability ratio (vanilla palette):
- * >=75% green (`\u00a7a`), 50-74% yellow (`\u00a7e`), 25-49% orange/gold (`\u00a76`), <25% red (`\u00a7c`).
- *
- * @param {number} current
- * @param {number} max
- * @returns {string}
- */
-export function resolveDurabilityColorCode(current, max) {
-  if (!Number.isFinite(max) || max <= 0) {
-    return "\u00a7c";
-  }
-  const ratio = (Number.isFinite(current) ? Math.max(0, current) : 0) / max;
-  if (ratio >= 0.75) {
-    return "\u00a7a";
-  }
-  if (ratio >= 0.5) {
-    return "\u00a7e";
-  }
-  if (ratio >= 0.25) {
-    return "\u00a76";
-  }
-  return "\u00a7c";
-}
-
-/**
- * Encodes a slot's current durability into a fixed-prefix title payload:
+ * Encodes a slot's current durability into a strict 7-bit ASCII fixed-prefix title payload:
  * - Empty / non-durable (or non-shield in Offhand): `"!dv<Tag>:0"`
- * - Durable: `"!dv<Tag>:<ICON><BUCKET>\u00a7f<displayName>\n<color><current>\u00a77/<max>"`
+ * - Durable: `"!dv<Tag>:<BUCKET><durability9><texturePath>"`
+ *   - `[0..4]`   5-char slot tag (`!dvH:`, `!dvC:`, `!dvL:`, `!dvB:`, `!dvO:`, `!dvM:`)
+ *   - `[5]`      1-char bucket (`"1"`..`"8"`)
+ *   - `[6..14]`  9-char right-padded `${current}/${max}` (clamped to 9 chars)
+ *   - `[15..]`   resolved Bedrock texture path for dynamic `#texture` binding
  *
  * @param {string} slotKey
- * @param {{ typeId?: string, nameTag?: string, current: number, max: number } | null | undefined} itemInfo
+ * @param {{ typeId?: string, current: number, max: number } | null | undefined} itemInfo
  * @returns {string}
  */
 export function encodeSlotPayload(slotKey, itemInfo) {
@@ -233,11 +170,10 @@ export function encodeSlotPayload(slotKey, itemInfo) {
   }
   const max = Math.max(1, Math.floor(itemInfo.max));
   const current = Math.max(0, Math.min(max, Math.floor(itemInfo.current ?? 0)));
-  const icon = classifyIconCode(itemInfo.typeId, slotKey);
   const bucket = computeBarBucket(current, max);
-  const color = resolveDurabilityColorCode(current, max);
-  const displayName = formatItemDisplayName(itemInfo.typeId, itemInfo.nameTag);
-  return `${tag}${icon}${bucket}\u00a7f${displayName}\n${color}${current}\u00a77/${max}`;
+  const durability9 = `${current}/${max}`.padEnd(DURABILITY_FIELD_WIDTH, " ").slice(0, DURABILITY_FIELD_WIDTH);
+  const texturePath = resolveItemTexturePath(itemInfo.typeId, current);
+  return `${tag}${bucket}${durability9}${texturePath}`;
 }
 
 /**
@@ -395,7 +331,7 @@ export class PlayerDurabilityState {
  * @param {any} equippable
  * @param {any} equipmentSlot
  * @param {string} [slotKey]
- * @returns {{ typeId: string, nameTag: string, current: number, max: number } | null}
+ * @returns {{ typeId: string, current: number, max: number } | null}
  */
 export function readEquipmentSlotDurability(equippable, equipmentSlot, slotKey = "") {
   if (!equippable || typeof equippable.getEquipment !== "function") {
@@ -427,17 +363,8 @@ export function readEquipmentSlotDurability(equippable, equipmentSlot, slotKey =
   const max = dur.maxDurability;
   const damage = Number.isFinite(dur.damage) ? dur.damage : 0;
   const current = Math.max(0, max - damage);
-  let nameTag = "";
-  try {
-    if (typeof item.nameTag === "string") {
-      nameTag = item.nameTag;
-    }
-  } catch {
-    nameTag = "";
-  }
   return {
     typeId,
-    nameTag,
     current,
     max,
   };
