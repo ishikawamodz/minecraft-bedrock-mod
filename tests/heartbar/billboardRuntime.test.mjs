@@ -216,4 +216,71 @@ describe("HeartBar billboardController runtime — clustered scans, demand-drive
       );
     }
   });
+
+  it("rejects out-of-range mobs in the padded cluster ring (-40, 64, 0) with 0 billboards, 0 LOS raycasts, and tickSync asleep", () => {
+    mockState.activeIntervals.clear();
+    mockState.players = [];
+    mockState.entitiesById.clear();
+
+    let queryCount = 0;
+    let rayCount = 0;
+    const spawnedBillboards = new Map();
+    const paddedMob = makeMob("mob_padded_ring", null, { x: -40, y: 64, z: 0 });
+
+    const overworld = {
+      id: "minecraft:overworld",
+      heightRange: { min: -64, max: 320 },
+      getEntities(opts) {
+        if (opts?.type === "ishihb:health_billboard") {
+          return [];
+        }
+        queryCount += 1;
+        const maxD = opts.maxDistance;
+        const maxDSq = maxD * maxD;
+        const dx = paddedMob.location.x - opts.location.x;
+        const dy = paddedMob.location.y - opts.location.y;
+        const dz = paddedMob.location.z - opts.location.z;
+        return dx * dx + dy * dy + dz * dz <= maxDSq ? [paddedMob] : [];
+      },
+      getBlockFromRay() {
+        rayCount += 1;
+        return null;
+      },
+      spawnEntity(_typeId, pos) {
+        const bb = {
+          id: "bb_unexpected",
+          isValid: true,
+          location: { ...pos },
+          teleport() {},
+          setProperty() {},
+          triggerEvent() {},
+          remove() {},
+        };
+        spawnedBillboards.set(bb.id, bb);
+        return bb;
+      },
+    };
+    paddedMob.dimension = overworld;
+    mockState.dimensions.set("overworld", overworld);
+
+    const controller = createBillboardController();
+    controller.start();
+
+    const [rangeScanEntry] = [...mockState.activeIntervals.values()];
+    assert.equal(rangeScanEntry.ticks, 10);
+
+    const pA = makePlayer("pA", overworld, { x: 0, y: 64, z: 0 });
+    const pB = makePlayer("pB", overworld, { x: 15.9, y: 64, z: 0 });
+    mockState.players = [pA, pB];
+    mockState.currentTick += 10;
+    queryCount = 0;
+    rayCount = 0;
+
+    rangeScanEntry.fn();
+
+    assert.equal(queryCount, 1, "two players 15.9b apart must issue exactly 1 padded cluster query");
+    assert.equal(spawnedBillboards.size, 0, "mob at (-40, 64, 0) in padded ring must not spawn a billboard");
+    assert.equal(rayCount, 0, "out-of-range padded-ring mob must be rejected before LOS raycasts");
+    assert.equal(mockState.activeIntervals.size, 1, "1-tick tickSync loop must stay asleep");
+  });
 });

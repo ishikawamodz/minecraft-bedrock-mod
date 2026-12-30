@@ -161,6 +161,6 @@
 - **Stage 2 - Manifests & Localization:** PASS (16 manifests checked, 0 errors)
 - **Stage 3 - Script ESM & Imports:** PASS (62 scripts checked, 0 errors)
 - **Stage 4 - XRef, PNG & Molang:** PASS (51 PNGs, 368 asset files checked, 0 errors)
-- **Stage 5 - Unit Test Suite:** PASS (275/275 tests passed, 0 failed, 0 skipped)
+- **Stage 5 - Unit Test Suite:** PASS (277/277 tests passed, 0 failed, 0 skipped)
 - **Stage 6 - Packaging & ZIP Readback:** PASS (10 versioned artifacts verified: `dist/anti-exploit-v1.0.1.mcpack`, `dist/durability-viewer-v1.0.12.mcaddon`, `dist/fast-loading-screen-v1.0.2.mcpack`, `dist/gallium-v1.0.2.mcaddon`, `dist/heartbar-v0.6.9.mcaddon`, `dist/java-saturation-v1.1.5.mcaddon`, `dist/no-grief-creeper-v1.1.2.mcpack`, `dist/spawn-protection-v1.1.6.mcaddon`, `dist/torch-offhand-v1.2.3.mcpack`, `dist/world-border-v1.0.5.mcaddon`)
 - **Release Generator (`npm run release:prepare -- --tag v1.4.8`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [v1.4.8]`; 10/10 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)

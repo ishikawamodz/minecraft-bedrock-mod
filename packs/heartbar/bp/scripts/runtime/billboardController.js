@@ -749,6 +749,7 @@ export function createBillboardController() {
       let dimScanSucceeded = true;
 
       const clusters = clusterPlayersZeroMiss(locations, BILLBOARD_CLUSTER_MERGE_DISTANCE);
+      const maxDistSq = MOB_BILLBOARD_MAX_DISTANCE * MOB_BILLBOARD_MAX_DISTANCE;
       for (const cluster of clusters) {
         const queryRadius = MOB_BILLBOARD_MAX_DISTANCE + Math.ceil(cluster.maxOffset);
         let nearby;
@@ -772,10 +773,35 @@ export function createBillboardController() {
           }
         }
 
+        const members = cluster.members;
         for (const entity of nearby) {
-          if (entity && entity.isValid && !seenEntities.has(entity.id)) {
-            seenEntities.set(entity.id, entity);
+          if (!entity || !entity.isValid || seenEntities.has(entity.id)) {
+            continue;
           }
+          let loc;
+          try {
+            loc = entity.location;
+          } catch {
+            continue;
+          }
+          if (!loc || !Number.isFinite(loc.x) || !Number.isFinite(loc.y) || !Number.isFinite(loc.z)) {
+            continue;
+          }
+          let inRange = false;
+          for (let m = 0; m < members.length; m++) {
+            const member = members[m];
+            const dx = loc.x - member.x;
+            const dy = loc.y - member.y;
+            const dz = loc.z - member.z;
+            if (dx * dx + dy * dy + dz * dz <= maxDistSq) {
+              inRange = true;
+              break;
+            }
+          }
+          if (!inRange) {
+            continue;
+          }
+          seenEntities.set(entity.id, entity);
         }
       }
 

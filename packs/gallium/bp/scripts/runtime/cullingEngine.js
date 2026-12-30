@@ -545,17 +545,34 @@ export class OcclusionEngine {
   }
 
   handleEntityHurt(hurtEntity, damageSource, now = system.currentTick) {
-    const attacker = damageSource?.damagingEntity;
+    let attacker;
+    let attackerTypeId;
+    let hurtTypeId;
+    try {
+      attacker = damageSource?.damagingEntity;
+      attackerTypeId = attacker?.typeId;
+      hurtTypeId = hurtEntity?.typeId;
+    } catch {
+      return;
+    }
     let target = null;
-    if (attacker?.typeId === "minecraft:player") {
+    if (attackerTypeId === "minecraft:player") {
       target = hurtEntity;
-    } else if (hurtEntity?.typeId === "minecraft:player") {
+    } else if (hurtTypeId === "minecraft:player") {
       target = attacker;
     }
     if (!target) {
       return;
     }
-    const targetId = target.id;
+    let targetId;
+    try {
+      targetId = target.id;
+    } catch {
+      return;
+    }
+    if (!targetId) {
+      return;
+    }
     for (const [playerId, state] of this.watching) {
       const mob = state.mobs.get(targetId);
       if (!mob || (!mob.pile && !mob.over) || !mob.hidden) {

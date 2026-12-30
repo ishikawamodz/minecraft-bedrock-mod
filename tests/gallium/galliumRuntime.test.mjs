@@ -409,6 +409,54 @@ describe("Gallium runtime engine & /ga:* command authorization", () => {
     assert.equal(attackerMobEntity.animations.at(-1)?.name, "animation.ishiga.show");
   });
 
+  it("handles throwing/invalid damagingEntity getters cleanly in handleEntityHurt without un-culling piled mobs", () => {
+    const engine = new OcclusionEngine();
+    const dim = { id: "minecraft:overworld" };
+    const eye = { x: 0, y: 64, z: 0 };
+    const player = makeMockPlayer("p1", dim, eye, { x: 0, y: 0, z: 1 });
+    mockState.entitiesById.set("p1", player);
+
+    const mobEntity = makeMockMob("cow_invalid_attacker", { x: 0, y: 64, z: 10 });
+    const mob = {
+      e: mobEntity,
+      hidden: true,
+      due: 600,
+      until: 700,
+      seen: 0,
+      soon: false,
+      off: false,
+      told: 10,
+      sure: 4,
+      was: mobEntity.location,
+      at: mobEntity.location,
+      body: { x: 0.45, y: 0.7, z: 0.45 },
+      looks: "cow",
+      pile: true,
+      over: false,
+      bare: 0,
+      keep: false,
+    };
+    const state = makePlayerState(eye, { x: 0, y: 0, z: 1 });
+    state.mobs.set(mobEntity.id, mob);
+    state.list = [mob];
+    engine.watching.set("p1", state);
+
+    const throwingAttacker = {
+      get typeId() {
+        throw new Error("Entity is invalid");
+      },
+      get id() {
+        throw new Error("Entity is invalid");
+      },
+    };
+
+    assert.doesNotThrow(() => {
+      engine.handleEntityHurt(mobEntity, { damagingEntity: throwingAttacker }, 700);
+    });
+    assert.equal(mob.hidden, true, "throwing damagingEntity must not un-cull piled mobs");
+    assert.equal(mobEntity.animations.length, 0);
+  });
+
   it("leaks zero watching entries across multi-player disconnect & invalid-entity soak cycles", () => {
     mockState.events.playerLeave.length = 0;
     const engine = new OcclusionEngine();
