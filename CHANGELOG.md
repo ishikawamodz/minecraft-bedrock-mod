@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.3.2] - 2026-12-29
+
+### Removed
+- **`better-chat`:** Removed `packs/better-chat/`, `tests/better-chat/`, and all `better-chat` policy, release-test, workflow, and documentation references (monorepo streamlined from 13 packs to 12 packs / 19 manifests).
+
+### Changed
+- **`durability-viewer` (BP `1.0.4` / RP `1.0.4`, `durability-viewer-v1.0.4.mcaddon`):** Rebuilt into a compact bottom-right 2-row auto-collapsing chip HUD (`armor_row` `[Helmet, Chestplate, Leggings, Boots]` above `hands_row` `[Offhand, Mainhand]`) with `[40, 14]` chips (`[42, 16]` spacer), `10x10` icons, remaining-only durability payloads (`!dv<Tag>:<ICON><BUCKET>\u00a7<color><remaining>`, dropping `/<max>`), and `24x2` 8-tier progress bars (`[3, 2]..[24, 2]`).
+
+### Fixed
+- **`durability-viewer` (`1.0.4`):** Fixed all 3 Bedrock `26.70` JSON-UI regressions in `ui/durability_viewer/durability_hud.json` by switching `slot_chip_template` to `["100%cm", "100%cm"]` max-child sizing, adding `"resolve_sibling_scope": true` on every sibling `data_control` binding, and replacing `+` string concatenation with literal `$empty_string` variables.
+
 ## [v1.3.1] - 2026-12-29
 
 ### Changed

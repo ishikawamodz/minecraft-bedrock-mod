@@ -18,7 +18,7 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
   - Array versions (`[major, minor, patch]`) for `header.version`, `modules[].version`, and UUID-based `dependencies[].version`.
   - `"min_engine_version"` `>= [1, 21, 120]` (e.g., `[1, 21, 120]` or `[1, 26, 40]`).
   - SemVer string `"version"` on `module_name`-based script dependencies (`@minecraft/server`).
-  - Paired `bp/` + `rp/` packs (`entity-culling`, `heartbar`, `java-saturation`, `reduced-visuals`, `spawn-protection`, `world-border`) link `BP -> RP` via UUID dependency; circular UUID dependencies (e.g., `RP -> BP` or any `A <-> B` cycle) are forbidden. Standalone BP-only packs (`anti-exploit`, `no-grief-creeper`, `server-optimizer`, `torch-offhand`) and standalone RP-only packs (`better-chat`, `durability-viewer`, `fast-loading-screen`) require no sibling dependency.
+  - Paired `bp/` + `rp/` packs (`durability-viewer`, `entity-culling`, `heartbar`, `java-saturation`, `reduced-visuals`, `spawn-protection`, `world-border`) link `BP -> RP` via UUID dependency; circular UUID dependencies (e.g., `RP -> BP` or any `A <-> B` cycle) are forbidden. Standalone BP-only packs (`anti-exploit`, `no-grief-creeper`, `server-optimizer`, `torch-offhand`) and standalone RP-only packs (`fast-loading-screen`) require no sibling dependency.
 
 ---
 
@@ -40,32 +40,31 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
 
 ## 3. Monorepo Layout & Per-Pack Override Policy
 
-All 13 first-party add-ons by `ishikawamodz` are equal citizens under `packs/`:
+All 12 first-party add-ons by `ishikawamodz` are equal citizens under `packs/`:
 
 - `packs/anti-exploit/` (`bp/`) — Standalone pure-BP public Realm & BDS `26.70` troll/exploit protection behavior pack (`ishiae:`, `@minecraft/server` `2.12.0`, `1.0.0`).
-- `packs/better-chat/` (`rp/`) — Standalone Vibrant Visuals PBR smooth animated bottom-left HUD chat overlay resource pack (`1.0.1`).
-- `packs/durability-viewer/` (`rp/`) — Standalone Vibrant Visuals PBR live hotbar durability HUD resource pack (`1.0.1`).
-- `packs/entity-culling/` (`bp/` + `rp/`) — Paired Vibrant Visuals PBR vanilla-safe Helio-G99 occlusion-lease entity culling & attachable LOD add-on (`ishiec:`, co-authored with `TheDemonTuan`, BP `1.0.0` + RP `1.0.0`).
+- `packs/durability-viewer/` (`bp/` + `rp/`) — Paired Vibrant Visuals PBR compact bottom-right 2-row auto-collapsing 6-slot durability chip HUD add-on (BP `1.0.4` + RP `1.0.4`).
+- `packs/entity-culling/` (`bp/` + `rp/`) — Paired Vibrant Visuals PBR vanilla-safe Helio-G99 occlusion-lease entity culling & attachable LOD add-on (`ishiec:`, co-authored with `TheDemonTuan`, BP `1.0.1` + RP `1.0.1`).
 - `packs/fast-loading-screen/` (`rp/`) — Standalone Vibrant Visuals PBR instant synced loading screen resource pack (`1.0.2`).
 - `packs/heartbar/` (`bp/` + `rp/`) — Multiplayer-safe, zero-ghost Floating Health Bar add-on (BP `0.6.6` + RP `0.6.6`).
 - `packs/java-saturation/` (`bp/` + `rp/`) — Java-style Saturation HUD & mechanics pack (BP `1.1.4` + RP `1.1.4`).
 - `packs/no-grief-creeper/` (`bp/`) — Standalone No Grief Creeper behavior pack (`1.1.2`).
 - `packs/reduced-visuals/` (`bp/` + `rp/`) — Pure-vanilla plug-and-play Reduced Visuals FPS & entity optimization pack (BP `10.7.3` + RP `10.7.3`).
 - `packs/server-optimizer/` (`bp/`) — Standalone pure-BP vanilla-safe lag-machine circuit breakers & `/opt:*` diagnostics behavior pack (`ishiopt:`, `1.0.0`).
-- `packs/spawn-protection/` (`bp/` + `rp/`) — Paired Vibrant Visuals PBR no-cheats Spawn Protection add-on (BP `1.1.3` + RP `1.1.3`).
+- `packs/spawn-protection/` (`bp/` + `rp/`) — Paired Vibrant Visuals PBR no-cheats Spawn Protection add-on (BP `1.1.4` + RP `1.1.4`).
 - `packs/torch-offhand/` (`bp/`) — Standalone Pure Mainhand & Offhand Dynamic Light behavior pack (`1.2.3`).
-- `packs/world-border/` (`bp/` + `rp/`) — Paired Vibrant Visuals PBR Java-style World Border add-on (BP `1.0.1` + RP `1.0.1`).
+- `packs/world-border/` (`bp/` + `rp/`) — Paired Vibrant Visuals PBR Java-style World Border add-on (BP `1.0.2` + RP `1.0.2`).
 - `tools/` — Zero-dependency pure Node.js (`>=20`, ESM) verification, strict UTF-8 / control-byte hygiene (`textHygiene.mjs`), balanced 3-tier vanilla particle & zero-blend flipbook scaler (`particleScaler.mjs`), versioned single-archive-per-pack packaging (`package.mjs` with `<slug>_bp-vX.Y.Z/` & `<slug>_rp-vX.Y.Z/` inner `.mcaddon` folders and standalone BP/RP `.mcpack` support), and changelog-injecting release generator toolchain (`verify.mjs`, `release-notes.mjs` / `npm run release:prepare`; no `npm` dependencies, no external CLIs such as `python3`, `zip`, or `unzip`).
-- `tests/` — Built-in `node:test` suites organized per pack (`tests/anti-exploit/`, `tests/better-chat/`, `tests/durability-viewer/`, `tests/entity-culling/`, `tests/fast-loading-screen/`, `tests/heartbar/`, `tests/java-saturation/`, `tests/no-grief-creeper/`, `tests/reduced-visuals/`, `tests/server-optimizer/`, `tests/spawn-protection/`, `tests/torch-offhand/`, `tests/world-border/`, `tests/tools/`) discovered recursively via `node tools/verify.mjs --tests-only`.
+- `tests/` — Built-in `node:test` suites organized per pack (`tests/anti-exploit/`, `tests/durability-viewer/`, `tests/entity-culling/`, `tests/fast-loading-screen/`, `tests/heartbar/`, `tests/java-saturation/`, `tests/no-grief-creeper/`, `tests/reduced-visuals/`, `tests/server-optimizer/`, `tests/spawn-protection/`, `tests/torch-offhand/`, `tests/world-border/`, `tests/tools/`) discovered recursively via `node tools/verify.mjs --tests-only`.
 - `CHANGELOG.md` — Permanent Keep a Changelog history automatically parsed by `tools/release-notes.mjs` into `dist/RELEASE_NOTES.md` (`## What's Changed`).
-- `dist/` — Gitignored build output directory for the 13 versioned pack archives (`anti-exploit-v1.0.0.mcpack`, `better-chat-v1.0.1.mcpack`, `durability-viewer-v1.0.1.mcpack`, `entity-culling-v1.0.0.mcaddon`, `fast-loading-screen-v1.0.2.mcpack`, `heartbar-v0.6.6.mcaddon`, `java-saturation-v1.1.4.mcaddon`, `no-grief-creeper-v1.1.2.mcpack`, `reduced-visuals-v10.7.3.mcaddon`, `server-optimizer-v1.0.0.mcpack`, `spawn-protection-v1.1.3.mcaddon`, `torch-offhand-v1.2.3.mcpack`, `world-border-v1.0.1.mcaddon`), `SHA256SUMS.txt`, and `RELEASE_NOTES.md` (stale archives and release files are cleaned automatically before packaging).
+- `dist/` — Gitignored build output directory for the 12 versioned pack archives (`anti-exploit-v1.0.0.mcpack`, `durability-viewer-v1.0.4.mcaddon`, `entity-culling-v1.0.1.mcaddon`, `fast-loading-screen-v1.0.2.mcpack`, `heartbar-v0.6.6.mcaddon`, `java-saturation-v1.1.4.mcaddon`, `no-grief-creeper-v1.1.2.mcpack`, `reduced-visuals-v10.7.3.mcaddon`, `server-optimizer-v1.0.0.mcpack`, `spawn-protection-v1.1.4.mcaddon`, `torch-offhand-v1.2.3.mcpack`, `world-border-v1.0.2.mcaddon`), `SHA256SUMS.txt`, and `RELEASE_NOTES.md` (stale archives and release files are cleaned automatically before packaging).
 - Root `package.json` ONLY — NEVER place a `package.json` inside `packs/`.
 
 ### Per-Pack Asset Override Policy (`tools/checks/xref.mjs`)
 - **Always forbidden across ALL packs:** `entities/player.json`, `entity/player.entity.json`, `entity/player.json`, any `minecraft:player` entity identifier (regardless of filename or policy), BP `entities/*.json` `minecraft:*` overrides, RP `fogs/*.json` using the reserved `minecraft:` identifier namespace, non-PUA `font/` overrides (only PUA pages `font/glyph_E0.png`–`font/glyph_F8.png` are permitted), dead pre-RenderDragon `shaders/glsl/` files, legacy `materials/particles.material`, and `textures/entity/` outside `textures/entity/<packSlug>/` and `textures/entity/ishihb/`.
 - **Policy-gated per pack (`getPackPolicy`):**
   - `anti-exploit`, `heartbar`, `no-grief-creeper`, `server-optimizer`, `spawn-protection`, `torch-offhand`, `world-border`, and default: `allowUiOverrides: false`, `allowVanillaParticles: false`, `allowVanillaBlockTextures: false`, `strictAnimations: true`, `allowVanillaClientEntities: false`.
-  - `better-chat`, `durability-viewer`, `java-saturation`: `allowUiOverrides: true` (JSON-UI validated via `ui/_ui_defs.json` plus surgical vanilla `ui/hud_screen.json`), `allowVanillaParticles: false`, `allowVanillaBlockTextures: false`, `strictAnimations: true`, `allowVanillaClientEntities: false`.
+  - `durability-viewer`, `java-saturation`: `allowUiOverrides: true` (JSON-UI validated via `ui/_ui_defs.json` plus surgical vanilla `ui/hud_screen.json`), `allowVanillaParticles: false`, `allowVanillaBlockTextures: false`, `strictAnimations: true`, `allowVanillaClientEntities: false`.
   - `entity-culling`: `allowUiOverrides: false`, `allowVanillaParticles: false`, `allowVanillaBlockTextures: false`, `strictAnimations: false`, `allowVanillaClientEntities: true` (permits non-player vanilla RP `entity/*.json` and `attachables/**/*.json` while still validating Molang, local assets, and custom pack-namespaced `animation.ishiec.*` / `controller.animation.ishiec.*` refs).
   - `fast-loading-screen`: `allowUiOverrides: true` (direct vanilla `ui/progress_screen.json` validated directly without requiring `ui/_ui_defs.json`), `allowVanillaParticles: false`, `allowVanillaBlockTextures: false`, `strictAnimations: true`, `allowVanillaClientEntities: false`.
   - `reduced-visuals`: `allowUiOverrides: false`, `allowVanillaParticles: true`, `allowVanillaBlockTextures: true`, `strictAnimations: false`, `allowVanillaClientEntities: false`.

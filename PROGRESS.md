@@ -52,10 +52,9 @@
 |-- packs/
 |   |-- anti-exploit/
 |   |   `-- bp/ (standalone @minecraft/server 2.12.0 exploit protection)
-|   |-- better-chat/
-|   |   `-- rp/ (standalone PBR HUD chat overlay)
 |   |-- durability-viewer/
-|   |   `-- rp/ (standalone PBR vertical durability HUD card)
+|   |   |-- bp/ (@minecraft/server 2.6.0 6-slot equipment durability tracker)
+|   |   `-- rp/ (PBR compact bottom-right 2-row 6-slot durability chip HUD)
 |   |-- entity-culling/
 |   |   |-- bp/ (Helio-G99 occlusion-lease engine, wallCache & /ec:status)
 |   |   `-- rp/ (PBR entity visibility culling & attachable LOD)
@@ -84,7 +83,6 @@
 |       `-- rp/ (PBR ishiwb:border_wall diagonal barrier particle)
 |-- tests/
 |   |-- anti-exploit/
-|   |-- better-chat/
 |   |-- durability-viewer/
 |   |-- entity-culling/
 |   |-- fast-loading-screen/
@@ -114,16 +112,16 @@
 
 ---
 
-## Pack UUID & Version Registry (13 Packs / 19 Manifests)
+## Pack UUID & Version Registry (12 Packs / 19 Manifests)
 
 | Pack | Role | Version | UUID |
 | --- | --- | --- | --- |
 | `packs/anti-exploit/bp` | BP Header | `1.0.0` (`[1, 0, 0]`) | `f0efc6d1-e1b9-4005-87d0-f593ead47e32` |
 | `packs/anti-exploit/bp` | BP `script` Module | `1.0.0` (`[1, 0, 0]`) | `3f726782-9485-45b7-8fcd-8f9113294807` |
-| `packs/better-chat/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `5d72a16e-f5e0-4182-9c2b-28abe2d4cfbd` |
-| `packs/better-chat/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `1d3d1b81-e5be-4a3a-ac58-b7890035c38a` |
-| `packs/durability-viewer/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
-| `packs/durability-viewer/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
+| `packs/durability-viewer/bp` | BP Header | `1.0.4` (`[1, 0, 4]`) | `79b58a5a-528b-4d7a-a43a-2fc8e29ef399` |
+| `packs/durability-viewer/bp` | BP `script` Module | `1.0.4` (`[1, 0, 4]`) | `4bb416ed-9566-4e29-b0f2-a27ce592d385` |
+| `packs/durability-viewer/rp` | RP Header | `1.0.4` (`[1, 0, 4]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
+| `packs/durability-viewer/rp` | RP `resources` Module | `1.0.4` (`[1, 0, 4]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
 | `packs/entity-culling/bp` | BP Header | `1.0.1` (`[1, 0, 1]`) | `4b94719f-1863-458e-a70d-c5040cf36b21` |
 | `packs/entity-culling/bp` | BP `script` Module | `1.0.1` (`[1, 0, 1]`) | `614c7dd8-6059-4b09-8bd2-7206d5af7dfc` |
 | `packs/entity-culling/rp` | RP Header | `1.0.1` (`[1, 0, 1]`) | `9b6c2619-7b07-4bfc-bed7-244e016421b3` |
@@ -148,16 +146,16 @@
 | `packs/reduced-visuals/rp` | RP `resources` Module | `10.7.3` (`[10, 7, 3]`) | `4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b` |
 | `packs/server-optimizer/bp` | BP Header | `1.0.0` (`[1, 0, 0]`) | `e5dfde57-f8ea-48b4-9261-e22fa0fc0a55` |
 | `packs/server-optimizer/bp` | BP `script` Module | `1.0.0` (`[1, 0, 0]`) | `68489b17-b734-4dda-bd92-5fb2793c5720` |
-| `packs/spawn-protection/bp` | BP Header | `1.1.3` (`[1, 1, 3]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
-| `packs/spawn-protection/bp` | BP `script` Module | `1.1.3` (`[1, 1, 3]`) | `78793453-598a-4835-80a4-5df089828a30` |
-| `packs/spawn-protection/rp` | RP Header | `1.1.3` (`[1, 1, 3]`) | `8c2ac0b2-aaff-4967-be8f-90746662df37` |
-| `packs/spawn-protection/rp` | RP `resources` Module | `1.1.3` (`[1, 1, 3]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
+| `packs/spawn-protection/bp` | BP Header | `1.1.4` (`[1, 1, 4]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
+| `packs/spawn-protection/bp` | BP `script` Module | `1.1.4` (`[1, 1, 4]`) | `78793453-598a-4835-80a4-5df089828a30` |
+| `packs/spawn-protection/rp` | RP Header | `1.1.4` (`[1, 1, 4]`) | `8c2ac0b2-aaff-4967-be8f-90746662df37` |
+| `packs/spawn-protection/rp` | RP `resources` Module | `1.1.4` (`[1, 1, 4]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
 | `packs/torch-offhand/bp` | BP Header | `1.2.3` (`[1, 2, 3]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
 | `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.2.3` (`[1, 2, 3]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
-| `packs/world-border/bp` | BP Header | `1.0.1` (`[1, 0, 1]`) | `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` |
-| `packs/world-border/bp` | BP `script` Module | `1.0.1` (`[1, 0, 1]`) | `a0880f29-b152-48f7-9137-8974375c386b` |
-| `packs/world-border/rp` | RP Header | `1.0.1` (`[1, 0, 1]`) | `bc81ce71-74d9-44a0-8d53-f9fd080c35ba` |
-| `packs/world-border/rp` | RP `resources` Module | `1.0.1` (`[1, 0, 1]`) | `05b2482c-a200-4760-bed6-4d4e404b3030` |
+| `packs/world-border/bp` | BP Header | `1.0.2` (`[1, 0, 2]`) | `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` |
+| `packs/world-border/bp` | BP `script` Module | `1.0.2` (`[1, 0, 2]`) | `a0880f29-b152-48f7-9137-8974375c386b` |
+| `packs/world-border/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `bc81ce71-74d9-44a0-8d53-f9fd080c35ba` |
+| `packs/world-border/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `05b2482c-a200-4760-bed6-4d4e404b3030` |
 
 ---
 

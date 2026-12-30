@@ -75,40 +75,47 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
       current: 1561,
       max: 1561,
     });
-    assert.equal(sword, "!dvM:W8\u00a7b1561\u00a77/1561");
+    assert.equal(sword, "!dvM:W8\u00a7b1561");
     assert.equal(sword.slice(0, 5), "!dvM:");
     assert.equal(sword.slice(5, 6), "W");
     assert.equal(sword.slice(6, 7), "8");
-    assert.equal(sword.slice(7), "\u00a7b1561\u00a77/1561");
+    assert.equal(sword.slice(7), "\u00a7b1561");
 
     const lowElytra = encodeSlotPayload("Chest", {
       typeId: "minecraft:elytra",
       current: 40,
       max: 432,
     });
-    assert.equal(lowElytra, "!dvC:E1\u00a7c40\u00a77/432");
+    assert.equal(lowElytra, "!dvC:E1\u00a7c40");
+
+    const bow = encodeSlotPayload("Mainhand", {
+      typeId: "minecraft:bow",
+      current: 384,
+      max: 384,
+    });
+    assert.equal(bow, "!dvM:R8\u00a7b384");
   });
 
   it("diffs, deduplicates, cancels reverted updates, and flushes 1 slot per tick in FIFO order", () => {
     const state = new PlayerDurabilityState();
     assert.equal(state.hasPending(), false);
 
-    state.updateSlot("Head", "!dvH:H8\u00a7b360\u00a77/363");
-    state.updateSlot("Chest", "!dvC:C8\u00a7b520\u00a77/528");
-    state.updateSlot("Legs", "!dvL:L8\u00a7b490\u00a77/495");
-    state.updateSlot("Feet", "!dvB:B8\u00a7b425\u00a77/429");
-    state.updateSlot("Head", "!dvH:H8\u00a7b359\u00a77/363");
+    state.updateSlot("Head", "!dvH:H8\u00a7b360");
+    state.updateSlot("Chest", "!dvC:C8\u00a7b520");
+    state.updateSlot("Legs", "!dvL:L8\u00a7b490");
+    state.updateSlot("Feet", "!dvB:B8\u00a7b425");
+    state.updateSlot("Head", "!dvH:H8\u00a7b359");
     assert.equal(state.queue.length, 4);
 
-    assert.deepEqual(state.shiftNext(), { slotKey: "Head", payload: "!dvH:H8\u00a7b359\u00a77/363" });
-    assert.deepEqual(state.shiftNext(), { slotKey: "Chest", payload: "!dvC:C8\u00a7b520\u00a77/528" });
-    assert.deepEqual(state.shiftNext(), { slotKey: "Legs", payload: "!dvL:L8\u00a7b490\u00a77/495" });
-    assert.deepEqual(state.shiftNext(), { slotKey: "Feet", payload: "!dvB:B8\u00a7b425\u00a77/429" });
+    assert.deepEqual(state.shiftNext(), { slotKey: "Head", payload: "!dvH:H8\u00a7b359" });
+    assert.deepEqual(state.shiftNext(), { slotKey: "Chest", payload: "!dvC:C8\u00a7b520" });
+    assert.deepEqual(state.shiftNext(), { slotKey: "Legs", payload: "!dvL:L8\u00a7b490" });
+    assert.deepEqual(state.shiftNext(), { slotKey: "Feet", payload: "!dvB:B8\u00a7b425" });
     assert.equal(state.shiftNext(), null);
 
-    assert.equal(state.updateSlot("Head", "!dvH:H8\u00a7b359\u00a77/363"), false);
-    assert.equal(state.updateSlot("Head", "!dvH:H8\u00a7b358\u00a77/363"), true);
-    assert.equal(state.updateSlot("Head", "!dvH:H8\u00a7b359\u00a77/363"), false);
+    assert.equal(state.updateSlot("Head", "!dvH:H8\u00a7b359"), false);
+    assert.equal(state.updateSlot("Head", "!dvH:H8\u00a7b358"), true);
+    assert.equal(state.updateSlot("Head", "!dvH:H8\u00a7b359"), false);
     assert.equal(state.hasPending(), false);
   });
 
@@ -218,9 +225,9 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
     }
     assert.equal(titles.length, 6);
     assert.equal(runtime.isFlushRunning(), false);
-    assert.equal(titles[0].text, "!dvO:S8\u00a7b300\u00a77/336");
+    assert.equal(titles[0].text, "!dvO:S8\u00a7b300");
     assert.deepEqual(titles[0].opts, { stayDuration: 4, fadeInDuration: 0, fadeOutDuration: 0 });
-    assert.equal(titles[1].text, "!dvM:P8\u00a7b1500\u00a77/1561");
+    assert.equal(titles[1].text, "!dvM:P8\u00a7b1500");
     assert.equal(titles[2].text, "!dvH:0");
 
     // playerSpawn resets immediately AND schedules 40-tick delayed re-hydration
