@@ -7,6 +7,8 @@ import {
   ICON_TAG_BY_KEY,
   POLL_INTERVAL_TICKS,
   PlayerDurabilityState,
+  RESYNC_BURST_TICKS,
+  RESYNC_HEARTBEAT_INTERVAL_TICKS,
   RESYNC_IDLE_TIMEOUT_TICKS,
   RESYNC_INTERVAL_TICKS,
   SHIELD_ICON_TEXTURE,
@@ -326,11 +328,13 @@ describe("durability-viewer core/durabilityLogic.js — dual-channel icon & dura
     assert.equal(state.hasPending(), false);
   });
 
-  it("enqueues icon before durability, sends 0 extra icon titles on durability loss, resyncs active channels every 8 ticks, and stops after 120 idle empty ticks", () => {
+  it("enqueues icon before durability, sends 0 extra icon titles on durability loss, resyncs during lifecycle bursts, and emits 0 titles when empty idle", () => {
     assert.equal(FLUSH_INTERVAL_TICKS, 4);
     assert.equal(SPAWN_REHYDRATE_DELAY_TICKS, 40);
     assert.equal(RESYNC_INTERVAL_TICKS, 8);
     assert.equal(RESYNC_IDLE_TIMEOUT_TICKS, 120);
+    assert.equal(RESYNC_BURST_TICKS, 96);
+    assert.equal(RESYNC_HEARTBEAT_INTERVAL_TICKS, 160);
     assert.deepEqual(TITLE_DISPLAY_OPTIONS, {
       stayDuration: 8,
       fadeInDuration: 0,
@@ -343,6 +347,8 @@ describe("durability-viewer core/durabilityLogic.js — dual-channel icon & dura
     const listeners = {
       playerSpawn: [],
       playerDimensionChange: [],
+      blockContainerClosed: [],
+      entityContainerClosed: [],
       playerLeave: [],
     };
     const systemApi = {
@@ -386,6 +392,7 @@ describe("durability-viewer core/durabilityLogic.js — dual-channel icon & dura
 
     const player = {
       id: "p1",
+      typeId: "minecraft:player",
       isValid: true,
       getComponent: (id) =>
         id === "minecraft:equippable"
@@ -404,6 +411,8 @@ describe("durability-viewer core/durabilityLogic.js — dual-channel icon & dura
       afterEvents: {
         playerSpawn: { subscribe: (fn) => listeners.playerSpawn.push(fn) },
         playerDimensionChange: { subscribe: (fn) => listeners.playerDimensionChange.push(fn) },
+        blockContainerClosed: { subscribe: (fn) => listeners.blockContainerClosed.push(fn) },
+        entityContainerClosed: { subscribe: (fn) => listeners.entityContainerClosed.push(fn) },
         playerLeave: { subscribe: (fn) => listeners.playerLeave.push(fn) },
       },
     };
@@ -431,12 +440,16 @@ describe("durability-viewer core/durabilityLogic.js — dual-channel icon & dura
     assert.equal(runtime.isFlushRunning(), false);
     assert.equal(titles.length, 0);
 
-    // Player joins: poll queues 2 icons before their durability payloads + 4 empty armor slots = 8
+    // Player joins via playerSpawn: queues 2 icons before their durability payloads + 4 empty armor slots = 8
+    // and opens a 96-tick resync burst window.
     players = [player];
     systemApi.currentTick = 4;
-    runtime.pollAllPlayers();
+    listeners.playerSpawn[0]({ player });
     assert.equal(runtime.isFlushRunning(), true);
     assert.equal(intervals.get(runtime.getFlushIntervalId()).ticks, FLUSH_INTERVAL_TICKS);
+    assert.equal(runtime.rehydrateTimers.size, 1);
+    const joinTimerId = runtime.rehydrateTimers.get("p1");
+    assert.equal(timeouts.get(joinTimerId).ticks, SPAWN_REHYDRATE_DELAY_TICKS);
 
     // While diff queue is active, resyncTick must not interleave
     systemApi.currentTick = 8;
@@ -472,7 +485,8 @@ describe("durability-viewer core/durabilityLogic.js — dual-channel icon & dura
     assert.equal(titles.length, beforeDurLoss + 1);
     assert.equal(titles[titles.length - 1].text, "!dvM:M\u00a7a1499\u00a77/1561");
 
-    // Round-robin resync cycles all 6 durability keys + 2 active icon keys (8 channels; skips 4 empty icon keys)
+    // During an active 96-tick burst (e.g. after container close), round-robin resync cycles all 8 active channels
+    listeners.blockContainerClosed[0]({ closeSource: { entity: player } });
     const resyncPayloads = [];
     for (let r = 0; r < 8; r++) {
       systemApi.currentTick += RESYNC_INTERVAL_TICKS;
@@ -508,45 +522,23 @@ describe("durability-viewer core/durabilityLogic.js — dual-channel icon & dura
     assert.equal(titles[titles.length - 2].text, "!dvO:0");
     assert.equal(titles[titles.length - 1].text, "!dvM:0");
 
-    // Within 120 ticks of unequip, resync self-heals only durability empty slots (never icon keys)
-    systemApi.currentTick = unequipTick + 40;
-    const beforeRecentResync = titles.length;
-    runtime.resyncTick();
-    assert.equal(titles.length, beforeRecentResync + 1);
-    assert.match(titles[titles.length - 1].text, /^!dv[OMHCLB]:0$/);
-
-    // Beyond 120 idle ticks with all 6 slots empty -> ZERO setTitle calls
-    systemApi.currentTick = unequipTick + RESYNC_IDLE_TIMEOUT_TICKS + 1;
+    // Beyond the burst window with all 6 slots empty -> ZERO setTitle calls
+    systemApi.currentTick = unequipTick + RESYNC_BURST_TICKS + 1;
     const beforeIdleResync = titles.length;
     runtime.resyncTick();
     systemApi.currentTick += RESYNC_INTERVAL_TICKS;
     runtime.resyncTick();
     assert.equal(titles.length, beforeIdleResync);
 
-    // playerSpawn resets immediately AND schedules 40-tick delayed re-hydration
-    equipment.Offhand = { typeId: "minecraft:shield", current: 300, max: 336 };
-    listeners.playerSpawn[0]({ player });
-    assert.equal(runtime.isFlushRunning(), true);
-    assert.equal(runtime.rehydrateTimers.size, 1);
-    const firstTimerId = runtime.rehydrateTimers.get("p1");
-    assert.equal(timeouts.get(firstTimerId).ticks, SPAWN_REHYDRATE_DELAY_TICKS);
-
-    // Drain immediate flush (1 active icon + 6 durability slots = 7 titles)
-    const beforeSpawnDrain = titles.length;
-    for (let t = 0; t < 7; t++) {
-      systemApi.currentTick += FLUSH_INTERVAL_TICKS;
-      runtime.flushOneTick();
-    }
-    assert.equal(titles.length, beforeSpawnDrain + 7);
-    assert.equal(runtime.isFlushRunning(), false);
-
     // Fire 40-tick delayed re-hydrate callback -> resets & re-queues all active channels
-    timeouts.get(firstTimerId).fn();
+    equipment.Offhand = { typeId: "minecraft:shield", current: 300, max: 336 };
+    const beforeDelayed = titles.length;
+    timeouts.get(joinTimerId).fn();
     assert.equal(runtime.rehydrateTimers.size, 0);
     assert.equal(runtime.isFlushRunning(), true);
     systemApi.currentTick += FLUSH_INTERVAL_TICKS;
     runtime.flushOneTick();
-    assert.equal(titles.length, beforeSpawnDrain + 8);
+    assert.equal(titles.length, beforeDelayed + 1);
 
     // playerDimensionChange replaces/schedules timer and playerLeave cleans it up
     listeners.playerDimensionChange[0]({ player });
@@ -567,5 +559,367 @@ describe("durability-viewer core/durabilityLogic.js — dual-channel icon & dura
     assert.equal(runtime.rehydrateTimers.size, 0);
     assert.equal(timeouts.has(idleTimerId), false);
     assert.equal(runtime.isFlushRunning(), false);
+  });
+
+  it("limits post-burst equipped idle resync to slow 160-tick heartbeat (<= 2 titles over 200 idle ticks)", () => {
+    const listeners = {
+      playerSpawn: [],
+      playerDimensionChange: [],
+      blockContainerClosed: [],
+      entityContainerClosed: [],
+      playerLeave: [],
+    };
+    let nextHandle = 1;
+    const systemApi = {
+      currentTick: 0,
+      runInterval: () => nextHandle++,
+      runTimeout: () => nextHandle++,
+      clearRun: () => {},
+    };
+    const titles = [];
+    const equipment = {
+      Offhand: null,
+      Mainhand: { typeId: "minecraft:diamond_pickaxe", current: 1561, max: 1561 },
+      Head: { typeId: "minecraft:netherite_helmet", current: 407, max: 407 },
+      Chest: { typeId: "minecraft:netherite_chestplate", current: 592, max: 592 },
+      Legs: { typeId: "minecraft:netherite_leggings", current: 555, max: 555 },
+      Feet: { typeId: "minecraft:netherite_boots", current: 481, max: 481 },
+    };
+    const makeItem = (spec) =>
+      spec
+        ? {
+            typeId: spec.typeId,
+            getComponent: (id) =>
+              id === "minecraft:durability"
+                ? { maxDurability: spec.max, damage: spec.max - spec.current }
+                : null,
+          }
+        : null;
+    const player = {
+      id: "p-idle",
+      typeId: "minecraft:player",
+      isValid: true,
+      getComponent: (id) =>
+        id === "minecraft:equippable"
+          ? { getEquipment: (slot) => makeItem(equipment[slot]) }
+          : null,
+      onScreenDisplay: {
+        setTitle(text) {
+          titles.push({ tick: systemApi.currentTick, text });
+        },
+      },
+    };
+    const worldApi = {
+      getAllPlayers: () => [player],
+      afterEvents: {
+        playerSpawn: { subscribe: (fn) => listeners.playerSpawn.push(fn) },
+        playerDimensionChange: { subscribe: (fn) => listeners.playerDimensionChange.push(fn) },
+        blockContainerClosed: { subscribe: (fn) => listeners.blockContainerClosed.push(fn) },
+        entityContainerClosed: { subscribe: (fn) => listeners.entityContainerClosed.push(fn) },
+        playerLeave: { subscribe: (fn) => listeners.playerLeave.push(fn) },
+      },
+    };
+
+    const runtime = createDurabilityRuntime({
+      systemApi,
+      worldApi,
+      equipmentSlots: {
+        Offhand: "Offhand",
+        Mainhand: "Mainhand",
+        Head: "Head",
+        Chest: "Chest",
+        Legs: "Legs",
+        Feet: "Feet",
+      },
+    });
+
+    // Spawn at tick 0 -> 96-tick burst -> drain initial queue (11 titles: 5 icons + 6 durability slots)
+    listeners.playerSpawn[0]({ player });
+    while (runtime.isFlushRunning()) {
+      systemApi.currentTick += FLUSH_INTERVAL_TICKS;
+      runtime.flushOneTick();
+    }
+    // Advance past the 96-tick burst window
+    systemApi.currentTick = RESYNC_BURST_TICKS + RESYNC_INTERVAL_TICKS;
+    const titlesBeforeIdle = titles.length;
+
+    // Simulate 200 idle ticks with resyncTick every 8 ticks
+    for (let elapsed = 0; elapsed < 200; elapsed += RESYNC_INTERVAL_TICKS) {
+      runtime.resyncTick();
+      systemApi.currentTick += RESYNC_INTERVAL_TICKS;
+    }
+
+    const idleTitlesSent = titles.length - titlesBeforeIdle;
+    assert.ok(
+      idleTitlesSent <= 2,
+      `expected <= 2 heartbeat setTitle calls over 200 post-burst idle ticks, got ${idleTitlesSent}`,
+    );
+    assert.ok(
+      idleTitlesSent >= 1,
+      `expected at least 1 equipped recovery heartbeat over 200 idle ticks, got ${idleTitlesSent}`,
+    );
+  });
+
+  it("does NOT trigger a 96-tick resync burst on continuous Mainhand durability loss (1561 -> 1560 -> 1559)", () => {
+    let nextHandle = 1;
+    const systemApi = {
+      currentTick: 100,
+      runInterval: () => nextHandle++,
+      runTimeout: () => nextHandle++,
+      clearRun: () => {},
+    };
+    const titles = [];
+    const equipment = {
+      Offhand: null,
+      Mainhand: { typeId: "minecraft:diamond_pickaxe", current: 1561, max: 1561 },
+      Head: { typeId: "minecraft:diamond_helmet", current: 363, max: 363 },
+      Chest: null,
+      Legs: null,
+      Feet: null,
+    };
+    const makeItem = (spec) =>
+      spec
+        ? {
+            typeId: spec.typeId,
+            getComponent: (id) =>
+              id === "minecraft:durability"
+                ? { maxDurability: spec.max, damage: spec.max - spec.current }
+                : null,
+          }
+        : null;
+    const player = {
+      id: "p-mine",
+      typeId: "minecraft:player",
+      isValid: true,
+      getComponent: (id) =>
+        id === "minecraft:equippable"
+          ? { getEquipment: (slot) => makeItem(equipment[slot]) }
+          : null,
+      onScreenDisplay: {
+        setTitle(text) {
+          titles.push(text);
+        },
+      },
+    };
+    const worldApi = {
+      getAllPlayers: () => [player],
+      afterEvents: {
+        playerSpawn: { subscribe: () => {} },
+        playerDimensionChange: { subscribe: () => {} },
+        blockContainerClosed: { subscribe: () => {} },
+        entityContainerClosed: { subscribe: () => {} },
+        playerLeave: { subscribe: () => {} },
+      },
+    };
+
+    const runtime = createDurabilityRuntime({
+      systemApi,
+      worldApi,
+      equipmentSlots: {
+        Offhand: "Offhand",
+        Mainhand: "Mainhand",
+        Head: "Head",
+        Chest: "Chest",
+        Legs: "Legs",
+        Feet: "Feet",
+      },
+    });
+
+    // Initial poll + drain (outside any burst window)
+    runtime.pollAllPlayers();
+    while (runtime.isFlushRunning()) {
+      systemApi.currentTick += FLUSH_INTERVAL_TICKS;
+      runtime.flushOneTick();
+    }
+
+    const state = runtime.playerStates.get("p-mine");
+    assert.equal(state.burstUntilTick, -Infinity);
+
+    // Mine two blocks: 1561 -> 1560 -> 1559
+    for (const nextDur of [1560, 1559]) {
+      equipment.Mainhand = { typeId: "minecraft:diamond_pickaxe", current: nextDur, max: 1561 };
+      systemApi.currentTick += POLL_INTERVAL_TICKS;
+      const before = titles.length;
+      runtime.pollAllPlayers();
+      while (runtime.isFlushRunning()) {
+        systemApi.currentTick += FLUSH_INTERVAL_TICKS;
+        runtime.flushOneTick();
+      }
+      assert.equal(titles.length, before + 1);
+      assert.equal(titles[titles.length - 1], `!dvM:M\u00a7a${nextDur}\u00a77/1561`);
+      assert.equal(state.burstUntilTick, -Infinity, "normal durability loss must NOT open a burst window");
+
+      // Immediate resyncTick 8 ticks later must emit 0 titles
+      systemApi.currentTick += RESYNC_INTERVAL_TICKS;
+      const beforeResync = titles.length;
+      runtime.resyncTick();
+      assert.equal(titles.length, beforeResync);
+    }
+  });
+
+  it("triggers immediate poll and 96-tick burst on blockContainerClosed and entityContainerClosed without clearing lastSent", () => {
+    const listeners = {
+      blockContainerClosed: [],
+      entityContainerClosed: [],
+    };
+    let nextHandle = 1;
+    const systemApi = {
+      currentTick: 200,
+      runInterval: () => nextHandle++,
+      runTimeout: () => nextHandle++,
+      clearRun: () => {},
+    };
+    const titles = [];
+    const equipment = {
+      Offhand: null,
+      Mainhand: { typeId: "minecraft:diamond_sword", current: 1500, max: 1561 },
+      Head: null,
+      Chest: null,
+      Legs: null,
+      Feet: null,
+    };
+    const makeItem = (spec) =>
+      spec
+        ? {
+            typeId: spec.typeId,
+            getComponent: (id) =>
+              id === "minecraft:durability"
+                ? { maxDurability: spec.max, damage: spec.max - spec.current }
+                : null,
+          }
+        : null;
+    const player = {
+      id: "p-chest",
+      typeId: "minecraft:player",
+      isValid: true,
+      getComponent: (id) =>
+        id === "minecraft:equippable"
+          ? { getEquipment: (slot) => makeItem(equipment[slot]) }
+          : null,
+      onScreenDisplay: {
+        setTitle(text) {
+          titles.push(text);
+        },
+      },
+    };
+    const worldApi = {
+      getAllPlayers: () => [player],
+      afterEvents: {
+        playerSpawn: { subscribe: () => {} },
+        playerDimensionChange: { subscribe: () => {} },
+        blockContainerClosed: { subscribe: (fn) => listeners.blockContainerClosed.push(fn) },
+        entityContainerClosed: { subscribe: (fn) => listeners.entityContainerClosed.push(fn) },
+        playerLeave: { subscribe: () => {} },
+      },
+    };
+
+    const runtime = createDurabilityRuntime({
+      systemApi,
+      worldApi,
+      equipmentSlots: {
+        Offhand: "Offhand",
+        Mainhand: "Mainhand",
+        Head: "Head",
+        Chest: "Chest",
+        Legs: "Legs",
+        Feet: "Feet",
+      },
+    });
+
+    runtime.pollAllPlayers();
+    while (runtime.isFlushRunning()) {
+      systemApi.currentTick += FLUSH_INTERVAL_TICKS;
+      runtime.flushOneTick();
+    }
+    const state = runtime.playerStates.get("p-chest");
+    const lastSentSizeBefore = state.lastSent.size;
+    assert.ok(lastSentSizeBefore >= 7);
+
+    // Equip helmet inside chest and close block container -> immediate poll + 96-tick burst, lastSent preserved
+    equipment.Head = { typeId: "minecraft:iron_helmet", current: 165, max: 165 };
+    systemApi.currentTick = 300;
+    listeners.blockContainerClosed[0]({ closeSource: { entity: player } });
+    assert.equal(state.lastSent.size, lastSentSizeBefore, "blockContainerClosed must not wipe lastSent");
+    assert.equal(state.burstUntilTick, 300 + RESYNC_BURST_TICKS);
+    assert.equal(runtime.isFlushRunning(), true);
+    while (runtime.isFlushRunning()) {
+      systemApi.currentTick += FLUSH_INTERVAL_TICKS;
+      runtime.flushOneTick();
+    }
+
+    // Non-player entity closing container is safely ignored
+    listeners.entityContainerClosed[0]({
+      closeSource: { entity: { id: "m1", typeId: "minecraft:villager", isValid: true, getComponent: () => null } },
+    });
+    assert.equal(runtime.playerStates.has("m1"), false);
+
+    // Player closing entity container (e.g. chest minecart) extends burst without clearing lastSent
+    systemApi.currentTick = 500;
+    const sizeBeforeEntityClose = state.lastSent.size;
+    listeners.entityContainerClosed[0]({ closeSource: { entity: player } });
+    assert.equal(state.lastSent.size, sizeBeforeEntityClose);
+    assert.equal(state.burstUntilTick, 500 + RESYNC_BURST_TICKS);
+  });
+
+  it("emits strictly 0 setTitle calls for an all-empty player after the burst/clear window ends", () => {
+    const listeners = { playerSpawn: [] };
+    let nextHandle = 1;
+    const systemApi = {
+      currentTick: 0,
+      runInterval: () => nextHandle++,
+      runTimeout: () => nextHandle++,
+      clearRun: () => {},
+    };
+    const titles = [];
+    const player = {
+      id: "p-empty",
+      typeId: "minecraft:player",
+      isValid: true,
+      getComponent: (id) =>
+        id === "minecraft:equippable" ? { getEquipment: () => null } : null,
+      onScreenDisplay: {
+        setTitle(text) {
+          titles.push(text);
+        },
+      },
+    };
+    const worldApi = {
+      getAllPlayers: () => [player],
+      afterEvents: {
+        playerSpawn: { subscribe: (fn) => listeners.playerSpawn.push(fn) },
+        playerDimensionChange: { subscribe: () => {} },
+        blockContainerClosed: { subscribe: () => {} },
+        entityContainerClosed: { subscribe: () => {} },
+        playerLeave: { subscribe: () => {} },
+      },
+    };
+
+    const runtime = createDurabilityRuntime({
+      systemApi,
+      worldApi,
+      equipmentSlots: {
+        Offhand: "Offhand",
+        Mainhand: "Mainhand",
+        Head: "Head",
+        Chest: "Chest",
+        Legs: "Legs",
+        Feet: "Feet",
+      },
+    });
+
+    listeners.playerSpawn[0]({ player });
+    while (runtime.isFlushRunning()) {
+      systemApi.currentTick += FLUSH_INTERVAL_TICKS;
+      runtime.flushOneTick();
+    }
+
+    // Advance past burst window and simulate 400 idle ticks (well past 160-tick heartbeat)
+    systemApi.currentTick = RESYNC_BURST_TICKS + RESYNC_INTERVAL_TICKS;
+    const beforeIdle = titles.length;
+    for (let elapsed = 0; elapsed < 400; elapsed += RESYNC_INTERVAL_TICKS) {
+      runtime.resyncTick();
+      systemApi.currentTick += RESYNC_INTERVAL_TICKS;
+    }
+    assert.equal(titles.length, beforeIdle, "all-empty player must emit strictly 0 setTitle calls after burst ends");
   });
 });
