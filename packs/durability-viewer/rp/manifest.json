@@ -4,19 +4,46 @@
     "name": "pack.name",
     "description": "pack.description",
     "uuid": "f2a1f36c-53ff-42ee-88e3-0a212df4888f",
-    "version": [1, 0, 4],
-    "min_engine_version": [1, 21, 120]
+    "version": [
+      1,
+      0,
+      5
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      120
+    ]
   },
   "modules": [
     {
       "type": "resources",
       "uuid": "1ffc582d-f30b-4d4c-b5b2-26d8f406b941",
-      "version": [1, 0, 4]
+      "version": [
+        1,
+        0,
+        5
+      ]
     }
   ],
-  "capabilities": ["pbr"],
+  "capabilities": [
+    "pbr"
+  ],
   "metadata": {
-    "authors": ["ishikawamodz", "BB"],
+    "authors": [
+      "ishikawamodz",
+      "BB"
+    ],
     "product_type": "addon"
-  }
+  },
+  "dependencies": [
+    {
+      "uuid": "79b58a5a-528b-4d7a-a43a-2fc8e29ef399",
+      "version": [
+        1,
+        0,
+        5
+      ]
+    }
+  ]
 }

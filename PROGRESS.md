@@ -31,6 +31,7 @@
 - [x] **M12 - Standalone Pure-BP Pack #13: `anti-exploit` (`ishiae:`, `1.0.0`, `@minecraft/server` `2.12.0`) - Public Realm & BDS `26.70` Exploit Protection + Post-Merge Audit Hardening across `anti-exploit`, `entity-culling`, `server-optimizer` & `.github/workflows/release.yml`** (PR #31, #32)
 - [x] **M13 - `durability-viewer` Vertical HUD Card Redesign, Modular Helio-G99 `entity-culling` Engine with `/ec:status`, and Live Bedrock `26.70` HUD Bindings & Idle Ray Window Accounting Fixes** (PR #33, #34)
 - [x] **M14 (`v1.3.0` Release Prep) - Bedrock Import-Safe Version Sync (`better-chat` `1.0.2`, `durability-viewer` `1.0.2`, `entity-culling` `1.0.1`), Release Workflow Audit, `CHANGELOG.md` `v1.3.0` Section & 13/13 Verified Release Archives** (`chore/release-prep`)
+- [x] **M15 (`v1.4.0` Gallium Unified Optimizer & Auto-Enable) - Consolidate `reduced-visuals`, `entity-culling`, and `server-optimizer` into `packs/gallium/` (`1.0.0`, Lightstep `1.1.0` Default + Balanced `tdt_still` leg freeze, single-scheduler engine, `/ga:*`), enforce `"metadata": { "product_type": "addon" }` on all 16 manifests and mutual `BP <-> RP` auto-enable on all 6 paired `.mcaddon` packs (`10 packs / 16 manifests`)** (`feat/gallium-unified-optimizer-and-auto-enable`)
 
 ---
 
@@ -55,11 +56,11 @@
 |   |-- durability-viewer/
 |   |   |-- bp/ (@minecraft/server 2.6.0 6-slot equipment durability tracker)
 |   |   `-- rp/ (PBR compact bottom-right 2-row 6-slot durability chip HUD)
-|   |-- entity-culling/
-|   |   |-- bp/ (Helio-G99 occlusion-lease engine, wallCache & /ec:status)
-|   |   `-- rp/ (PBR entity visibility culling & attachable LOD)
 |   |-- fast-loading-screen/
 |   |   `-- rp/ (standalone PBR synced loading screens)
+|   |-- gallium/
+|   |   |-- bp/ (unified single-scheduler optimizer: occlusion+pile culling, items/XP, fogs, lag-machine breakers & /ga:*)
+|   |   `-- rp/ (PBR 93 Default entities + 43 .still, 55 attachables, 181 particles, 83 flipbooks, 14 fast leaves & 3 fogs)
 |   |-- heartbar/
 |   |   |-- bp/ (player nametags, LOS-culled billboards & delta popups)
 |   |   `-- rp/ (PBR 5x7 Mojangles billboards & delta_popups particle)
@@ -68,11 +69,6 @@
 |   |   `-- rp/ (PBR JSON-UI saturation HUD)
 |   |-- no-grief-creeper/
 |   |   `-- bp/ (standalone event-driven creeper block-damage filter)
-|   |-- reduced-visuals/
-|   |   |-- bp/ (lossless item stack-packing, XP clumping & fog manager)
-|   |   `-- rp/ (181 3-tier particles, 83 flipbooks, 14 fast leaves & fogs)
-|   |-- server-optimizer/
-|   |   `-- bp/ (standalone lag-machine circuit breakers & /opt:* commands)
 |   |-- spawn-protection/
 |   |   |-- bp/ (spawn protection rules, buffs, HUD & /sp:* commands)
 |   |   `-- rp/ (PBR ishisp:border_marker wall particle)
@@ -84,13 +80,11 @@
 |-- tests/
 |   |-- anti-exploit/
 |   |-- durability-viewer/
-|   |-- entity-culling/
 |   |-- fast-loading-screen/
+|   |-- gallium/
 |   |-- heartbar/
 |   |-- java-saturation/
 |   |-- no-grief-creeper/
-|   |-- reduced-visuals/
-|   |-- server-optimizer/
 |   |-- spawn-protection/
 |   |-- tools/
 |   |-- torch-offhand/
@@ -112,59 +106,53 @@
 
 ---
 
-## Pack UUID & Version Registry (12 Packs / 19 Manifests)
+## Pack UUID & Version Registry (10 Packs / 16 Manifests)
 
 | Pack | Role | Version | UUID |
 | --- | --- | --- | --- |
 | `packs/anti-exploit/bp` | BP Header | `1.0.0` (`[1, 0, 0]`) | `f0efc6d1-e1b9-4005-87d0-f593ead47e32` |
 | `packs/anti-exploit/bp` | BP `script` Module | `1.0.0` (`[1, 0, 0]`) | `3f726782-9485-45b7-8fcd-8f9113294807` |
-| `packs/durability-viewer/bp` | BP Header | `1.0.4` (`[1, 0, 4]`) | `79b58a5a-528b-4d7a-a43a-2fc8e29ef399` |
-| `packs/durability-viewer/bp` | BP `script` Module | `1.0.4` (`[1, 0, 4]`) | `4bb416ed-9566-4e29-b0f2-a27ce592d385` |
-| `packs/durability-viewer/rp` | RP Header | `1.0.4` (`[1, 0, 4]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
-| `packs/durability-viewer/rp` | RP `resources` Module | `1.0.4` (`[1, 0, 4]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
-| `packs/entity-culling/bp` | BP Header | `1.0.1` (`[1, 0, 1]`) | `4b94719f-1863-458e-a70d-c5040cf36b21` |
-| `packs/entity-culling/bp` | BP `script` Module | `1.0.1` (`[1, 0, 1]`) | `614c7dd8-6059-4b09-8bd2-7206d5af7dfc` |
-| `packs/entity-culling/rp` | RP Header | `1.0.1` (`[1, 0, 1]`) | `9b6c2619-7b07-4bfc-bed7-244e016421b3` |
-| `packs/entity-culling/rp` | RP `resources` Module | `1.0.1` (`[1, 0, 1]`) | `e120ca78-8666-48ad-99e5-66f43795d083` |
+| `packs/durability-viewer/bp` | BP Header | `1.0.5` (`[1, 0, 5]`) | `79b58a5a-528b-4d7a-a43a-2fc8e29ef399` |
+| `packs/durability-viewer/bp` | BP `script` Module | `1.0.5` (`[1, 0, 5]`) | `4bb416ed-9566-4e29-b0f2-a27ce592d385` |
+| `packs/durability-viewer/rp` | RP Header | `1.0.5` (`[1, 0, 5]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
+| `packs/durability-viewer/rp` | RP `resources` Module | `1.0.5` (`[1, 0, 5]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
 | `packs/fast-loading-screen/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `4b9fe4ee-4cbd-4515-be3c-e28131d26028` |
 | `packs/fast-loading-screen/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `8fb4ec92-4b57-456f-a34e-6e4b57411267` |
-| `packs/heartbar/bp` | BP Header | `0.6.6` (`[0, 6, 6]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
-| `packs/heartbar/bp` | BP `data` Module | `0.6.6` (`[0, 6, 6]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
-| `packs/heartbar/bp` | BP `script` Module | `0.6.6` (`[0, 6, 6]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
-| `packs/heartbar/rp` | RP Header | `0.6.6` (`[0, 6, 6]`) | `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` |
-| `packs/heartbar/rp` | RP `resources` Module | `0.6.6` (`[0, 6, 6]`) | `be48bf5f-187a-4cca-ba0f-5cf9269ebf33` |
-| `packs/java-saturation/bp` | BP Header | `1.1.4` (`[1, 1, 4]`) | `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` |
-| `packs/java-saturation/bp` | BP `script` Module | `1.1.4` (`[1, 1, 4]`) | `a19c3f57-6e24-4d18-b7c2-93f8a5d1e642` |
-| `packs/java-saturation/bp` | BP `data` Module | `1.1.4` (`[1, 1, 4]`) | `e58b2c94-7f36-41a9-9c2d-6b8e4f17a3c5` |
-| `packs/java-saturation/rp` | RP Header | `1.1.4` (`[1, 1, 4]`) | `b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603` |
-| `packs/java-saturation/rp` | RP `resources` Module | `1.1.4` (`[1, 1, 4]`) | `d4a8c1e6-2f79-4b3a-8e5d-97c3b6f0a214` |
+| `packs/gallium/bp` | BP Header | `1.0.0` (`[1, 0, 0]`) | `42d2f0cd-f1eb-40d8-a441-e41aa4a54d38` |
+| `packs/gallium/bp` | BP `script` Module | `1.0.0` (`[1, 0, 0]`) | `0ad10fbe-b716-44a1-a8bb-1562e03a70cb` |
+| `packs/gallium/rp` | RP Header | `1.0.0` (`[1, 0, 0]`) | `7d697b45-ba43-40a9-b3db-0ee0b87b5b1f` |
+| `packs/gallium/rp` | RP `resources` Module | `1.0.0` (`[1, 0, 0]`) | `dd99a5a3-6940-45dc-8882-a0fd0eb7e189` |
+| `packs/heartbar/bp` | BP Header | `0.6.7` (`[0, 6, 7]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
+| `packs/heartbar/bp` | BP `data` Module | `0.6.7` (`[0, 6, 7]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
+| `packs/heartbar/bp` | BP `script` Module | `0.6.7` (`[0, 6, 7]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
+| `packs/heartbar/rp` | RP Header | `0.6.7` (`[0, 6, 7]`) | `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` |
+| `packs/heartbar/rp` | RP `resources` Module | `0.6.7` (`[0, 6, 7]`) | `be48bf5f-187a-4cca-ba0f-5cf9269ebf33` |
+| `packs/java-saturation/bp` | BP Header | `1.1.5` (`[1, 1, 5]`) | `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` |
+| `packs/java-saturation/bp` | BP `script` Module | `1.1.5` (`[1, 1, 5]`) | `a19c3f57-6e24-4d18-b7c2-93f8a5d1e642` |
+| `packs/java-saturation/bp` | BP `data` Module | `1.1.5` (`[1, 1, 5]`) | `e58b2c94-7f36-41a9-9c2d-6b8e4f17a3c5` |
+| `packs/java-saturation/rp` | RP Header | `1.1.5` (`[1, 1, 5]`) | `b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603` |
+| `packs/java-saturation/rp` | RP `resources` Module | `1.1.5` (`[1, 1, 5]`) | `d4a8c1e6-2f79-4b3a-8e5d-97c3b6f0a214` |
 | `packs/no-grief-creeper/bp` | BP Header | `1.1.2` (`[1, 1, 2]`) | `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` |
 | `packs/no-grief-creeper/bp` | BP `script` Module | `1.1.2` (`[1, 1, 2]`) | `8a4d7f1c-2b96-4e83-9d5a-6c1f8b2e47a0` |
-| `packs/reduced-visuals/bp` | BP Header | `10.7.3` (`[10, 7, 3]`) | `20d19cbc-5ae2-4eab-8053-a08cd9a689d3` |
-| `packs/reduced-visuals/bp` | BP `script` Module | `10.7.3` (`[10, 7, 3]`) | `2ab2d270-3196-4082-90de-6522e75bb2ed` |
-| `packs/reduced-visuals/rp` | RP Header | `10.7.3` (`[10, 7, 3]`) | `d94c08d0-020c-4110-b5f3-73de83ca8047` |
-| `packs/reduced-visuals/rp` | RP `resources` Module | `10.7.3` (`[10, 7, 3]`) | `4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b` |
-| `packs/server-optimizer/bp` | BP Header | `1.0.0` (`[1, 0, 0]`) | `e5dfde57-f8ea-48b4-9261-e22fa0fc0a55` |
-| `packs/server-optimizer/bp` | BP `script` Module | `1.0.0` (`[1, 0, 0]`) | `68489b17-b734-4dda-bd92-5fb2793c5720` |
-| `packs/spawn-protection/bp` | BP Header | `1.1.4` (`[1, 1, 4]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
-| `packs/spawn-protection/bp` | BP `script` Module | `1.1.4` (`[1, 1, 4]`) | `78793453-598a-4835-80a4-5df089828a30` |
-| `packs/spawn-protection/rp` | RP Header | `1.1.4` (`[1, 1, 4]`) | `8c2ac0b2-aaff-4967-be8f-90746662df37` |
-| `packs/spawn-protection/rp` | RP `resources` Module | `1.1.4` (`[1, 1, 4]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
+| `packs/spawn-protection/bp` | BP Header | `1.1.5` (`[1, 1, 5]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
+| `packs/spawn-protection/bp` | BP `script` Module | `1.1.5` (`[1, 1, 5]`) | `78793453-598a-4835-80a4-5df089828a30` |
+| `packs/spawn-protection/rp` | RP Header | `1.1.5` (`[1, 1, 5]`) | `8c2ac0b2-aaff-4967-be8f-90746662df37` |
+| `packs/spawn-protection/rp` | RP `resources` Module | `1.1.5` (`[1, 1, 5]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
 | `packs/torch-offhand/bp` | BP Header | `1.2.3` (`[1, 2, 3]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
 | `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.2.3` (`[1, 2, 3]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
-| `packs/world-border/bp` | BP Header | `1.0.2` (`[1, 0, 2]`) | `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` |
-| `packs/world-border/bp` | BP `script` Module | `1.0.2` (`[1, 0, 2]`) | `a0880f29-b152-48f7-9137-8974375c386b` |
-| `packs/world-border/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `bc81ce71-74d9-44a0-8d53-f9fd080c35ba` |
-| `packs/world-border/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `05b2482c-a200-4760-bed6-4d4e404b3030` |
+| `packs/world-border/bp` | BP Header | `1.0.3` (`[1, 0, 3]`) | `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` |
+| `packs/world-border/bp` | BP `script` Module | `1.0.3` (`[1, 0, 3]`) | `a0880f29-b152-48f7-9137-8974375c386b` |
+| `packs/world-border/rp` | RP Header | `1.0.3` (`[1, 0, 3]`) | `bc81ce71-74d9-44a0-8d53-f9fd080c35ba` |
+| `packs/world-border/rp` | RP `resources` Module | `1.0.3` (`[1, 0, 3]`) | `05b2482c-a200-4760-bed6-4d4e404b3030` |
 
 ---
 
-## Verification & Test Summary (v1.3.0 Release Prep)
+## Verification & Test Summary (v1.4.0 Gallium Unified Optimizer & Auto-Enable)
 
-- **Stage 1 - JSON / JSONC Syntax:** PASS (415 files checked, 0 errors)
-- **Stage 2 - Manifests & Localization:** PASS (19 manifests checked, 0 errors)
-- **Stage 3 - Script ESM & Imports:** PASS (64 scripts checked, 0 errors)
-- **Stage 4 - XRef, PNG & Molang:** PASS (53 PNGs, 371 asset files checked, 0 errors)
-- **Stage 5 - Unit Test Suite:** PASS (282/282 tests passed, 0 failed, 0 skipped)
-- **Stage 6 - Packaging & ZIP Readback:** PASS (13 versioned artifacts verified: `dist/anti-exploit-v1.0.0.mcpack`, `dist/better-chat-v1.0.2.mcpack`, `dist/durability-viewer-v1.0.2.mcpack`, `dist/entity-culling-v1.0.1.mcaddon`, `dist/fast-loading-screen-v1.0.2.mcpack`, `dist/heartbar-v0.6.6.mcaddon`, `dist/java-saturation-v1.1.4.mcaddon`, `dist/no-grief-creeper-v1.1.2.mcpack`, `dist/reduced-visuals-v10.7.3.mcaddon`, `dist/server-optimizer-v1.0.0.mcpack`, `dist/spawn-protection-v1.1.3.mcaddon`, `dist/torch-offhand-v1.2.3.mcpack`, `dist/world-border-v1.0.1.mcaddon`)
-- **Release Generator (`npm run release:prepare -- --tag v1.3.0`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [v1.3.0]`; 13/13 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
+- **Stage 1 - JSON / JSONC Syntax:** PASS (405 files checked, 0 errors)
+- **Stage 2 - Manifests & Localization:** PASS (16 manifests checked, 0 errors)
+- **Stage 3 - Script ESM & Imports:** PASS (62 scripts checked, 0 errors)
+- **Stage 4 - XRef, PNG & Molang:** PASS (59 PNGs, 368 asset files checked, 0 errors)
+- **Stage 5 - Unit Test Suite:** PASS (247/247 tests passed, 0 failed, 0 skipped)
+- **Stage 6 - Packaging & ZIP Readback:** PASS (10 versioned artifacts verified: `dist/anti-exploit-v1.0.0.mcpack`, `dist/durability-viewer-v1.0.5.mcaddon`, `dist/fast-loading-screen-v1.0.2.mcpack`, `dist/gallium-v1.0.0.mcaddon`, `dist/heartbar-v0.6.7.mcaddon`, `dist/java-saturation-v1.1.5.mcaddon`, `dist/no-grief-creeper-v1.1.2.mcpack`, `dist/spawn-protection-v1.1.5.mcaddon`, `dist/torch-offhand-v1.2.3.mcpack`, `dist/world-border-v1.0.3.mcaddon`)
+- **Release Generator (`npm run release:prepare -- --tag v1.4.0`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [v1.4.0]`; 10/10 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)

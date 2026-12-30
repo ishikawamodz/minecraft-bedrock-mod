@@ -103,6 +103,7 @@ function buildValidV2Heartbar(packsDir) {
           { module_name: "@minecraft/server", version: "2.0.0" },
           { uuid: rpHeaderUuid, version: [0, 1, 0] },
         ],
+        metadata: { authors: ["ishikawamodz"], product_type: "addon" },
       },
       null,
       2,
@@ -142,7 +143,9 @@ function buildValidV2Heartbar(packsDir) {
           min_engine_version: [1, 21, 120],
         },
         modules: [{ type: "resources", uuid: rpResUuid, version: [0, 1, 0] }],
+        dependencies: [{ uuid: bpHeaderUuid, version: [0, 1, 0] }],
         capabilities: ["pbr"],
+        metadata: { authors: ["ishikawamodz"], product_type: "addon" },
       },
       null,
       2,
@@ -232,10 +235,10 @@ describe("Manifest verifier", () => {
       const packsDir = path.join(tmp, "packs");
       buildValidV2Heartbar(packsDir);
 
-      // Add a format_version 3 RP under packs/reduced-visuals/rp
+      // Add a format_version 3 RP under packs/gallium/rp
       writeFile(
         packsDir,
-        "reduced-visuals/rp/manifest.json",
+        "gallium/rp/manifest.json",
         JSON.stringify(
           {
             format_version: 3,
@@ -254,16 +257,17 @@ describe("Manifest verifier", () => {
               },
             ],
             capabilities: ["pbr"],
+            metadata: { product_type: "addon" },
           },
           null,
           2,
         ),
       );
-      writeFile(packsDir, "reduced-visuals/rp/texts/languages.json", '["en_US"]\n');
+      writeFile(packsDir, "gallium/rp/texts/languages.json", '["en_US"]\n');
       writeFile(
         packsDir,
-        "reduced-visuals/rp/texts/en_US.lang",
-        "pack.name=Reduced Visuals V3 RP v1.2.3\npack.description=Format version 3 SemVer RP\n",
+        "gallium/rp/texts/en_US.lang",
+        "pack.name=Gallium V3 RP v1.2.3\npack.description=Format version 3 SemVer RP\n",
       );
 
       // Add an empty placeholder pack folder to ensure it is cleanly ignored
@@ -305,6 +309,7 @@ describe("Manifest verifier", () => {
                 },
               ],
               dependencies: [{ module_name: "@minecraft/server", version: "2.1.0" }],
+              metadata: { product_type: "addon" },
             },
             null,
             2,
@@ -398,6 +403,7 @@ describe("Manifest verifier", () => {
               },
             ],
             dependencies: [{ module_name: "@minecraft/server", version: "2.12.0" }],
+            metadata: { product_type: "addon" },
           },
           null,
           2,
@@ -533,19 +539,64 @@ describe("Manifest verifier", () => {
     }
   });
 
-  it("rejects circular RP -> BP UUID dependency", () => {
+  it("requires mutual RP -> BP dependency on paired packs and rejects missing product_type, self-deps, cross-pack cycles, and stray standalone UUID deps", () => {
     const tmp = makeTempDir();
     try {
       const packsDir = path.join(tmp, "packs");
       const ids = buildValidV2Heartbar(packsDir);
+
+      // 1. Missing mutual RP -> BP dependency fails
       const rpManifestPath = path.join(packsDir, "heartbar/rp/manifest.json");
       const rpManifest = JSON.parse(fs.readFileSync(rpManifestPath, "utf8"));
+      delete rpManifest.dependencies;
+      fs.writeFileSync(rpManifestPath, JSON.stringify(rpManifest, null, 2));
+      let res = checkManifests(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /sibling RP must declare mutual dependency/i.test(e)));
+
+      // 2. Missing metadata.product_type === "addon" fails
       rpManifest.dependencies = [{ uuid: ids.bpHeaderUuid, version: [0, 1, 0] }];
+      delete rpManifest.metadata;
+      fs.writeFileSync(rpManifestPath, JSON.stringify(rpManifest, null, 2));
+      res = checkManifests(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /product_type.*addon/i.test(e)));
+
+      // Restore valid RP
+      rpManifest.metadata = { authors: ["ishikawamodz"], product_type: "addon" };
       fs.writeFileSync(rpManifestPath, JSON.stringify(rpManifest, null, 2));
 
-      const res = checkManifests(packsDir);
+      // 3. Self UUID dependency fails
+      const standaloneUuid = crypto.randomUUID();
+      writeFile(
+        packsDir,
+        "torch-offhand/bp/manifest.json",
+        JSON.stringify({
+          format_version: 2,
+          header: {
+            name: "pack.name",
+            description: "pack.description",
+            uuid: standaloneUuid,
+            version: [1, 0, 0],
+            min_engine_version: [1, 21, 120],
+          },
+          modules: [
+            { type: "script", language: "javascript", uuid: crypto.randomUUID(), entry: "scripts/main.js", version: [1, 0, 0] },
+          ],
+          dependencies: [
+            { module_name: "@minecraft/server", version: "2.0.0" },
+            { uuid: standaloneUuid, version: [1, 0, 0] },
+          ],
+          metadata: { product_type: "addon" },
+        }),
+      );
+      writeFile(packsDir, "torch-offhand/bp/texts/languages.json", '["en_US"]\n');
+      writeFile(packsDir, "torch-offhand/bp/texts/en_US.lang", "pack.name=Torch v1.0.0\npack.description=Test\n");
+      writeFile(packsDir, "torch-offhand/bp/scripts/main.js", "export const ok = true;\n");
+      res = checkManifests(packsDir);
       assert.equal(res.ok, false);
-      assert.ok(res.errors.some((e) => /circular UUID dependency/i.test(e)));
+      assert.ok(res.errors.some((e) => /self UUID dependency/i.test(e)));
+      assert.ok(res.errors.some((e) => /standalone pack must not declare UUID dependencies/i.test(e)));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -676,6 +727,7 @@ describe("Manifest verifier", () => {
       const rpManifest = JSON.parse(fs.readFileSync(rpManifestPath, "utf8"));
       rpManifest.header.version = [2, 3, 4];
       rpManifest.modules[0].version = [2, 3, 4];
+      rpManifest.dependencies[0].version = [2, 3, 4];
       fs.writeFileSync(rpManifestPath, JSON.stringify(rpManifest, null, 2));
       writeFile(packsDir, "heartbar/rp/texts/en_US.lang", "pack.name=HeartBar RP v2.3.4\npack.description=Test RP\n");
 
@@ -1293,21 +1345,21 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
     }
   });
 
-  it("enforces allowVanillaParticles policy (allows minecraft:* in reduced-visuals, rejects in heartbar)", () => {
+  it("enforces allowVanillaParticles policy (allows minecraft:* in gallium, rejects in heartbar)", () => {
     const tmp = makeTempDir();
     try {
       const packsDir = path.join(tmp, "packs");
       buildValidV2Heartbar(packsDir);
 
-      // Valid minecraft:* particle override in reduced-visuals
+      // Valid minecraft:* particle override in gallium
       writeFile(
         packsDir,
-        "reduced-visuals/rp/manifest.json",
+        "gallium/rp/manifest.json",
         JSON.stringify(
           {
             format_version: 2,
             header: {
-              name: "Reduced Visuals RP",
+              name: "Gallium RP",
               description: "Vanilla particle override test",
               uuid: crypto.randomUUID(),
               version: [1, 0, 0],
@@ -1315,6 +1367,7 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
             },
             modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
             capabilities: ["pbr"],
+            metadata: { product_type: "addon" },
           },
           null,
           2,
@@ -1322,7 +1375,7 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
       );
       writeFile(
         packsDir,
-        "reduced-visuals/rp/particles/explosion.particle.json",
+        "gallium/rp/particles/explosion.particle.json",
         JSON.stringify({
           format_version: "1.10.0",
           particle_effect: {
@@ -1370,7 +1423,7 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
     }
   });
 
-  it("allows built-in vanilla textures/* in reduced-visuals while rejecting missing local particle textures in heartbar", () => {
+  it("allows built-in vanilla textures/* in gallium while rejecting missing local particle textures in heartbar", () => {
     const tmp = makeTempDir();
     try {
       const packsDir = path.join(tmp, "packs");
@@ -1378,28 +1431,29 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
 
       writeFile(
         packsDir,
-        "reduced-visuals/rp/manifest.json",
+        "gallium/rp/manifest.json",
         JSON.stringify(
           {
             format_version: 2,
             header: {
-              name: "Reduced Visuals RP",
+              name: "Gallium RP",
               description: "Vanilla particle texture test",
               uuid: crypto.randomUUID(),
-              version: [10, 4, 0],
+              version: [1, 0, 0],
               min_engine_version: [1, 21, 120],
             },
-            modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [10, 4, 0] }],
+            modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
             capabilities: ["pbr"],
+            metadata: { product_type: "addon" },
           },
           null,
           2,
         ),
       );
-      writeFile(packsDir, "reduced-visuals/rp/textures/textures_list.json", JSON.stringify([]));
+      writeFile(packsDir, "gallium/rp/textures/textures_list.json", JSON.stringify([]));
       writeFile(
         packsDir,
-        "reduced-visuals/rp/particles/poplar_leaf.json",
+        "gallium/rp/particles/poplar_leaf.json",
         JSON.stringify({
           format_version: "1.10.0",
           particle_effect: {
@@ -1416,7 +1470,7 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
       );
       writeFile(
         packsDir,
-        "reduced-visuals/rp/particles/web_particle.json",
+        "gallium/rp/particles/web_particle.json",
         JSON.stringify({
           format_version: "1.26.10",
           particle_effect: {
@@ -1433,7 +1487,7 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
       );
       writeFile(
         packsDir,
-        "reduced-visuals/rp/particles/flame_atlas.json",
+        "gallium/rp/particles/flame_atlas.json",
         JSON.stringify({
           format_version: "1.26.10",
           particle_effect: {
@@ -1487,12 +1541,12 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
       const packsDir = path.join(tmp, "packs");
       writeFile(
         packsDir,
-        "reduced-visuals/rp/manifest.json",
+        "gallium/rp/manifest.json",
         JSON.stringify(
           {
             format_version: 2,
             header: {
-              name: "Reduced Visuals RP",
+              name: "Gallium RP",
               description: "Dead shader/material test",
               uuid: crypto.randomUUID(),
               version: [1, 0, 0],
@@ -1500,15 +1554,16 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
             },
             modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
             capabilities: ["pbr"],
+            metadata: { product_type: "addon" },
           },
           null,
           2,
         ),
       );
-      writeFile(packsDir, "reduced-visuals/rp/shaders/glsl/renderchunk.fragment", "// legacy glsl\n");
+      writeFile(packsDir, "gallium/rp/shaders/glsl/renderchunk.fragment", "// legacy glsl\n");
       writeFile(
         packsDir,
-        "reduced-visuals/rp/materials/particles.material",
+        "gallium/rp/materials/particles.material",
         JSON.stringify({ materials: { version: "1.0.0" } }),
       );
 
@@ -1841,6 +1896,7 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
               },
             ],
             capabilities: ["pbr"],
+            metadata: { product_type: "addon" },
           },
           null,
           2,
@@ -1891,13 +1947,13 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
     }
   });
 
-  it("allows valid non-player vanilla RP entities, attachables, and local ishiec animation refs under entity-culling policy", () => {
+  it("allows valid non-player vanilla RP entities, attachables, and local ishiga animation refs under gallium policy", () => {
     const tmp = makeTempDir();
     try {
       const packsDir = path.join(tmp, "packs");
       writeFile(
         packsDir,
-        "entity-culling/rp/manifest.json",
+        "gallium/rp/manifest.json",
         JSON.stringify({
           format_version: 2,
           header: {
@@ -1909,15 +1965,16 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
           },
           modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
           capabilities: ["pbr"],
+          metadata: { product_type: "addon" },
         }),
       );
       writeFile(
         packsDir,
-        "entity-culling/rp/animation_controllers/motions.json",
+        "gallium/rp/animation_controllers/motions.json",
         JSON.stringify({
           format_version: "1.10.0",
           animation_controllers: {
-            "controller.animation.ishiec.zombie": {
+            "controller.animation.ishiga.zombie": {
               initial_state: "default",
               states: { default: { animations: ["move"] } },
             },
@@ -1926,20 +1983,20 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
       );
       writeFile(
         packsDir,
-        "entity-culling/rp/animations/lease.animation.json",
+        "gallium/rp/animations/lease.animation.json",
         JSON.stringify({
           format_version: "1.10.0",
           animations: {
-            "animation.ishiec.show": {
+            "animation.ishiga.show": {
               animation_length: 0.05,
-              timeline: { "0.0": "v.ishiec_hide_until = 0; v.ishiec_hide_at = 0;" },
+              timeline: { "0.0": "v.tdt_hide_until = 0; v.tdt_hide_at = 0;" },
             },
           },
         }),
       );
       writeFile(
         packsDir,
-        "entity-culling/rp/entity/zombie.entity.json",
+        "gallium/rp/entity/zombie.entity.json",
         JSON.stringify({
           format_version: "1.10.0",
           "minecraft:client_entity": {
@@ -1950,28 +2007,28 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
               geometry: { default: "geometry.zombie.v1.8" },
               animations: {
                 move: "animation.zombie.move",
-                ishiec_motions: "controller.animation.ishiec.zombie",
+                tdt_motions: "controller.animation.ishiga.zombie",
               },
               scripts: {
-                pre_animation: ["v.ishiec_gone = q.distance_from_camera > 209;"],
-                animate: [{ ishiec_motions: "!v.ishiec_gone" }],
-                scale: "v.ishiec_gone ? 0 : (1)",
+                pre_animation: ["v.tdt_gone = q.distance_from_camera > 209;"],
+                animate: [{ tdt_motions: "!v.tdt_gone" }],
+                scale: "v.tdt_gone ? 0 : (1)",
               },
-              render_controllers: [{ "controller.render.zombie": "!v.ishiec_gone" }],
+              render_controllers: [{ "controller.render.zombie": "!v.tdt_gone" }],
             },
           },
         }),
       );
       writeFile(
         packsDir,
-        "entity-culling/rp/attachables/shield.entity.json",
+        "gallium/rp/attachables/shield.entity.json",
         JSON.stringify({
           format_version: "1.10.0",
           "minecraft:attachable": {
             description: {
               identifier: "minecraft:shield",
               render_controllers: [
-                { "controller.render.shield": "!(c.owning_entity -> v.ishiec_lod)" },
+                { "controller.render.shield": "!(c.owning_entity -> v.tdt_gone)" },
               ],
             },
           },
@@ -1991,7 +2048,7 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
       const packsDir = path.join(tmp, "packs");
       writeFile(
         packsDir,
-        "entity-culling/rp/manifest.json",
+        "gallium/rp/manifest.json",
         JSON.stringify({
           format_version: 2,
           header: {
@@ -2003,11 +2060,12 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
           },
           modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
           capabilities: ["pbr"],
+          metadata: { product_type: "addon" },
         }),
       );
       writeFile(
         packsDir,
-        "entity-culling/rp/entity/player.entity.json",
+        "gallium/rp/entity/player.entity.json",
         JSON.stringify({
           format_version: "1.10.0",
           "minecraft:client_entity": {
@@ -2017,7 +2075,7 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
       );
       writeFile(
         packsDir,
-        "entity-culling/rp/entity/disguised_player.entity.json",
+        "gallium/rp/entity/disguised_player.entity.json",
         JSON.stringify({
           format_version: "1.10.0",
           "minecraft:client_entity": {
@@ -2035,13 +2093,13 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
     }
   });
 
-  it("rejects broken custom pack animation.ishiec.* / controller.animation.ishiec.* refs in entity-culling", () => {
+  it("rejects broken custom pack animation.ishiga.* / controller.animation.ishiga.* refs in gallium", () => {
     const tmp = makeTempDir();
     try {
       const packsDir = path.join(tmp, "packs");
       writeFile(
         packsDir,
-        "entity-culling/rp/manifest.json",
+        "gallium/rp/manifest.json",
         JSON.stringify({
           format_version: 2,
           header: {
@@ -2053,19 +2111,20 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
           },
           modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
           capabilities: ["pbr"],
+          metadata: { product_type: "addon" },
         }),
       );
       writeFile(
         packsDir,
-        "entity-culling/rp/entity/zombie.entity.json",
+        "gallium/rp/entity/zombie.entity.json",
         JSON.stringify({
           format_version: "1.10.0",
           "minecraft:client_entity": {
             description: {
               identifier: "minecraft:zombie",
               animations: {
-                ishiec_motions: "controller.animation.ishiec.missing_typo",
-                lease: "animation.ishiec.missing_show",
+                tdt_motions: "controller.animation.ishiga.missing_typo",
+                lease: "animation.ishiga.missing_show",
               },
             },
           },
@@ -2074,18 +2133,18 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
 
       const res = checkXref(packsDir);
       assert.equal(res.ok, false);
-      assert.ok(res.errors.some((e) => /controller\.animation\.ishiec\.missing_typo/i.test(e)));
-      assert.ok(res.errors.some((e) => /animation\.ishiec\.missing_show/i.test(e)));
+      assert.ok(res.errors.some((e) => /controller\.animation\.ishiga\.missing_typo/i.test(e)));
+      assert.ok(res.errors.some((e) => /animation\.ishiga\.missing_show/i.test(e)));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 
-  it("still rejects vanilla minecraft:* entities and attachables in reduced-visuals and other packs", () => {
+  it("still rejects vanilla minecraft:* entities and attachables in spawn-protection and heartbar", () => {
     const tmp = makeTempDir();
     try {
       const packsDir = path.join(tmp, "packs");
-      for (const slug of ["reduced-visuals", "heartbar"]) {
+      for (const slug of ["spawn-protection", "heartbar"]) {
         writeFile(
           packsDir,
           `${slug}/rp/manifest.json`,
@@ -2100,6 +2159,7 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
             },
             modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
             capabilities: ["pbr"],
+            metadata: { product_type: "addon" },
           }),
         );
         writeFile(
@@ -2126,8 +2186,8 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
 
       const res = checkXref(packsDir);
       assert.equal(res.ok, false);
-      assert.ok(res.errors.some((e) => /reduced-visuals.*minecraft:zombie.*forbidden/i.test(e)));
-      assert.ok(res.errors.some((e) => /reduced-visuals.*minecraft:shield.*forbidden/i.test(e)));
+      assert.ok(res.errors.some((e) => /spawn-protection.*minecraft:zombie.*forbidden/i.test(e)));
+      assert.ok(res.errors.some((e) => /spawn-protection.*minecraft:shield.*forbidden/i.test(e)));
       assert.ok(res.errors.some((e) => /heartbar.*minecraft:zombie.*forbidden/i.test(e)));
       assert.ok(res.errors.some((e) => /heartbar.*minecraft:shield.*forbidden/i.test(e)));
     } finally {
@@ -2141,27 +2201,28 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
       const packsDir = path.join(tmp, "packs");
       writeFile(
         packsDir,
-        "reduced-visuals/rp/manifest.json",
+        "gallium/rp/manifest.json",
         JSON.stringify({
           format_version: 2,
           header: {
             name: "pack.name",
             description: "pack.description",
             uuid: crypto.randomUUID(),
-            version: [10, 7, 3],
+            version: [1, 0, 0],
             min_engine_version: [1, 21, 120],
           },
-          modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [10, 7, 3] }],
+          modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
           capabilities: ["pbr"],
+          metadata: { product_type: "addon" },
         }),
       );
       writeFile(
         packsDir,
-        "reduced-visuals/rp/fogs/clearer_overworld.json",
+        "gallium/rp/fogs/clearer_overworld.json",
         JSON.stringify({
           format_version: "1.16.100",
           "minecraft:fog_settings": {
-            description: { identifier: "ishirv:clearer_overworld" },
+            description: { identifier: "ishiga:clearer_overworld" },
             distance: {
               air: { fog_start: 0.95, fog_end: 1.15, fog_color: "#ABD2FF", render_distance_type: "render" },
             },
@@ -2174,7 +2235,7 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
 
       writeFile(
         packsDir,
-        "reduced-visuals/rp/fogs/bad_vanilla.json",
+        "gallium/rp/fogs/bad_vanilla.json",
         JSON.stringify({
           format_version: "1.16.100",
           "minecraft:fog_settings": {

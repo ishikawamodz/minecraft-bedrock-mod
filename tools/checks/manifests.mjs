@@ -319,6 +319,18 @@ export function checkManifests(packsDir) {
       }
     }
 
+    // Require achievement-safe metadata.product_type === "addon" on every manifest
+    if (
+      !manifest.metadata ||
+      typeof manifest.metadata !== "object" ||
+      Array.isArray(manifest.metadata) ||
+      manifest.metadata.product_type !== "addon"
+    ) {
+      errors.push(
+        `${manifestPath}: manifest must include "metadata": { "product_type": "addon" }`,
+      );
+    }
+
     const isRp = moduleTypes.has("resources");
     const isBp = moduleTypes.has("data") || moduleTypes.has("script");
 
@@ -502,7 +514,7 @@ export function checkManifests(packsDir) {
     }
   }
 
-  // Second pass: BP <-> RP dependency UUID & version parity + dependency graph construction
+  // Second pass: BP <-> RP mutual dependency UUID & version parity + dependency graph construction
   const packsByParent = new Map();
   const uuidEdges = new Map(); // headerUuid -> Set<depUuid>
 
@@ -518,6 +530,12 @@ export function checkManifests(packsDir) {
 
     for (const dep of pack.dependencies) {
       if (dep.kind !== "uuid") {
+        continue;
+      }
+      if (pack.headerUuid && dep.uuid === pack.headerUuid) {
+        errors.push(
+          `${pack.manifestPath}: self UUID dependency detected ("${dep.uuid}")`,
+        );
         continue;
       }
       const target = headerByUuid.get(dep.uuid);
@@ -538,7 +556,17 @@ export function checkManifests(packsDir) {
     }
   }
 
-  // Detect any circular UUID dependencies (self-loops, A <-> B, or longer cycles)
+  // Build set of valid mutual sibling BP <-> RP pairs so cycle detection allows ONLY sibling BP <-> RP pairs
+  const validSiblingPairs = new Set();
+  for (const siblings of packsByParent.values()) {
+    const bp = siblings.find((p) => p.folderName === "bp" && p.isBp);
+    const rp = siblings.find((p) => p.folderName === "rp" && p.isRp);
+    if (bp && rp && bp.headerUuid && rp.headerUuid) {
+      validSiblingPairs.add([bp.headerUuid, rp.headerUuid].sort().join("|"));
+    }
+  }
+
+  // Detect any cross-pack circular UUID dependencies (allowing ONLY sibling BP <-> RP pairs)
   const visitState = new Map(); // uuid -> 0 (unvisited) | 1 (visiting) | 2 (visited)
   const activeStack = [];
   const reportedCycles = new Set();
@@ -555,6 +583,9 @@ export function checkManifests(packsDir) {
           const cycleStart = activeStack.indexOf(nextUuid);
           const cycleNodes = activeStack.slice(cycleStart);
           const canonicalKey = [...cycleNodes].sort().join("|");
+          if (cycleNodes.length === 2 && validSiblingPairs.has(canonicalKey)) {
+            continue;
+          }
           if (!reportedCycles.has(canonicalKey)) {
             reportedCycles.add(canonicalKey);
             const sourcePack = headerByUuid.get(uuid);
@@ -579,32 +610,40 @@ export function checkManifests(packsDir) {
     }
   }
 
-  // Verify sibling bp/ + rp/ pairs link properly (BP -> RP, never RP -> BP) and stay in lockstep version
+  // Verify sibling bp/ + rp/ pairs link mutually in lockstep (BP <-> RP), and standalone packs have zero UUID dependencies
   for (const siblings of packsByParent.values()) {
     const bp = siblings.find((p) => p.folderName === "bp" && p.isBp);
     const rp = siblings.find((p) => p.folderName === "rp" && p.isRp);
-    if (bp && rp && bp.versionTriple && rp.versionTriple) {
-      if (compareVersionTriples(bp.versionTriple, rp.versionTriple) !== 0) {
-        errors.push(
-          `${bp.manifestPath}: paired BP/RP header.version must match in lockstep (BP is ${bp.versionTriple.join(".")}, sibling RP ${rp.manifestPath} is ${rp.versionTriple.join(".")})`,
-        );
-      }
-    }
-    if (bp && rp && rp.headerUuid) {
-      const rpDep = bp.dependencies.find((d) => d.kind === "uuid" && d.uuid === rp.headerUuid);
-      if (!rpDep) {
-        errors.push(
-          `${bp.manifestPath}: sibling BP must declare dependency on sibling RP UUID "${rp.headerUuid}"`,
-        );
-      }
-    }
-    if (bp && rp && bp.headerUuid) {
-      const reverseDep = rp.dependencies.find((d) => d.kind === "uuid" && d.uuid === bp.headerUuid);
-      if (reverseDep) {
-        const pairKey = [bp.headerUuid, rp.headerUuid].filter(Boolean).sort().join("|");
-        if (!reportedCycles.has(pairKey)) {
+    if (bp && rp) {
+      if (bp.versionTriple && rp.versionTriple) {
+        if (compareVersionTriples(bp.versionTriple, rp.versionTriple) !== 0) {
           errors.push(
-            `${rp.manifestPath}: sibling RP must not declare circular UUID dependency on sibling BP UUID "${bp.headerUuid}"`,
+            `${bp.manifestPath}: paired BP/RP header.version must match in lockstep (BP is ${bp.versionTriple.join(".")}, sibling RP ${rp.manifestPath} is ${rp.versionTriple.join(".")})`,
+          );
+        }
+      }
+      if (rp.headerUuid) {
+        const rpDep = bp.dependencies.find((d) => d.kind === "uuid" && d.uuid === rp.headerUuid);
+        if (!rpDep) {
+          errors.push(
+            `${bp.manifestPath}: sibling BP must declare dependency on sibling RP UUID "${rp.headerUuid}"`,
+          );
+        }
+      }
+      if (bp.headerUuid) {
+        const bpDep = rp.dependencies.find((d) => d.kind === "uuid" && d.uuid === bp.headerUuid);
+        if (!bpDep) {
+          errors.push(
+            `${rp.manifestPath}: sibling RP must declare mutual dependency on sibling BP UUID "${bp.headerUuid}"`,
+          );
+        }
+      }
+    } else {
+      for (const standalone of siblings) {
+        const strayUuidDeps = standalone.dependencies.filter((d) => d.kind === "uuid");
+        if (strayUuidDeps.length > 0) {
+          errors.push(
+            `${standalone.manifestPath}: standalone pack must not declare UUID dependencies (${strayUuidDeps.map((d) => d.uuid).join(", ")})`,
           );
         }
       }

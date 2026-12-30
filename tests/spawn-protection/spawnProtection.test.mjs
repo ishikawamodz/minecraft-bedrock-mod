@@ -1164,20 +1164,22 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     const [major, minor] = serverDep.version.split(".").map(Number);
     assert.ok(major > 2 || (major === 2 && minor >= 6), `Expected >= 2.6.0, got ${serverDep.version}`);
 
-    assert.deepEqual(bpManifest.header.version, [1, 1, 4]);
-    assert.deepEqual(bpManifest.modules[0].version, [1, 1, 4]);
+    assert.deepEqual(bpManifest.header.version, [1, 1, 5]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 1, 5]);
 
     const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
     assert.ok(rpDep, "BP must depend on paired RP header UUID");
-    assert.deepEqual(rpDep.version, [1, 1, 4]);
+    assert.deepEqual(rpDep.version, [1, 1, 5]);
 
     assert.equal(rpManifest.format_version, 2);
-    assert.deepEqual(rpManifest.header.version, [1, 1, 4]);
+    assert.deepEqual(rpManifest.header.version, [1, 1, 5]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest.header, false);
     assert.equal("pack_scope" in rpManifest, false);
-    assert.equal(rpManifest.dependencies, undefined, "RP must not declare circular RP -> BP dependency");
+    const bpDep = rpManifest.dependencies.find((d) => d.uuid === bpManifest.header.uuid);
+    assert.ok(bpDep, "RP must declare mutual RP -> BP dependency");
+    assert.deepEqual(bpDep.version, [1, 1, 5]);
 
     const commandsSrc = fs.readFileSync(
       path.join(PACK_BP_DIR, "scripts/runtime/commands.js"),

@@ -64,21 +64,19 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     assert.equal(buildSha256Sums([]), "");
   });
 
-  it("collectPackMetadata and expectedArtifactNames match all 12 live first-party packs with versioned filenames", () => {
+  it("collectPackMetadata and expectedArtifactNames match all 10 live first-party packs with versioned filenames", () => {
     const records = collectPackMetadata(LIVE_PACKS_DIR);
-    assert.equal(records.length, 12);
+    assert.equal(records.length, 10);
     assert.deepEqual(
       records.map((r) => r.slug),
       [
         "anti-exploit",
         "durability-viewer",
-        "entity-culling",
         "fast-loading-screen",
+        "gallium",
         "heartbar",
         "java-saturation",
         "no-grief-creeper",
-        "reduced-visuals",
-        "server-optimizer",
         "spawn-protection",
         "torch-offhand",
         "world-border",
@@ -96,24 +94,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("durability-viewer").bp, {
       uuid: "79b58a5a-528b-4d7a-a43a-2fc8e29ef399",
-      version: [1, 0, 4],
-      versionString: "1.0.4",
+      version: [1, 0, 5],
+      versionString: "1.0.5",
     });
     assert.deepEqual(bySlug.get("durability-viewer").rp, {
       uuid: "f2a1f36c-53ff-42ee-88e3-0a212df4888f",
-      version: [1, 0, 4],
-      versionString: "1.0.4",
-    });
-
-    assert.deepEqual(bySlug.get("entity-culling").bp, {
-      uuid: "4b94719f-1863-458e-a70d-c5040cf36b21",
-      version: [1, 0, 1],
-      versionString: "1.0.1",
-    });
-    assert.deepEqual(bySlug.get("entity-culling").rp, {
-      uuid: "9b6c2619-7b07-4bfc-bed7-244e016421b3",
-      version: [1, 0, 1],
-      versionString: "1.0.1",
+      version: [1, 0, 5],
+      versionString: "1.0.5",
     });
 
     assert.equal(bySlug.get("fast-loading-screen").bp, null);
@@ -123,26 +110,37 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       versionString: "1.0.2",
     });
 
+    assert.deepEqual(bySlug.get("gallium").bp, {
+      uuid: "42d2f0cd-f1eb-40d8-a441-e41aa4a54d38",
+      version: [1, 0, 0],
+      versionString: "1.0.0",
+    });
+    assert.deepEqual(bySlug.get("gallium").rp, {
+      uuid: "7d697b45-ba43-40a9-b3db-0ee0b87b5b1f",
+      version: [1, 0, 0],
+      versionString: "1.0.0",
+    });
+
     assert.deepEqual(bySlug.get("heartbar").bp, {
       uuid: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
-      version: [0, 6, 6],
-      versionString: "0.6.6",
+      version: [0, 6, 7],
+      versionString: "0.6.7",
     });
     assert.deepEqual(bySlug.get("heartbar").rp, {
       uuid: "7dbb50a4-abc2-4d44-8c4a-4d6e738895a6",
-      version: [0, 6, 6],
-      versionString: "0.6.6",
+      version: [0, 6, 7],
+      versionString: "0.6.7",
     });
 
     assert.deepEqual(bySlug.get("java-saturation").bp, {
       uuid: "6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08",
-      version: [1, 1, 4],
-      versionString: "1.1.4",
+      version: [1, 1, 5],
+      versionString: "1.1.5",
     });
     assert.deepEqual(bySlug.get("java-saturation").rp, {
       uuid: "b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603",
-      version: [1, 1, 4],
-      versionString: "1.1.4",
+      version: [1, 1, 5],
+      versionString: "1.1.5",
     });
 
     assert.deepEqual(bySlug.get("no-grief-creeper").bp, {
@@ -152,33 +150,15 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.equal(bySlug.get("no-grief-creeper").rp, null);
 
-    assert.deepEqual(bySlug.get("reduced-visuals").bp, {
-      uuid: "20d19cbc-5ae2-4eab-8053-a08cd9a689d3",
-      version: [10, 7, 3],
-      versionString: "10.7.3",
-    });
-    assert.deepEqual(bySlug.get("reduced-visuals").rp, {
-      uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      version: [10, 7, 3],
-      versionString: "10.7.3",
-    });
-
-    assert.deepEqual(bySlug.get("server-optimizer").bp, {
-      uuid: "e5dfde57-f8ea-48b4-9261-e22fa0fc0a55",
-      version: [1, 0, 0],
-      versionString: "1.0.0",
-    });
-    assert.equal(bySlug.get("server-optimizer").rp, null);
-
     assert.deepEqual(bySlug.get("spawn-protection").bp, {
       uuid: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
-      version: [1, 1, 4],
-      versionString: "1.1.4",
+      version: [1, 1, 5],
+      versionString: "1.1.5",
     });
     assert.deepEqual(bySlug.get("spawn-protection").rp, {
       uuid: "8c2ac0b2-aaff-4967-be8f-90746662df37",
-      version: [1, 1, 4],
-      versionString: "1.1.4",
+      version: [1, 1, 5],
+      versionString: "1.1.5",
     });
 
     assert.deepEqual(bySlug.get("torch-offhand").bp, {
@@ -190,29 +170,27 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("world-border").bp, {
       uuid: "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c",
-      version: [1, 0, 2],
-      versionString: "1.0.2",
+      version: [1, 0, 3],
+      versionString: "1.0.3",
     });
     assert.deepEqual(bySlug.get("world-border").rp, {
       uuid: "bc81ce71-74d9-44a0-8d53-f9fd080c35ba",
-      version: [1, 0, 2],
-      versionString: "1.0.2",
+      version: [1, 0, 3],
+      versionString: "1.0.3",
     });
 
     const expectedNames = expectedArtifactNames(records);
     assert.deepEqual(expectedNames, [
       "anti-exploit-v1.0.0.mcpack",
-      "durability-viewer-v1.0.4.mcaddon",
-      "entity-culling-v1.0.1.mcaddon",
+      "durability-viewer-v1.0.5.mcaddon",
       "fast-loading-screen-v1.0.2.mcpack",
-      "heartbar-v0.6.6.mcaddon",
-      "java-saturation-v1.1.4.mcaddon",
+      "gallium-v1.0.0.mcaddon",
+      "heartbar-v0.6.7.mcaddon",
+      "java-saturation-v1.1.5.mcaddon",
       "no-grief-creeper-v1.1.2.mcpack",
-      "reduced-visuals-v10.7.3.mcaddon",
-      "server-optimizer-v1.0.0.mcpack",
-      "spawn-protection-v1.1.4.mcaddon",
+      "spawn-protection-v1.1.5.mcaddon",
       "torch-offhand-v1.2.3.mcpack",
-      "world-border-v1.0.2.mcaddon",
+      "world-border-v1.0.3.mcaddon",
     ]);
   });
 
@@ -293,8 +271,8 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     const records = collectPackMetadata(LIVE_PACKS_DIR);
     const { worldBehaviorPacks, worldResourcePacks } = buildBdsWorldPackConfigs(records);
 
-    assert.equal(worldBehaviorPacks.length, 11);
-    assert.equal(worldResourcePacks.length, 8);
+    assert.equal(worldBehaviorPacks.length, 9);
+    assert.equal(worldResourcePacks.length, 7);
 
     for (const entry of [...worldBehaviorPacks, ...worldResourcePacks]) {
       assert.deepEqual(Object.keys(entry).sort(), ["pack_id", "version"]);
@@ -314,51 +292,43 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldBehaviorPacks[1], {
       pack_id: "79b58a5a-528b-4d7a-a43a-2fc8e29ef399",
-      version: [1, 0, 4],
+      version: [1, 0, 5],
     });
     assert.deepEqual(worldBehaviorPacks[2], {
-      pack_id: "4b94719f-1863-458e-a70d-c5040cf36b21",
-      version: [1, 0, 1],
+      pack_id: "42d2f0cd-f1eb-40d8-a441-e41aa4a54d38",
+      version: [1, 0, 0],
     });
     assert.deepEqual(worldBehaviorPacks[3], {
       pack_id: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
-      version: [0, 6, 6],
+      version: [0, 6, 7],
     });
-    assert.deepEqual(worldBehaviorPacks[7], {
-      pack_id: "e5dfde57-f8ea-48b4-9261-e22fa0fc0a55",
-      version: [1, 0, 0],
+    assert.deepEqual(worldBehaviorPacks[6], {
+      pack_id: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
+      version: [1, 1, 5],
     });
     assert.deepEqual(worldBehaviorPacks[8], {
-      pack_id: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
-      version: [1, 1, 4],
-    });
-    assert.deepEqual(worldBehaviorPacks[10], {
       pack_id: "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c",
-      version: [1, 0, 2],
+      version: [1, 0, 3],
     });
     assert.deepEqual(worldResourcePacks[0], {
       pack_id: "f2a1f36c-53ff-42ee-88e3-0a212df4888f",
-      version: [1, 0, 4],
+      version: [1, 0, 5],
     });
     assert.deepEqual(worldResourcePacks[1], {
-      pack_id: "9b6c2619-7b07-4bfc-bed7-244e016421b3",
-      version: [1, 0, 1],
-    });
-    assert.deepEqual(worldResourcePacks[2], {
       pack_id: "4b9fe4ee-4cbd-4515-be3c-e28131d26028",
       version: [1, 0, 2],
     });
+    assert.deepEqual(worldResourcePacks[2], {
+      pack_id: "7d697b45-ba43-40a9-b3db-0ee0b87b5b1f",
+      version: [1, 0, 0],
+    });
     assert.deepEqual(worldResourcePacks[5], {
-      pack_id: "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      version: [10, 7, 3],
+      pack_id: "8c2ac0b2-aaff-4967-be8f-90746662df37",
+      version: [1, 1, 5],
     });
     assert.deepEqual(worldResourcePacks[6], {
-      pack_id: "8c2ac0b2-aaff-4967-be8f-90746662df37",
-      version: [1, 1, 4],
-    });
-    assert.deepEqual(worldResourcePacks[7], {
       pack_id: "bc81ce71-74d9-44a0-8d53-f9fd080c35ba",
-      version: [1, 0, 2],
+      version: [1, 0, 3],
     });
   });
 
@@ -376,13 +346,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 });
 
 describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration", () => {
-  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md with injected changelog for exact 12 versioned archives and rejects missing or stale archives", () => {
+  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md with injected changelog for exact 10 versioned archives and rejects missing or stale archives", () => {
     const tmp = makeTempDir();
     try {
       const distDir = path.join(tmp, "dist");
       const pkg = packagePacks(LIVE_PACKS_DIR, distDir);
       assert.equal(pkg.ok, true, pkg.errors.join("\n"));
-      assert.equal(pkg.artifacts.length, 12);
+      assert.equal(pkg.artifacts.length, 10);
 
       const res = generateReleaseArtifacts({
         packsDir: LIVE_PACKS_DIR,
@@ -391,7 +361,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       });
 
       assert.equal(res.tag, "v1.1.0");
-      assert.equal(res.artifactCount, 12);
+      assert.equal(res.artifactCount, 10);
       assert.equal(fs.existsSync(res.sumsPath), true);
       assert.equal(fs.existsSync(res.notesPath), true);
       assert.ok(
@@ -410,7 +380,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
 
       // Verify every line in SHA256SUMS.txt matches actual file digest
       const sumLines = sumsText.trim().split("\n");
-      assert.equal(sumLines.length, 12);
+      assert.equal(sumLines.length, 10);
       for (const line of sumLines) {
         const match = line.match(/^([0-9a-f]{64})  (.+)$/);
         assert.ok(match, `Invalid SHA256SUMS line: ${line}`);
@@ -432,11 +402,10 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       assert.ok(notesText.includes('"pack_id": "f0efc6d1-e1b9-4005-87d0-f593ead47e32"'));
       assert.ok(notesText.includes('"pack_id": "79b58a5a-528b-4d7a-a43a-2fc8e29ef399"'));
       assert.ok(notesText.includes('"pack_id": "f2a1f36c-53ff-42ee-88e3-0a212df4888f"'));
-      assert.ok(notesText.includes('"pack_id": "4b94719f-1863-458e-a70d-c5040cf36b21"'));
-      assert.ok(notesText.includes('"pack_id": "9b6c2619-7b07-4bfc-bed7-244e016421b3"'));
+      assert.ok(notesText.includes('"pack_id": "42d2f0cd-f1eb-40d8-a441-e41aa4a54d38"'));
+      assert.ok(notesText.includes('"pack_id": "7d697b45-ba43-40a9-b3db-0ee0b87b5b1f"'));
       assert.ok(notesText.includes('"pack_id": "983ebe03-b935-4911-ad9d-ca1b8222ea68"'));
       assert.ok(notesText.includes('"pack_id": "4b9fe4ee-4cbd-4515-be3c-e28131d26028"'));
-      assert.ok(notesText.includes('"pack_id": "e5dfde57-f8ea-48b4-9261-e22fa0fc0a55"'));
       assert.ok(notesText.includes('"pack_id": "81ad2f86-e04e-4c50-8e14-399d48144ab9"'));
       assert.ok(notesText.includes('"pack_id": "8c2ac0b2-aaff-4967-be8f-90746662df37"'));
       assert.ok(notesText.includes('"pack_id": "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c"'));
@@ -506,7 +475,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       assert.equal(fs.existsSync(staleSums), false, "stale SHA256SUMS.txt must be deleted");
       assert.equal(fs.existsSync(staleNotes), false, "stale RELEASE_NOTES.md must be deleted");
       assert.equal(fs.existsSync(staleArchive), false, "stale .mcpack must be deleted");
-      assert.equal(pkg.artifacts.length, 12);
+      assert.equal(pkg.artifacts.length, 10);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -530,7 +499,7 @@ describe(".github/workflows/release.yml — workflow hygiene & security checks",
     assert.match(yaml, /npm run release:prepare/);
     assert.match(yaml, /sha256sum -c SHA256SUMS\.txt/);
     assert.match(yaml, /wc -l < dist\/SHA256SUMS\.txt/);
-    assert.match(yaml, /\$\{#assets\[@\]\} < 13/);
+    assert.match(yaml, /\$\{#assets\[@\]\} < 11/);
     assert.match(yaml, /gh release view/);
     assert.match(yaml, /gh release edit/);
     assert.match(yaml, /gh release upload/);

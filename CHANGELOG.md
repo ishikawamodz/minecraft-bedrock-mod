@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.4.0] - 2026-12-30
+
+### Added
+- **`gallium` (BP `1.0.0` / RP `1.0.0`, `gallium-v1.0.0.mcaddon`):** Consolidated `reduced-visuals`, `entity-culling`, and `server-optimizer` into a single unified Vibrant Visuals PBR optimizer (`ishiga:`, `@minecraft/server` `"2.6.0"`, co-authored with `TheDemonTuan`):
+  - **RP (`packs/gallium/rp/`):** Preserves 3 clearer `ishiga:*` Overworld/Nether/End fogs (0 MSPT), all 14 opaque fast leaf textures, 83 slowed `1.26.70.3` flipbooks, and 181 3-tier vanilla particle reductions, combined with Lightstep `1.1.0` Default's 93 non-boss `entity/*.entity.json` (full draw distances, adaptive low-FPS scaling, conditional pig saddle) and 55 uncapped `attachables/`, plus Balanced's distant leg freeze (`tdt_still` / `far > 42, < 40`, 43 non-boss `.still` animations) strictly excluding bosses (`elder_guardian`, `warden`, `wither`), Balanced's shrunk draw-distance/attachable cutoffs, single-layer villager render controllers/textures, and Lightstep particles.
+  - **BP (`packs/gallium/bp/`):** Single-scheduler unified engine sharing an `O(1)` 0-player idle guard across event-driven fogs, dupe-proof lossless item stack-packing, zero-loss XP orb clumping, Lightstep `1.1.0` Default occlusion-lease + `FACES = 12` farm pile culling (`CROWD = 0`, `[12, 48]` Helio-G99 rays/tick, 3-step transparent cap, `animation.ishiga.*`, `ishiga:hold`), lag-machine circuit breakers (piston `>= 180`/40t, explosion `> 10`/20t, 100-tick sweeps for projectiles `> 40`, plain empty vehicles `> 24`, falling blocks `> 64`, 30s Op alerts), and `/ga:tps`, `/ga:status`, `/ga:hotspots`, `/ga:toggle`, `/ga:culling`.
+
+### Changed
+- **Achievement-Safe Metadata & Mutual `BP <-> RP` Auto-Enable:** Enforced `"metadata": { "product_type": "addon" }` across all 16 manifests and lockstep mutual `BP <-> RP` UUID dependencies on all 6 paired `.mcaddon` packs (`durability-viewer` `1.0.5`, `gallium` `1.0.0`, `heartbar` `0.6.7`, `java-saturation` `1.1.5`, `spawn-protection` `1.1.5`, `world-border` `1.0.3`), keeping the 4 standalone `.mcpack` packs independent (`anti-exploit` `1.0.0`, `fast-loading-screen` `1.0.2`, `no-grief-creeper` `1.1.2`, `torch-offhand` `1.2.3`).
+- **Verification & Release Tooling:** Updated `tools/checks/manifests.mjs`, `tools/checks/xref.mjs`, `.github/workflows/release.yml` (`< 11` asset guard), and test suites for the streamlined **10 packs / 16 manifests** layout.
+
+### Removed
+- Consolidated and removed `packs/reduced-visuals/`, `packs/entity-culling/`, `packs/server-optimizer/`, and their old test directories in favor of `packs/gallium/` and `tests/gallium/`.
+
 ## [v1.3.2] - 2026-12-29
 
 ### Removed

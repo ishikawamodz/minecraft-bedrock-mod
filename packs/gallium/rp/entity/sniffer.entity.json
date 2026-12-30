@@ -1,0 +1,80 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "minecraft:sniffer",
+      "materials": {
+        "default": "sniffer"
+      },
+      "textures": {
+        "default": "textures/entity/sniffer/sniffer",
+        "baby": "textures/entity/sniffer/snifflet"
+      },
+      "scripts": {
+        "scale": "v.tdt_gone ? 0 : (query.is_baby ? (1 / 0.45) : 1.0)",
+        "pre_animation": [
+          "t.slow = q.average_frame_time(29); v.tdt_reach = math.clamp(v.tdt_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.tdt_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 192 * v.tdt_reach || (q.life_time < v.tdt_hide_until && math.abs(q.distance_from_camera - v.tdt_hide_at) < 10);",
+          "variable.moving = math.min(1.0, query.modified_move_speed * 10);"
+        ],
+        "animate": [
+          {
+            "tdt_motions": "!v.tdt_gone"
+          },
+          "sniffsniff.controller",
+          "long_sniff.controller",
+          "search.controller",
+          "dig.controller",
+          "stand_up.controller",
+          "feeling_happy.controller"
+        ],
+        "initialize": [
+          "v.tdt_reach = 1; v.tdt_gone = 0; v.tdt_hide_until = 0; v.tdt_hide_at = 0;"
+        ],
+        "variables": {
+          "variable.tdt_gone": "public"
+        }
+      },
+      "geometry": {
+        "default": "geometry.sniffer",
+        "baby": "geometry.sniffer.baby"
+      },
+      "animations": {
+        "walk": "animation.sniffer.walk",
+        "look_at_target": "animation.common.look_at_target",
+        "sniffsniff": "animation.sniffer.sniffsniff",
+        "long_sniff": "animation.sniffer.longsniff",
+        "search": "animation.sniffer.search",
+        "dig": "animation.sniffer.dig",
+        "stand_up": "animation.sniffer.stand_up",
+        "feeling_happy": "animation.sniffer.feeling_happy",
+        "general": "controller.animation.sniffer.general",
+        "walk.controller": "controller.animation.sniffer.walk",
+        "sniffsniff.controller": "controller.animation.sniffer.sniffsniff",
+        "long_sniff.controller": "controller.animation.sniffer.long_sniff",
+        "search.controller": "controller.animation.sniffer.search",
+        "dig.controller": "controller.animation.sniffer.dig",
+        "stand_up.controller": "controller.animation.sniffer.stand_up",
+        "feeling_happy.controller": "controller.animation.sniffer.feeling_happy",
+        "tdt_motions": "controller.animation.ishiga.sniffer"
+      },
+      "render_controllers": [
+        {
+          "controller.render.sniffer.v2": "!v.tdt_gone"
+        }
+      ],
+      "spawn_egg": {
+        "texture": "spawn_egg_sniffer"
+      },
+      "sound_effects": {
+        "drop_seed": "mob.sniffer.drop_seed",
+        "sniffsniff": "mob.sniffer.sniffsniff",
+        "searching": "mob.sniffer.searching",
+        "long_sniff": "mob.sniffer.long_sniff",
+        "digging": "mob.sniffer.digging",
+        "stand_up": "mob.sniffer.stand_up",
+        "happy": "mob.sniffer.happy"
+      }
+    }
+  }
+}

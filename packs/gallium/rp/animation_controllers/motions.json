@@ -1,0 +1,2649 @@
+{
+  "format_version": "1.10.0",
+  "animation_controllers": {
+    "controller.animation.ishiga.allay": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general",
+            "holding",
+            "dancing",
+            "tdt_calm"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.allay.calm": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target_default"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_dancing"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_dancing)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_dancing"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.armadillo": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target_controller",
+            "walk_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.armor_stand": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "controller.pose",
+            "controller.wiggling",
+            "controller.holding_heavy_core"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.axolotl": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general",
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.bat": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.bee": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "bee_root_controller",
+            "tdt_calm"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.bee.calm": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "transitions": [
+            {
+              "busy": "q.mark_variant == 1"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            {
+              "bee_no_stinger": "query.mark_variant == 1"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.mark_variant == 1)"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.blaze": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "flame",
+            "tdt_calm"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.blaze.calm": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move",
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.bogged": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target_default",
+            "tdt_all1",
+            {
+              "bow_and_arrow": "query.has_target"
+            },
+            {
+              "tdt_skeleton_attack": "query.has_target && !query.facing_target_to_range_attack"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "look_at_target",
+            "move.controller",
+            "riding",
+            "holding.controller",
+            "brandish_spear.controller",
+            "charging.controller",
+            "attack",
+            "sneaking.controller",
+            "bob.controller",
+            "damage_nearby_mobs.controller",
+            "bow_and_arrow.controller",
+            "swimming.controller",
+            "use_item_progress.controller",
+            "skeleton_attack.controller"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.breeze": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_controller",
+            "idle_controller",
+            "ground_particles_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.camel": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "idle.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.camel_husk": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "idle_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.cat": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target.controller",
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.cave_spider": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "default_leg_pose",
+            {
+              "walk": "query.modified_move_speed"
+            },
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.chest_minecart": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.chicken": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "general",
+            {
+              "move": "query.modified_move_speed"
+            },
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.cod": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "flop"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_in_water || q.is_levitating"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "general"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_in_water || q.is_levitating)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_in_water || q.is_levitating"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.command_block_minecart": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.copper_golem": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            {
+              "walk_controller": "query.property('minecraft:chest_interaction') == 'none'"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.cow": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "setup",
+            {
+              "walk": "query.modified_move_speed"
+            },
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.creaking": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target_controller",
+            "walk_controller",
+            "attack_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.creeper": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "creeper_head",
+            "creeper_legs",
+            "creeper_swelling"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.dolphin": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.donkey": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "tdt_all0",
+            {
+              "tail": "variable.shake_tail"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "v.stand_anim > 0 || q.is_standing"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "walk",
+            "look_at_player",
+            {
+              "rear": "variable.stand_anim > 0.0"
+            },
+            {
+              "eat": "!query.is_standing"
+            },
+            {
+              "tail": "variable.shake_tail"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(v.stand_anim > 0 || q.is_standing)"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.drowned": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target_default",
+            "tdt_all1",
+            {
+              "damage_nearby_mobs": "variable.damage_nearby_mobs"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || q.is_charging || q.is_item_equipped('off_hand') || v.is_brandishing_spear || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.swim_amount > 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "look_at_target",
+            "move",
+            {
+              "riding.body": "query.is_riding"
+            },
+            {
+              "riding.arms": "query.is_riding"
+            },
+            {
+              "riding.legs": "query.is_riding"
+            },
+            "holding",
+            {
+              "charging": "query.is_charging"
+            },
+            "attack_controller",
+            {
+              "brandish_spear": "variable.is_brandishing_spear"
+            },
+            "bob",
+            {
+              "damage_nearby_mobs": "variable.damage_nearby_mobs"
+            },
+            {
+              "use_item_progress": "( variable.use_item_interval_progress > 0.0 ) || ( variable.use_item_startup_progress > 0.0 )"
+            },
+            {
+              "swimming": "variable.swim_amount > 0.0"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || q.is_charging || q.is_item_equipped('off_hand') || v.is_brandishing_spear || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.swim_amount > 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || q.is_charging || q.is_item_equipped('off_hand') || v.is_brandishing_spear || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.swim_amount > 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.enderman": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target_default",
+            "tdt_all1"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || v.attack_time > 0 || q.is_carrying_block || q.is_angry"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "look_at_target",
+            "move.controller",
+            "attack",
+            "bob.controller",
+            "base_pose.controller",
+            "carrying.controller",
+            "scary_face.controller"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_gliding || q.is_swimming || q.is_crawling || v.attack_time > 0 || q.is_carrying_block || q.is_angry)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || v.attack_time > 0 || q.is_carrying_block || q.is_angry"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.endermite": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.evocation_illager": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "controller_general",
+            "controller_move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.fox": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "setup",
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.frog": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general",
+            "tdt_calm"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.frog.calm": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "transitions": [
+            {
+              "busy": "q.is_croaking || q.is_eating_mob"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "croaking",
+            "eat_mob"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_croaking || q.is_eating_mob)"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.frostbite": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target_controller",
+            "move_controller",
+            "riding_controller",
+            "holding_controller",
+            "brandish_spear_controller",
+            "charging_controller",
+            {
+              "attack_controller": "query.property('minecraft:is_ranged_mode') == false"
+            },
+            "sneaking_controller",
+            "bob_controller",
+            "damage_nearby_mobs_controller",
+            "use_item_progress_controller",
+            {
+              "frostbite_attack_controller": "!v.melee_spear_equipped"
+            },
+            "swimming_controller",
+            {
+              "melee_spear_controller": "v.melee_spear_equipped"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.ghast": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.glow_squid": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move",
+            "squid_rotate"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.goat": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "ram_attack",
+            "tdt_calm"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.goat.calm": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "walk",
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "busy": "v.has_target && v.attack_time >= 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "walk",
+            "look_at_target",
+            {
+              "attack": "variable.has_target && variable.attack_time >= 0.0"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(v.has_target && v.attack_time >= 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "v.has_target && v.attack_time >= 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.guardian": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "setup",
+            "spikes",
+            "swim",
+            "look_at_target",
+            "move_eye"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.happy_ghast": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move",
+            "scale"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.hoglin": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target",
+            "walk",
+            {
+              "attack": "variable.has_target && variable.attack_time >= 0.0"
+            }
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.hopper_minecart": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.horse": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "tdt_all0",
+            {
+              "tail": "variable.shake_tail"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "v.stand_anim > 0 || q.is_standing"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "walk",
+            "look_at_player",
+            {
+              "rear": "variable.stand_anim > 0.0"
+            },
+            {
+              "eat": "!query.is_standing"
+            },
+            {
+              "tail": "variable.shake_tail"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(v.stand_anim > 0 || q.is_standing)"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.husk": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target_default",
+            "tdt_all1"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.melee_spear_equipped || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.swim_amount > 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "look_at_target_controller",
+            "move_controller",
+            "riding_controller",
+            "holding_controller",
+            "brandish_spear_controller",
+            "charging_controller",
+            "attack_controller",
+            "sneaking_controller",
+            "bob_controller",
+            "damage_nearby_mobs_controller",
+            {
+              "bow_and_arrow_controller": "!v.melee_spear_equipped"
+            },
+            "use_item_progress_controller",
+            {
+              "zombie_attack_bare_hand_controller": "!v.melee_spear_equipped"
+            },
+            "swimming_controller",
+            {
+              "melee_spear_controller": "v.melee_spear_equipped"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.melee_spear_equipped || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.swim_amount > 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.melee_spear_equipped || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.swim_amount > 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.iron_golem": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target",
+            {
+              "walk": "query.modified_move_speed"
+            },
+            "move"
+          ],
+          "transitions": [
+            {
+              "busy": "q.has_target || v.attack_animation_tick > 0 || v.offer_flower_tick"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "look_at_target",
+            "move_controller",
+            "arm_controller"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.has_target || v.attack_animation_tick > 0 || v.offer_flower_tick)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.has_target || v.attack_animation_tick > 0 || v.offer_flower_tick"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.llama": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "setup",
+            {
+              "walk": "query.modified_move_speed"
+            },
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.magma_cube": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.minecart": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.mooshroom": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "setup",
+            {
+              "walk": "query.modified_move_speed"
+            },
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.mule": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "tdt_all0",
+            {
+              "tail": "variable.shake_tail"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "v.stand_anim > 0 || q.is_standing"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "walk",
+            "look_at_player",
+            {
+              "rear": "variable.stand_anim > 0.0"
+            },
+            {
+              "eat": "!query.is_standing"
+            },
+            {
+              "tail": "variable.shake_tail"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(v.stand_anim > 0 || q.is_standing)"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.nautilus": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.ocelot": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move",
+            "look_at_target.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.panda": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move",
+            "unhappy.controller",
+            "sneezing.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.parched": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target_default",
+            "tdt_all1",
+            {
+              "bow_and_arrow": "query.has_target"
+            },
+            {
+              "tdt_skeleton_attack": "query.has_target && !query.facing_target_to_range_attack"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "look_at_target_controller",
+            "move_controller",
+            "riding_controller",
+            "holding_controller",
+            "brandish_spear_controller",
+            "charging_controller",
+            "attack_controller",
+            "sneaking_controller",
+            "bob_controller",
+            "damage_nearby_mobs_controller",
+            "bow_and_arrow_controller",
+            "swimming_controller",
+            "use_item_progress_controller",
+            "skeleton_attack_controller"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.parrot": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "setup",
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.phantom": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "phantom_base_pose_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.pig": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "setup",
+            {
+              "walk": "query.modified_move_speed"
+            },
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.piglin": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move",
+            "bob",
+            {
+              "admire": "query.is_admiring"
+            },
+            {
+              "celebrate_hunt": "query.is_celebrating"
+            },
+            {
+              "celebrate_hunt_special": "query.is_celebrating_special"
+            },
+            "look_at_target_controller",
+            "piglin_attack_controller",
+            "riding_controller",
+            {
+              "melee_spear_controller": "v.melee_spear_equipped && !query.is_admiring && !query.is_celebrating && !query.is_celebrating_special"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.piglin_brute": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            {
+              "humanoid_big_head": "query.is_baby"
+            },
+            "move",
+            "bob",
+            "look_at_target_controller",
+            "piglin_attack_controller",
+            "riding_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.pillager": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "pillager_root_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.polar_bear": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            {
+              "walk": "query.modified_move_speed"
+            },
+            "move",
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_baby"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "move.controller"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_baby)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_baby"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.pufferfish": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "flop"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_in_water || q.is_levitating"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "general"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_in_water || q.is_levitating)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_in_water || q.is_levitating"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.rabbit": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.ravager": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move",
+            "head"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.salmon": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "flop"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_in_water || q.is_levitating"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "general"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_in_water || q.is_levitating)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_in_water || q.is_levitating"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.sheep": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.shulker": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "facing",
+            "move",
+            "look_at_target"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.silverfish": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.skeleton": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target_default",
+            "tdt_all1",
+            {
+              "bow_and_arrow": "query.has_target"
+            },
+            {
+              "tdt_skeleton_attack": "query.has_target && !query.facing_target_to_range_attack"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "look_at_target",
+            "move.controller",
+            "riding",
+            "holding.controller",
+            "brandish_spear.controller",
+            "charging.controller",
+            "attack",
+            "sneaking.controller",
+            "bob.controller",
+            "damage_nearby_mobs.controller",
+            "bow_and_arrow.controller",
+            "swimming.controller",
+            "use_item_progress.controller",
+            "skeleton_attack.controller"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.skeleton_horse": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "tdt_all0",
+            {
+              "tail": "variable.shake_tail"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "v.stand_anim > 0 || q.is_standing"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "walk",
+            "look_at_player",
+            {
+              "rear": "variable.stand_anim > 0.0"
+            },
+            {
+              "eat": "!query.is_standing"
+            },
+            {
+              "tail": "variable.shake_tail"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(v.stand_anim > 0 || q.is_standing)"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.sniffer": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general",
+            "walk.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.snow_golem": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            {
+              "move": "query.modified_move_speed"
+            },
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.spider": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "default_leg_pose",
+            {
+              "walk": "query.modified_move_speed"
+            },
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.squid": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move",
+            "squid_rotate"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.stray": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target_default",
+            "tdt_all1",
+            {
+              "bow_and_arrow": "query.has_target"
+            },
+            {
+              "tdt_skeleton_attack": "query.has_target && !query.facing_target_to_range_attack"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "look_at_target",
+            "move.controller",
+            "riding",
+            "holding.controller",
+            "brandish_spear.controller",
+            "charging.controller",
+            "attack",
+            "sneaking.controller",
+            "bob.controller",
+            "damage_nearby_mobs.controller",
+            "bow_and_arrow.controller",
+            "swimming.controller",
+            "use_item_progress.controller",
+            "skeleton_attack.controller"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.strider": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target",
+            "tdt_all1"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_baby"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "look_at_target",
+            {
+              "walk": "!query.is_baby"
+            },
+            {
+              "walk_baby": "query.is_baby"
+            },
+            {
+              "bristle_flow": "!query.is_baby"
+            },
+            {
+              "bristle_flow_baby": "query.is_baby"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_baby)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_baby"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.sulfur_cube": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "sulfur_cube_offset",
+            "sulfur_cube_swelling"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.tadpole": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.tnt_minecart": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "move"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.trader_llama": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "setup",
+            {
+              "walk": "query.modified_move_speed"
+            },
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.tropicalfish": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "flop"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_in_water || q.is_levitating"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "general"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_in_water || q.is_levitating)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_in_water || q.is_levitating"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.turtle": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "move.controller",
+            "tdt_calm"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.turtle.calm": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "general"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.vex": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "look_at_target",
+            "vex_charge.controller",
+            "vex_idle.controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.villager": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "general",
+            "look_at_target",
+            {
+              "move": "query.modified_move_speed"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_sleeping || q.is_baby"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "general.controller",
+            "move.controller",
+            "baby"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_sleeping || q.is_baby)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_sleeping || q.is_baby"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.villager_v2": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "general",
+            "look_at_target",
+            {
+              "move": "query.modified_move_speed"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_baby || q.is_sleeping || v.raise_arms > 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "general.controller",
+            "move.controller",
+            "raise_arms.controller"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_baby || q.is_sleeping || v.raise_arms > 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_baby || q.is_sleeping || v.raise_arms > 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.vindicator": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "vindicator_base",
+            "vindicator_walk",
+            "controller_look_at_target",
+            "controller_vindicator_base",
+            "controller_riding"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.wandering_trader": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "general",
+            "look_at_target",
+            {
+              "move": "query.modified_move_speed"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_sleeping || v.raise_arms > 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "general.controller",
+            "raise_arms.controller",
+            "move.controller"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_sleeping || v.raise_arms > 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_sleeping || v.raise_arms > 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.witch": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "villager_general",
+            "look_at_target",
+            "general",
+            {
+              "move": "query.modified_move_speed"
+            }
+          ],
+          "transitions": [
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.wither_skeleton": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target_default",
+            "tdt_all1",
+            {
+              "bow_and_arrow": "query.has_target"
+            },
+            {
+              "tdt_wither_skeleton_attack": "variable.has_target"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.swim_amount > 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "look_at_target",
+            "move.controller",
+            "riding",
+            "holding.controller",
+            "brandish_spear.controller",
+            "charging.controller",
+            "attack",
+            "sneaking.controller",
+            "damage_nearby_mobs.controller",
+            "bow_and_arrow.controller",
+            "use_item_progress.controller",
+            "wither_skeleton_attack.controller",
+            "swimming.controller"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.swim_amount > 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.swim_amount > 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.wolf": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "wolf_setup",
+            "wolf_look_at",
+            "tdt_all2"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_baby || q.is_interested || q.is_shaking_wetness || q.is_sitting"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "wolf_setup.controller",
+            "wolf_look_at.controller",
+            "wolf_head_rot_z.controller",
+            "wolf_tail_default.controller",
+            "wolf_angry.controller",
+            "wolf_sitting.controller",
+            "wolf_shaking.controller"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_baby || q.is_interested || q.is_shaking_wetness || q.is_sitting)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_baby || q.is_interested || q.is_shaking_wetness || q.is_sitting"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.zoglin": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "walk",
+            "look_at_target"
+          ],
+          "transitions": [
+            {
+              "busy": "v.has_target && v.attack_time >= 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "walk",
+            "look_at_target",
+            {
+              "attack": "variable.has_target && variable.attack_time >= 0.0"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(v.has_target && v.attack_time >= 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "v.has_target && v.attack_time >= 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.zombie": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "look_at_target_default",
+            "tdt_all1"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.melee_spear_equipped || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.swim_amount > 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "look_at_target_controller",
+            "move_controller",
+            "riding_controller",
+            "holding_controller",
+            "brandish_spear_controller",
+            "charging_controller",
+            "attack_controller",
+            "sneaking_controller",
+            "bob_controller",
+            "damage_nearby_mobs_controller",
+            {
+              "bow_and_arrow_controller": "!v.melee_spear_equipped"
+            },
+            "use_item_progress_controller",
+            {
+              "zombie_attack_bare_hand_controller": "!v.melee_spear_equipped"
+            },
+            "swimming_controller",
+            {
+              "melee_spear_controller": "v.melee_spear_equipped"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.melee_spear_equipped || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.swim_amount > 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.melee_spear_equipped || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.swim_amount > 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.zombie_horse": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "tdt_all0",
+            {
+              "tail": "variable.shake_tail"
+            }
+          ],
+          "transitions": [
+            {
+              "busy": "v.stand_anim > 0 || q.is_standing"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "walk",
+            "look_at_player",
+            {
+              "rear": "variable.stand_anim > 0.0"
+            },
+            {
+              "eat": "!query.is_standing"
+            },
+            {
+              "tail": "variable.shake_tail"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(v.stand_anim > 0 || q.is_standing)"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.zombie_nautilus": {
+      "initial_state": "default",
+      "states": {
+        "default": {
+          "animations": [
+            "general_controller"
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.zombie_pigman": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "humanoid_base_pose",
+            "look_at_target_default",
+            "tdt_all2"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.melee_spear_equipped || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0)"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "humanoid_base_pose_controller",
+            "look_at_target_controller",
+            "move_controller",
+            "riding_controller",
+            "holding_controller",
+            "brandish_spear_controller",
+            "charging_controller",
+            "attack_controller",
+            "sneaking_controller",
+            "bob_controller",
+            "damage_nearby_mobs_controller",
+            {
+              "bow_and_arrow_controller": "!v.melee_spear_equipped"
+            },
+            "swimming_controller",
+            "use_item_progress_controller",
+            {
+              "zombie_attack_bare_hand_controller": "!v.melee_spear_equipped"
+            },
+            {
+              "melee_spear_controller": "v.melee_spear_equipped"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.melee_spear_equipped || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0))"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.swim_amount > 0 || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.melee_spear_equipped || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0)"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.zombie_villager": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "humanoid_base_pose",
+            "look_at_target_default",
+            "tdt_all2"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_baby || q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.swim_amount > 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "humanoid_baby_big_head",
+            "humanoid_base_pose.controller",
+            "look_at_target",
+            "move.controller",
+            "riding",
+            "holding.controller",
+            "brandish_spear.controller",
+            "charging.controller",
+            "attack",
+            "sneaking.controller",
+            "bob.controller",
+            "damage_nearby_mobs.controller",
+            "bow_and_arrow.controller",
+            "use_item_progress.controller",
+            "zombie_attack_bare_hand.controller",
+            "swimming.controller"
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_baby || q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.swim_amount > 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_baby || q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.swim_amount > 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    },
+    "controller.animation.ishiga.zombie_villager_v2": {
+      "initial_state": "calm",
+      "states": {
+        "calm": {
+          "animations": [
+            "humanoid_base_pose",
+            "look_at_target_default",
+            "tdt_all2"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.melee_spear_equipped || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.swim_amount > 0"
+            },
+            {
+              "far": "q.distance_from_camera > 42"
+            }
+          ]
+        },
+        "busy": {
+          "animations": [
+            "humanoid_base_pose_controller",
+            "look_at_target_controller",
+            "move_controller",
+            "riding_controller",
+            "holding_controller",
+            "brandish_spear_controller",
+            "charging_controller",
+            "attack_controller",
+            "sneaking_controller",
+            "bob_controller",
+            "damage_nearby_mobs_controller",
+            {
+              "bow_and_arrow_controller": "!v.melee_spear_equipped"
+            },
+            "use_item_progress_controller",
+            {
+              "zombie_attack_bare_hand_controller": "!v.melee_spear_equipped"
+            },
+            "swimming_controller",
+            {
+              "melee_spear_controller": "v.melee_spear_equipped"
+            }
+          ],
+          "transitions": [
+            {
+              "calm": "!(q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.melee_spear_equipped || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.swim_amount > 0)"
+            }
+          ]
+        },
+        "far": {
+          "animations": [
+            "tdt_still"
+          ],
+          "transitions": [
+            {
+              "busy": "q.is_gliding || q.is_swimming || q.is_crawling || q.is_riding || v.is_brandishing_spear || q.is_charging || v.attack_time > 0 || q.is_sneaking || v.damage_nearby_mobs || v.use_item_interval_progress > 0 || v.use_item_startup_progress > 0 || v.melee_spear_equipped || v.is_holding_left == 1 || !(!q.is_baby || !q.is_item_equipped(0)) || q.is_baby && q.is_item_equipped(0) || v.swim_amount > 0"
+            },
+            {
+              "calm": "q.distance_from_camera < 40"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

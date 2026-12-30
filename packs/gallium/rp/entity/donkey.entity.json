@@ -1,0 +1,63 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "minecraft:donkey",
+      "min_engine_version": "1.17.10",
+      "materials": {
+        "default": "horse"
+      },
+      "textures": {
+        "donkey": "textures/entity/horse2/donkey",
+        "baby_donkey": "textures/entity/horse2/donkey_baby",
+        "markings_none": "textures/entity/horse2/horse_markings_none",
+        "armor_none": "textures/entity/horse2/armor/horse_armor_none"
+      },
+      "geometry": {
+        "default": "geometry.horse.v3",
+        "baby": "geometry.donkeymule.baby"
+      },
+      "animations": {
+        "walk": "animation.horse.v3.walk",
+        "eat": "animation.horse.v3.eat",
+        "rear": "animation.horse.v3.rear",
+        "tail": "animation.horse.v3.tail",
+        "look_at_player": "animation.horse.v3.look_at_player",
+        "tdt_motions": "controller.animation.ishiga.donkey",
+        "tdt_all0": "animation.ishiga.donkey.all0"
+      },
+      "scripts": {
+        "scale": "v.tdt_gone ? 0 : (query.is_baby ? 2.0 : 0.87)",
+        "initialize": [
+          "v.tdt_reach = 1; v.tdt_gone = 0; v.tdt_hide_until = 0; v.tdt_hide_at = 0;",
+          "variable.eat_anim = 0.0;"
+        ],
+        "pre_animation": [
+          "t.slow = q.average_frame_time(29); v.tdt_reach = math.clamp(v.tdt_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.tdt_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 176 * v.tdt_reach || (q.life_time < v.tdt_hide_until && math.abs(q.distance_from_camera - v.tdt_hide_at) < 10);",
+          "variable.eat_anim = math.clamp(variable.eat_anim + (query.is_grazing ? ((1.0 - variable.eat_anim) * 0.4 + 0.05) : -variable.eat_anim * 0.4 - 0.05) * query.delta_time * 20.0, 0.0, 1.0);",
+          "variable.head_x_rot = query.target_x_rotation + (query.modified_move_speed > 0.2 ? (math.cos(query.modified_distance_moved * 11.46) * 11.46 * query.modified_move_speed + query.modified_move_speed * 11.46) : 0.0);",
+          "variable.inverse_max_stand_eat = (1.0 - math.max(variable.stand_anim, variable.eat_anim));",
+          "variable.leg_stand_factor = math.cos((query.modified_distance_moved * 38.38) + 180.0);",
+          "variable.leg_x_rot_anim = variable.leg_stand_factor * 45.8 * query.modified_move_speed;"
+        ],
+        "animate": [
+          {
+            "tdt_motions": "!v.tdt_gone"
+          }
+        ],
+        "variables": {
+          "variable.tdt_gone": "public"
+        }
+      },
+      "render_controllers": [
+        {
+          "controller.render.donkey.v4": "!v.tdt_gone"
+        }
+      ],
+      "spawn_egg": {
+        "texture": "spawn_egg_donkey"
+      }
+    }
+  }
+}

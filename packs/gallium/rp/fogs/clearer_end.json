@@ -1,0 +1,16 @@
+{
+  "format_version": "1.16.100",
+  "minecraft:fog_settings": {
+    "description": {
+      "identifier": "ishiga:clearer_end"
+    },
+    "distance": {
+      "air": {
+        "fog_start": 0.75,
+        "fog_end": 1.15,
+        "fog_color": "#14101A",
+        "render_distance_type": "render"
+      }
+    }
+  }
+}
