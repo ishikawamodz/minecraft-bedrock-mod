@@ -191,13 +191,15 @@ export function createItemManager(mc, config = ITEM_PACK_CONFIG, deps = {}) {
     }, ticks);
   }
 
-  function* job(myGen, reschedule) {
+  function* job(myGen, reschedule, providedPlayers = null) {
     const timer = createSliceTimer(clock);
     let nextInterval = cfg.calmIntervalTicks;
     try {
       if (myGen !== generation) return;
 
-      const players = attempt(() => world.getAllPlayers(), []);
+      const players = Array.isArray(providedPlayers)
+        ? providedPlayers
+        : attempt(() => world.getAllPlayers(), []);
       if (players.length === 0) return;
 
       /** @type {import("../core/stackUtil.js").PlayerAnchor[]} */
@@ -305,16 +307,18 @@ export function createItemManager(mc, config = ITEM_PACK_CONFIG, deps = {}) {
     }
   }
 
-  function runNow(reschedule = true) {
+  function runNow(reschedule = true, providedPlayers = null) {
     if (busy) return;
-    const players = attempt(() => world.getAllPlayers(), []);
+    const players = Array.isArray(providedPlayers)
+      ? providedPlayers
+      : attempt(() => world.getAllPlayers(), []);
     if (players.length === 0) {
       if (reschedule) scheduleNext(cfg.calmIntervalTicks);
       return;
     }
     busy = true;
     const myGen = generation;
-    const id = system.runJob(job(myGen, reschedule));
+    const id = system.runJob(job(myGen, reschedule, players));
     if (busy && myGen === generation) {
       jobId = id;
     }
@@ -331,7 +335,7 @@ export function createItemManager(mc, config = ITEM_PACK_CONFIG, deps = {}) {
     if (!players || players.length === 0 || busy || nowTick < nextDueTick) {
       return;
     }
-    runNow(false);
+    runNow(false, players);
   }
 
   function stop() {

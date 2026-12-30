@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.4.1] - 2026-12-30
+
+### Fixed
+- **`durability-viewer` (BP `1.0.6` / RP `1.0.6`, `durability-viewer-v1.0.6.mcaddon`):** Fixed the live Bedrock `26.70` JSON-UI bug where all 6 durability chips overwrote each other with the latest title payload by setting `"visible": false` on `data_control` and replacing the broken `binding_type: "view"` + `always_when_visible` binding with Bedrock's verified `Preserve Title Texts` global data binding (`binding_name_override: "#preserved_text"`, `binding_condition: "visibility_changed"`).
+- **`gallium` (BP `1.0.1` / RP `1.0.1`, `gallium-v1.0.1.mcaddon`):** Refreshed `existing.keep = Boolean(entity.nameTag)` during `gatherMobs()` so mobs name-tagged inside dense pens are immediately protected from farm pile culling, and invoked `xpClumper.resetIdle()` on 0 online players so `lastClumpedTick` clears on empty servers.
+- **`world-border` (BP `1.0.4` / RP `1.0.4`, `world-border-v1.0.4.mcaddon`):** Wrapped both `world.getAllPlayers()` calls in `borderLoops.js` with `try/catch` and hoisted primary/fallback visual border layer config objects outside `system.runInterval`.
+
+### Changed
+- **`gallium` (`1.0.1`):** Unified all 12 leftover `tdt_*` RP identifiers across 150 files (`animations/lease.animation.json`, `animation_controllers/motions.json`, 55 `attachables/`, 93 `entity/*.entity.json`) to `ishiga_*` while preserving `"authors": ["ishikawamodz", "TheDemonTuan"]` in both manifests; added Helio-G99 optimizations in `cullingEngine.js` (off-screen `CONE_COS` packet skip for piled mobs `> NEAR`, stationary `sure >= 8` raycast skip with wall/movement/reveal resets) and player-array reuse across `itemManager.tryTick` and `xpClumper.tryTick`; expanded `tests/gallium/` with runtime engine and `/ga:*` authorization tests.
+- **`heartbar` (BP `0.6.8` / RP `0.6.8`, `heartbar-v0.6.8.mcaddon`):** Consolidated the 3 separate `playerController.js` intervals (`2t` crouch, `10t` invisibility expiry, `40t` reconcile) into a single 2-tick interval with one guarded `world.getAllPlayers()` call and an O(1) 0-player early-exit.
+- **Metadata & Docs:** Updated `package.json` description (`13-pack` -> `10-pack`) and synced `GEMINI.md`, `README.md`, and `PROGRESS.md` to the 10-pack layout and `v1.4.1` versions.
+
 ## [v1.4.0] - 2026-12-30
 
 ### Added

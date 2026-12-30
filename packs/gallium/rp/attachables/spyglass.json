@@ -30,7 +30,7 @@
       },
       "render_controllers": [
         {
-          "controller.render.item_default": "!(c.owning_entity -> v.tdt_gone)"
+          "controller.render.item_default": "!(c.owning_entity -> v.ishiga_gone)"
         }
       ]
     }

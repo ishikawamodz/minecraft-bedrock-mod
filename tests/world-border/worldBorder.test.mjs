@@ -306,8 +306,8 @@ describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", 
 
     assert.equal(bpManifest.format_version, 2);
     assert.equal(rpManifest.format_version, 2);
-    assert.deepEqual(bpManifest.header.version, [1, 0, 3]);
-    assert.deepEqual(rpManifest.header.version, [1, 0, 3]);
+    assert.deepEqual(bpManifest.header.version, [1, 0, 4]);
+    assert.deepEqual(rpManifest.header.version, [1, 0, 4]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(bpManifest.metadata?.product_type, "addon");
@@ -321,10 +321,10 @@ describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", 
     );
 
     const rpLink = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
-    assert.deepEqual(rpLink, { uuid: rpManifest.header.uuid, version: [1, 0, 3] });
+    assert.deepEqual(rpLink, { uuid: rpManifest.header.uuid, version: [1, 0, 4] });
 
     const bpLink = rpManifest.dependencies.find((d) => d.uuid === bpManifest.header.uuid);
-    assert.deepEqual(bpLink, { uuid: bpManifest.header.uuid, version: [1, 0, 3] });
+    assert.deepEqual(bpLink, { uuid: bpManifest.header.uuid, version: [1, 0, 4] });
 
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);

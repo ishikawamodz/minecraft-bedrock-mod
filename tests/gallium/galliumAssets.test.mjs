@@ -8,12 +8,12 @@ const BP_DIR = path.join(ROOT, "packs/gallium/bp");
 const RP_DIR = path.join(ROOT, "packs/gallium/rp");
 
 describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
-  it("declares lockstep 1.0.0 manifests with mutual BP <-> RP UUID dependencies and product_type addon", () => {
+  it("declares lockstep 1.0.1 manifests with mutual BP <-> RP UUID dependencies and product_type addon", () => {
     const bp = JSON.parse(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"));
     const rp = JSON.parse(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"));
 
-    assert.deepEqual(bp.header.version, [1, 0, 0]);
-    assert.deepEqual(rp.header.version, [1, 0, 0]);
+    assert.deepEqual(bp.header.version, [1, 0, 1]);
+    assert.deepEqual(rp.header.version, [1, 0, 1]);
     assert.equal(bp.metadata?.product_type, "addon");
     assert.equal(rp.metadata?.product_type, "addon");
     assert.deepEqual(bp.metadata?.authors, ["ishikawamodz", "TheDemonTuan"]);
@@ -24,15 +24,15 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     assert.equal(serverDep?.version, "2.6.0");
 
     const bpToRp = bp.dependencies.find((d) => d.uuid === rp.header.uuid);
-    assert.deepEqual(bpToRp?.version, [1, 0, 0]);
+    assert.deepEqual(bpToRp?.version, [1, 0, 1]);
 
     const rpToBp = rp.dependencies.find((d) => d.uuid === bp.header.uuid);
-    assert.deepEqual(rpToBp?.version, [1, 0, 0]);
+    assert.deepEqual(rpToBp?.version, [1, 0, 1]);
 
     const bpLang = fs.readFileSync(path.join(BP_DIR, "texts/en_US.lang"), "utf8");
     const rpLang = fs.readFileSync(path.join(RP_DIR, "texts/en_US.lang"), "utf8");
-    assert.match(bpLang, /^pack\.name=Gallium BP v1\.0\.0$/m);
-    assert.match(rpLang, /^pack\.name=Gallium RP v1\.0\.0$/m);
+    assert.match(bpLang, /^pack\.name=Gallium BP v1\.0\.1$/m);
+    assert.match(rpLang, /^pack\.name=Gallium RP v1\.0\.1$/m);
   });
 
   it("preserves 3 ishiga clearer fogs, 14 fast opaque leaf PNGs, 83 flipbooks, and 181 particles", () => {
@@ -64,29 +64,29 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     let stillEntityCount = 0;
     for (const f of entityFiles) {
       const txt = fs.readFileSync(path.join(RP_DIR, "entity", f), "utf8");
-      assert.ok(!txt.includes("tdt_lightstep"), `${f} must not reference tdt_lightstep`);
-      assert.ok(!txt.includes("> 43 * v.tdt_reach"), `${f} must keep Default draw distance, not Balanced 43`);
+      assert.ok(!txt.includes("tdt_"), `${f} must not reference tdt_* identifiers`);
+      assert.ok(!txt.includes("> 43 * v.ishiga_reach"), `${f} must keep Default draw distance, not Balanced 43`);
       const parsed = JSON.parse(txt);
       const anims = parsed["minecraft:client_entity"].description.animations ?? {};
-      if (anims.tdt_still) {
-        assert.ok(anims.tdt_still.startsWith("animation.ishiga."), `${f} tdt_still must use ishiga namespace`);
+      if (anims.ishiga_still) {
+        assert.ok(anims.ishiga_still.startsWith("animation.ishiga."), `${f} ishiga_still must use ishiga namespace`);
         stillEntityCount += 1;
       }
     }
     assert.equal(stillEntityCount, 43);
 
-    // Verify pig keeps Default 99 * v.tdt_reach and conditional saddle without < 32 gate
+    // Verify pig keeps Default 99 * v.ishiga_reach and conditional saddle without < 32 gate
     const pigTxt = fs.readFileSync(path.join(RP_DIR, "entity/pig.entity.json"), "utf8");
-    assert.ok(pigTxt.includes("99 * v.tdt_reach"));
+    assert.ok(pigTxt.includes("99 * v.ishiga_reach"));
     assert.ok(!pigTxt.includes("< 32"));
 
-    // Verify villager_v2 & zombie_villager_v2 keep Default render controllers + tdt_still
+    // Verify villager_v2 & zombie_villager_v2 keep Default render controllers + ishiga_still
     for (const vFile of ["villager_v2.entity.json", "zombie_villager_v2.entity.json"]) {
       const vParsed = JSON.parse(fs.readFileSync(path.join(RP_DIR, "entity", vFile), "utf8"));
-      assert.ok(vParsed["minecraft:client_entity"].description.animations.tdt_still);
+      assert.ok(vParsed["minecraft:client_entity"].description.animations.ishiga_still);
     }
 
-    // Verify single-layer villager assets & Lightstep textures are strictly excluded
+    // Verify single-layer villager assets & legacy textures are strictly excluded
     assert.ok(!fs.existsSync(path.join(RP_DIR, "render_controllers")));
     assert.ok(!fs.existsSync(path.join(RP_DIR, "textures/tdt_lightstep")));
 
@@ -100,7 +100,7 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     for (const af of attachables) {
       const txt = fs.readFileSync(af, "utf8");
       assert.ok(!txt.includes("< 32"), `${af} must not contain Balanced < 32 gate`);
-      assert.ok(!txt.includes("tdt_lightstep"), `${af} must not reference tdt_lightstep`);
+      assert.ok(!txt.includes("tdt_"), `${af} must not reference tdt_* identifiers`);
     }
   });
 
@@ -129,7 +129,7 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
       assert.ok(!/\.(elder_guardian|warden|wither)(?:\.|$)/.test(k), `boss AC key ${k} must be excluded`);
       if (def.states?.far) {
         farStates += 1;
-        assert.deepEqual(def.states.far.animations, ["tdt_still"]);
+        assert.deepEqual(def.states.far.animations, ["ishiga_still"]);
         assert.ok(JSON.stringify(def.states.calm?.transitions).includes("> 42"));
         assert.ok(JSON.stringify(def.states.far.transitions).includes("< 40"));
       }
@@ -137,17 +137,20 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     assert.equal(farStates, 43);
   });
 
-  it("strips tdt_update.js and Lightstep HEAP item clustering from BP", () => {
+  it("enforces zero tdt_ identifiers anywhere under packs/gallium/ and strips legacy HEAP clustering", () => {
     assert.ok(!fs.existsSync(path.join(BP_DIR, "scripts/tdt_update.js")));
     const walk = (d) =>
       fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)],
       );
+    for (const file of walk(path.join(ROOT, "packs/gallium"))) {
+      if (!/\.(json|js|mjs|lang)$/i.test(file)) continue;
+      const txt = fs.readFileSync(file, "utf8");
+      assert.ok(!txt.includes("tdt_"), `${path.relative(ROOT, file)} must not contain any tdt_ identifier`);
+    }
     for (const sf of walk(path.join(BP_DIR, "scripts"))) {
       const txt = fs.readFileSync(sf, "utf8");
-      assert.ok(!txt.includes("tdt_update"), `${sf} must not reference tdt_update`);
-      assert.ok(!txt.includes("tdt_lightstep"), `${sf} must not reference tdt_lightstep`);
-      assert.ok(!txt.includes("const HEAP"), `${sf} must not contain Lightstep HEAP clustering`);
+      assert.ok(!txt.includes("const HEAP"), `${sf} must not contain legacy HEAP clustering`);
     }
   });
 });

@@ -11,15 +11,15 @@
         "baby": "textures/entity/sniffer/snifflet"
       },
       "scripts": {
-        "scale": "v.tdt_gone ? 0 : (query.is_baby ? (1 / 0.45) : 1.0)",
+        "scale": "v.ishiga_gone ? 0 : (query.is_baby ? (1 / 0.45) : 1.0)",
         "pre_animation": [
-          "t.slow = q.average_frame_time(29); v.tdt_reach = math.clamp(v.tdt_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
-          "v.tdt_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 192 * v.tdt_reach || (q.life_time < v.tdt_hide_until && math.abs(q.distance_from_camera - v.tdt_hide_at) < 10);",
+          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.ishiga_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 192 * v.ishiga_reach || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10);",
           "variable.moving = math.min(1.0, query.modified_move_speed * 10);"
         ],
         "animate": [
           {
-            "tdt_motions": "!v.tdt_gone"
+            "ishiga_motions": "!v.ishiga_gone"
           },
           "sniffsniff.controller",
           "long_sniff.controller",
@@ -29,10 +29,10 @@
           "feeling_happy.controller"
         ],
         "initialize": [
-          "v.tdt_reach = 1; v.tdt_gone = 0; v.tdt_hide_until = 0; v.tdt_hide_at = 0;"
+          "v.ishiga_reach = 1; v.ishiga_gone = 0; v.ishiga_hide_until = 0; v.ishiga_hide_at = 0;"
         ],
         "variables": {
-          "variable.tdt_gone": "public"
+          "variable.ishiga_gone": "public"
         }
       },
       "geometry": {
@@ -56,11 +56,11 @@
         "dig.controller": "controller.animation.sniffer.dig",
         "stand_up.controller": "controller.animation.sniffer.stand_up",
         "feeling_happy.controller": "controller.animation.sniffer.feeling_happy",
-        "tdt_motions": "controller.animation.ishiga.sniffer"
+        "ishiga_motions": "controller.animation.ishiga.sniffer"
       },
       "render_controllers": [
         {
-          "controller.render.sniffer.v2": "!v.tdt_gone"
+          "controller.render.sniffer.v2": "!v.ishiga_gone"
         }
       ],
       "spawn_egg": {

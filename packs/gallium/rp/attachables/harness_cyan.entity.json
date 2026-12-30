@@ -14,7 +14,7 @@
       },
       "render_controllers": [
         {
-          "controller.render.harness": "!(c.owning_entity -> v.tdt_gone)"
+          "controller.render.harness": "!(c.owning_entity -> v.ishiga_gone)"
         }
       ]
     }

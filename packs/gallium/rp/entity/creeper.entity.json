@@ -21,8 +21,8 @@
       },
       "scripts": {
         "pre_animation": [
-          "t.slow = q.average_frame_time(29); v.tdt_reach = math.clamp(v.tdt_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
-          "v.tdt_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 209 * v.tdt_reach || (q.life_time < v.tdt_hide_until && math.abs(q.distance_from_camera - v.tdt_hide_at) < 10);",
+          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.ishiga_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 209 * v.ishiga_reach || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10);",
           "variable.wobble = Math.sin(query.swell_amount * 5730) * query.swell_amount * 0.01 + 1.0;",
           "variable.swelling_scale1 = (Math.pow(Math.clamp(query.swell_amount, 0.0, 1.0), 4.0) * 0.4 + 1.0) * variable.wobble;",
           "variable.swelling_scale2 = (Math.pow(Math.clamp(query.swell_amount, 0.0, 1.0), 4.0) * 0.1 + 1.0) / variable.wobble;",
@@ -31,16 +31,16 @@
         ],
         "animate": [
           {
-            "tdt_motions": "!v.tdt_gone"
+            "ishiga_motions": "!v.ishiga_gone"
           }
         ],
         "initialize": [
-          "v.tdt_reach = 1; v.tdt_gone = 0; v.tdt_hide_until = 0; v.tdt_hide_at = 0;"
+          "v.ishiga_reach = 1; v.ishiga_gone = 0; v.ishiga_hide_until = 0; v.ishiga_hide_at = 0;"
         ],
         "variables": {
-          "variable.tdt_gone": "public"
+          "variable.ishiga_gone": "public"
         },
-        "scale": "v.tdt_gone ? 0 : (1)"
+        "scale": "v.ishiga_gone ? 0 : (1)"
       },
       "animations": {
         "creeper_head": "animation.common.look_at_target",
@@ -49,14 +49,14 @@
         "creeper_legs_controller": "controller.animation.creeper.legs",
         "creeper_swelling": "animation.creeper.swelling",
         "creeper_swelling_controller": "controller.animation.creeper.swelling",
-        "tdt_motions": "controller.animation.ishiga.creeper"
+        "ishiga_motions": "controller.animation.ishiga.creeper"
       },
       "render_controllers": [
         {
-          "controller.render.creeper": "!v.tdt_gone"
+          "controller.render.creeper": "!v.ishiga_gone"
         },
         {
-          "controller.render.creeper_armor": "!v.tdt_gone && (query.is_powered)"
+          "controller.render.creeper_armor": "!v.ishiga_gone && (query.is_powered)"
         }
       ]
     }

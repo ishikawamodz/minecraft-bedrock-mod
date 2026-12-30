@@ -32,6 +32,7 @@
 - [x] **M13 - `durability-viewer` Vertical HUD Card Redesign, Modular Helio-G99 `entity-culling` Engine with `/ec:status`, and Live Bedrock `26.70` HUD Bindings & Idle Ray Window Accounting Fixes** (PR #33, #34)
 - [x] **M14 (`v1.3.0` Release Prep) - Bedrock Import-Safe Version Sync (`better-chat` `1.0.2`, `durability-viewer` `1.0.2`, `entity-culling` `1.0.1`), Release Workflow Audit, `CHANGELOG.md` `v1.3.0` Section & 13/13 Verified Release Archives** (`chore/release-prep`)
 - [x] **M15 (`v1.4.0` Gallium Unified Optimizer & Auto-Enable) - Consolidate `reduced-visuals`, `entity-culling`, and `server-optimizer` into `packs/gallium/` (`1.0.0`, Lightstep `1.1.0` Default + Balanced `tdt_still` leg freeze, single-scheduler engine, `/ga:*`), enforce `"metadata": { "product_type": "addon" }` on all 16 manifests and mutual `BP <-> RP` auto-enable on all 6 paired `.mcaddon` packs (`10 packs / 16 manifests`)** (`feat/gallium-unified-optimizer-and-auto-enable`)
+- [x] **M16 (`v1.4.1` Durability HUD Latch Fix, Gallium `ishiga_*` Unification & Hot-Path Perf Hardening) - Fix `durability-viewer` (`1.0.6`) `visibility_changed` global `#preserved_text` latch, unify all 12 `tdt_*` RP identifiers in `gallium` (`1.0.1`) to `ishiga_*` with name-tag refresh / stationary `sure` raycast skip / off-screen pile skip / `xpClumper.resetIdle()`, consolidate `heartbar` (`0.6.8`) player poll intervals, harden `world-border` (`1.0.4`) `borderLoops.js`, and sync docs/metadata** (`fix/durability-hud-gallium-and-perf-hardening`)
 
 ---
 
@@ -112,21 +113,21 @@
 | --- | --- | --- | --- |
 | `packs/anti-exploit/bp` | BP Header | `1.0.0` (`[1, 0, 0]`) | `f0efc6d1-e1b9-4005-87d0-f593ead47e32` |
 | `packs/anti-exploit/bp` | BP `script` Module | `1.0.0` (`[1, 0, 0]`) | `3f726782-9485-45b7-8fcd-8f9113294807` |
-| `packs/durability-viewer/bp` | BP Header | `1.0.5` (`[1, 0, 5]`) | `79b58a5a-528b-4d7a-a43a-2fc8e29ef399` |
-| `packs/durability-viewer/bp` | BP `script` Module | `1.0.5` (`[1, 0, 5]`) | `4bb416ed-9566-4e29-b0f2-a27ce592d385` |
-| `packs/durability-viewer/rp` | RP Header | `1.0.5` (`[1, 0, 5]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
-| `packs/durability-viewer/rp` | RP `resources` Module | `1.0.5` (`[1, 0, 5]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
+| `packs/durability-viewer/bp` | BP Header | `1.0.6` (`[1, 0, 6]`) | `79b58a5a-528b-4d7a-a43a-2fc8e29ef399` |
+| `packs/durability-viewer/bp` | BP `script` Module | `1.0.6` (`[1, 0, 6]`) | `4bb416ed-9566-4e29-b0f2-a27ce592d385` |
+| `packs/durability-viewer/rp` | RP Header | `1.0.6` (`[1, 0, 6]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
+| `packs/durability-viewer/rp` | RP `resources` Module | `1.0.6` (`[1, 0, 6]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
 | `packs/fast-loading-screen/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `4b9fe4ee-4cbd-4515-be3c-e28131d26028` |
 | `packs/fast-loading-screen/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `8fb4ec92-4b57-456f-a34e-6e4b57411267` |
-| `packs/gallium/bp` | BP Header | `1.0.0` (`[1, 0, 0]`) | `42d2f0cd-f1eb-40d8-a441-e41aa4a54d38` |
-| `packs/gallium/bp` | BP `script` Module | `1.0.0` (`[1, 0, 0]`) | `0ad10fbe-b716-44a1-a8bb-1562e03a70cb` |
-| `packs/gallium/rp` | RP Header | `1.0.0` (`[1, 0, 0]`) | `7d697b45-ba43-40a9-b3db-0ee0b87b5b1f` |
-| `packs/gallium/rp` | RP `resources` Module | `1.0.0` (`[1, 0, 0]`) | `dd99a5a3-6940-45dc-8882-a0fd0eb7e189` |
-| `packs/heartbar/bp` | BP Header | `0.6.7` (`[0, 6, 7]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
-| `packs/heartbar/bp` | BP `data` Module | `0.6.7` (`[0, 6, 7]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
-| `packs/heartbar/bp` | BP `script` Module | `0.6.7` (`[0, 6, 7]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
-| `packs/heartbar/rp` | RP Header | `0.6.7` (`[0, 6, 7]`) | `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` |
-| `packs/heartbar/rp` | RP `resources` Module | `0.6.7` (`[0, 6, 7]`) | `be48bf5f-187a-4cca-ba0f-5cf9269ebf33` |
+| `packs/gallium/bp` | BP Header | `1.0.1` (`[1, 0, 1]`) | `42d2f0cd-f1eb-40d8-a441-e41aa4a54d38` |
+| `packs/gallium/bp` | BP `script` Module | `1.0.1` (`[1, 0, 1]`) | `0ad10fbe-b716-44a1-a8bb-1562e03a70cb` |
+| `packs/gallium/rp` | RP Header | `1.0.1` (`[1, 0, 1]`) | `7d697b45-ba43-40a9-b3db-0ee0b87b5b1f` |
+| `packs/gallium/rp` | RP `resources` Module | `1.0.1` (`[1, 0, 1]`) | `dd99a5a3-6940-45dc-8882-a0fd0eb7e189` |
+| `packs/heartbar/bp` | BP Header | `0.6.8` (`[0, 6, 8]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
+| `packs/heartbar/bp` | BP `data` Module | `0.6.8` (`[0, 6, 8]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
+| `packs/heartbar/bp` | BP `script` Module | `0.6.8` (`[0, 6, 8]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
+| `packs/heartbar/rp` | RP Header | `0.6.8` (`[0, 6, 8]`) | `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` |
+| `packs/heartbar/rp` | RP `resources` Module | `0.6.8` (`[0, 6, 8]`) | `be48bf5f-187a-4cca-ba0f-5cf9269ebf33` |
 | `packs/java-saturation/bp` | BP Header | `1.1.5` (`[1, 1, 5]`) | `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` |
 | `packs/java-saturation/bp` | BP `script` Module | `1.1.5` (`[1, 1, 5]`) | `a19c3f57-6e24-4d18-b7c2-93f8a5d1e642` |
 | `packs/java-saturation/bp` | BP `data` Module | `1.1.5` (`[1, 1, 5]`) | `e58b2c94-7f36-41a9-9c2d-6b8e4f17a3c5` |
@@ -140,19 +141,19 @@
 | `packs/spawn-protection/rp` | RP `resources` Module | `1.1.5` (`[1, 1, 5]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
 | `packs/torch-offhand/bp` | BP Header | `1.2.3` (`[1, 2, 3]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
 | `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.2.3` (`[1, 2, 3]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
-| `packs/world-border/bp` | BP Header | `1.0.3` (`[1, 0, 3]`) | `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` |
-| `packs/world-border/bp` | BP `script` Module | `1.0.3` (`[1, 0, 3]`) | `a0880f29-b152-48f7-9137-8974375c386b` |
-| `packs/world-border/rp` | RP Header | `1.0.3` (`[1, 0, 3]`) | `bc81ce71-74d9-44a0-8d53-f9fd080c35ba` |
-| `packs/world-border/rp` | RP `resources` Module | `1.0.3` (`[1, 0, 3]`) | `05b2482c-a200-4760-bed6-4d4e404b3030` |
+| `packs/world-border/bp` | BP Header | `1.0.4` (`[1, 0, 4]`) | `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` |
+| `packs/world-border/bp` | BP `script` Module | `1.0.4` (`[1, 0, 4]`) | `a0880f29-b152-48f7-9137-8974375c386b` |
+| `packs/world-border/rp` | RP Header | `1.0.4` (`[1, 0, 4]`) | `bc81ce71-74d9-44a0-8d53-f9fd080c35ba` |
+| `packs/world-border/rp` | RP `resources` Module | `1.0.4` (`[1, 0, 4]`) | `05b2482c-a200-4760-bed6-4d4e404b3030` |
 
 ---
 
-## Verification & Test Summary (v1.4.0 Gallium Unified Optimizer & Auto-Enable)
+## Verification & Test Summary (v1.4.1 Durability HUD Latch Fix, Gallium `ishiga_*` Unification & Hot-Path Hardening)
 
 - **Stage 1 - JSON / JSONC Syntax:** PASS (405 files checked, 0 errors)
 - **Stage 2 - Manifests & Localization:** PASS (16 manifests checked, 0 errors)
 - **Stage 3 - Script ESM & Imports:** PASS (62 scripts checked, 0 errors)
 - **Stage 4 - XRef, PNG & Molang:** PASS (59 PNGs, 368 asset files checked, 0 errors)
-- **Stage 5 - Unit Test Suite:** PASS (247/247 tests passed, 0 failed, 0 skipped)
-- **Stage 6 - Packaging & ZIP Readback:** PASS (10 versioned artifacts verified: `dist/anti-exploit-v1.0.0.mcpack`, `dist/durability-viewer-v1.0.5.mcaddon`, `dist/fast-loading-screen-v1.0.2.mcpack`, `dist/gallium-v1.0.0.mcaddon`, `dist/heartbar-v0.6.7.mcaddon`, `dist/java-saturation-v1.1.5.mcaddon`, `dist/no-grief-creeper-v1.1.2.mcpack`, `dist/spawn-protection-v1.1.5.mcaddon`, `dist/torch-offhand-v1.2.3.mcpack`, `dist/world-border-v1.0.3.mcaddon`)
-- **Release Generator (`npm run release:prepare -- --tag v1.4.0`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [v1.4.0]`; 10/10 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
+- **Stage 5 - Unit Test Suite:** PASS (254/254 tests passed, 0 failed, 0 skipped)
+- **Stage 6 - Packaging & ZIP Readback:** PASS (10 versioned artifacts verified: `dist/anti-exploit-v1.0.0.mcpack`, `dist/durability-viewer-v1.0.6.mcaddon`, `dist/fast-loading-screen-v1.0.2.mcpack`, `dist/gallium-v1.0.1.mcaddon`, `dist/heartbar-v0.6.8.mcaddon`, `dist/java-saturation-v1.1.5.mcaddon`, `dist/no-grief-creeper-v1.1.2.mcpack`, `dist/spawn-protection-v1.1.5.mcaddon`, `dist/torch-offhand-v1.2.3.mcpack`, `dist/world-border-v1.0.4.mcaddon`)
+- **Release Generator (`npm run release:prepare -- --tag v1.4.1`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md` `## [v1.4.1]`; 10/10 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)

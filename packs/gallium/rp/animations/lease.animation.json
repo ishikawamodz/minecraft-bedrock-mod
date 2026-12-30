@@ -4,103 +4,103 @@
     "animation.ishiga.show": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = 0; v.tdt_hide_at = 0;"
+        "0.0": "v.ishiga_hide_until = 0; v.ishiga_hide_at = 0;"
       }
     },
     "animation.ishiga.hide_5": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 5;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 5;"
       }
     },
     "animation.ishiga.hide_10": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 10;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 10;"
       }
     },
     "animation.ishiga.hide_15": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 15;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 15;"
       }
     },
     "animation.ishiga.hide_20": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 20;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 20;"
       }
     },
     "animation.ishiga.hide_25": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 25;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 25;"
       }
     },
     "animation.ishiga.hide_30": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 30;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 30;"
       }
     },
     "animation.ishiga.hide_35": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 35;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 35;"
       }
     },
     "animation.ishiga.hide_40": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 40;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 40;"
       }
     },
     "animation.ishiga.hide_45": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 45;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 45;"
       }
     },
     "animation.ishiga.hide_50": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 50;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 50;"
       }
     },
     "animation.ishiga.hide_55": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 55;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 55;"
       }
     },
     "animation.ishiga.hide_60": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 60;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 60;"
       }
     },
     "animation.ishiga.hide_65": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 65;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 65;"
       }
     },
     "animation.ishiga.hide_70": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 70;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 70;"
       }
     },
     "animation.ishiga.hide_75": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 75;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 75;"
       }
     },
     "animation.ishiga.hide_80": {
       "animation_length": 0.05,
       "timeline": {
-        "0.0": "v.tdt_hide_until = q.life_time + 3; v.tdt_hide_at = 80;"
+        "0.0": "v.ishiga_hide_until = q.life_time + 3; v.ishiga_hide_at = 80;"
       }
     }
   }

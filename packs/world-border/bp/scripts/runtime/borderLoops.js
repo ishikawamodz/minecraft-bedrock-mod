@@ -286,7 +286,12 @@ function pulseVisualBorderLayer(store, layer) {
     return;
   }
 
-  const players = world.getAllPlayers();
+  let players;
+  try {
+    players = world.getAllPlayers();
+  } catch {
+    return;
+  }
   for (let i = 0; i < players.length; i++) {
     const player = players[i];
     if (!player || !player.isValid || !store.nearBorderPlayerIds.has(player.id)) {
@@ -353,7 +358,12 @@ export function startBorderLoops(store) {
   const enfInterval = store.config.enforcement.loopIntervalTicks;
 
   system.runInterval(() => {
-    const players = world.getAllPlayers();
+    let players;
+    try {
+      players = world.getAllPlayers();
+    } catch {
+      return;
+    }
     if (players.length === 0) {
       store.nearBorderPlayerIds.clear();
       return;
@@ -378,26 +388,28 @@ export function startBorderLoops(store) {
   });
 
   const vb = store.config.visualBorder;
+  const primaryLayer = {
+    particleId: vb.particleId,
+    maxParticles: vb.primaryMaxParticles,
+    spacing: vb.primarySpacing,
+    halfSpan: vb.primaryHalfSpan,
+    rowOffsets: vb.primaryRowOffsets,
+  };
 
   system.runInterval(() => {
-    pulseVisualBorderLayer(store, {
-      particleId: vb.particleId,
-      maxParticles: vb.primaryMaxParticles,
-      spacing: vb.primarySpacing,
-      halfSpan: vb.primaryHalfSpan,
-      rowOffsets: vb.primaryRowOffsets,
-    });
+    pulseVisualBorderLayer(store, primaryLayer);
   }, vb.intervalTicks);
 
   if (vb.dualFallbackEnabled) {
+    const fallbackLayer = {
+      particleId: vb.fallbackParticleId,
+      maxParticles: vb.fallbackMaxParticles,
+      spacing: vb.fallbackSpacing,
+      halfSpan: vb.fallbackHalfSpan,
+      rowOffsets: vb.fallbackRowOffsets,
+    };
     system.runInterval(() => {
-      pulseVisualBorderLayer(store, {
-        particleId: vb.fallbackParticleId,
-        maxParticles: vb.fallbackMaxParticles,
-        spacing: vb.fallbackSpacing,
-        halfSpan: vb.fallbackHalfSpan,
-        rowOffsets: vb.fallbackRowOffsets,
-      });
+      pulseVisualBorderLayer(store, fallbackLayer);
     }, vb.fallbackIntervalTicks);
   }
 }

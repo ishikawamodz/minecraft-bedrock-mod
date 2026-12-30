@@ -9,7 +9,7 @@
             "general",
             "holding",
             "dancing",
-            "tdt_calm"
+            "ishiga_calm"
           ]
         }
       }
@@ -42,7 +42,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -105,7 +105,7 @@
         "default": {
           "animations": [
             "bee_root_controller",
-            "tdt_calm"
+            "ishiga_calm"
           ]
         }
       }
@@ -140,7 +140,7 @@
         "default": {
           "animations": [
             "flame",
-            "tdt_calm"
+            "ishiga_calm"
           ]
         }
       }
@@ -161,7 +161,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -177,12 +177,12 @@
         "calm": {
           "animations": [
             "look_at_target_default",
-            "tdt_all1",
+            "ishiga_all1",
             {
               "bow_and_arrow": "query.has_target"
             },
             {
-              "tdt_skeleton_attack": "query.has_target && !query.facing_target_to_range_attack"
+              "ishiga_skeleton_attack": "query.has_target && !query.facing_target_to_range_attack"
             }
           ],
           "transitions": [
@@ -219,7 +219,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -294,7 +294,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -333,7 +333,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -371,7 +371,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -426,7 +426,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -475,7 +475,7 @@
       "states": {
         "calm": {
           "animations": [
-            "tdt_all0",
+            "ishiga_all0",
             {
               "tail": "variable.shake_tail"
             }
@@ -514,7 +514,7 @@
         "calm": {
           "animations": [
             "look_at_target_default",
-            "tdt_all1",
+            "ishiga_all1",
             {
               "damage_nearby_mobs": "variable.damage_nearby_mobs"
             }
@@ -568,7 +568,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -587,7 +587,7 @@
         "calm": {
           "animations": [
             "look_at_target_default",
-            "tdt_all1"
+            "ishiga_all1"
           ],
           "transitions": [
             {
@@ -616,7 +616,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -644,7 +644,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -682,7 +682,7 @@
         "default": {
           "animations": [
             "general",
-            "tdt_calm"
+            "ishiga_calm"
           ]
         }
       }
@@ -754,7 +754,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -781,7 +781,7 @@
         "default": {
           "animations": [
             "ram_attack",
-            "tdt_calm"
+            "ishiga_calm"
           ]
         }
       }
@@ -819,7 +819,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -851,7 +851,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -891,7 +891,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -916,7 +916,7 @@
       "states": {
         "calm": {
           "animations": [
-            "tdt_all0",
+            "ishiga_all0",
             {
               "tail": "variable.shake_tail"
             }
@@ -955,7 +955,7 @@
         "calm": {
           "animations": [
             "look_at_target_default",
-            "tdt_all1"
+            "ishiga_all1"
           ],
           "transitions": [
             {
@@ -998,7 +998,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1045,7 +1045,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1077,7 +1077,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1112,7 +1112,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1141,7 +1141,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1156,7 +1156,7 @@
       "states": {
         "calm": {
           "animations": [
-            "tdt_all0",
+            "ishiga_all0",
             {
               "tail": "variable.shake_tail"
             }
@@ -1228,12 +1228,12 @@
         "calm": {
           "animations": [
             "look_at_target_default",
-            "tdt_all1",
+            "ishiga_all1",
             {
               "bow_and_arrow": "query.has_target"
             },
             {
-              "tdt_skeleton_attack": "query.has_target && !query.facing_target_to_range_attack"
+              "ishiga_skeleton_attack": "query.has_target && !query.facing_target_to_range_attack"
             }
           ],
           "transitions": [
@@ -1270,7 +1270,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1323,7 +1323,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1418,7 +1418,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1459,7 +1459,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1521,7 +1521,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1572,7 +1572,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1588,12 +1588,12 @@
         "calm": {
           "animations": [
             "look_at_target_default",
-            "tdt_all1",
+            "ishiga_all1",
             {
               "bow_and_arrow": "query.has_target"
             },
             {
-              "tdt_skeleton_attack": "query.has_target && !query.facing_target_to_range_attack"
+              "ishiga_skeleton_attack": "query.has_target && !query.facing_target_to_range_attack"
             }
           ],
           "transitions": [
@@ -1630,7 +1630,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1648,7 +1648,7 @@
       "states": {
         "calm": {
           "animations": [
-            "tdt_all0",
+            "ishiga_all0",
             {
               "tail": "variable.shake_tail"
             }
@@ -1710,7 +1710,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1739,7 +1739,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1766,12 +1766,12 @@
         "calm": {
           "animations": [
             "look_at_target_default",
-            "tdt_all1",
+            "ishiga_all1",
             {
               "bow_and_arrow": "query.has_target"
             },
             {
-              "tdt_skeleton_attack": "query.has_target && !query.facing_target_to_range_attack"
+              "ishiga_skeleton_attack": "query.has_target && !query.facing_target_to_range_attack"
             }
           ],
           "transitions": [
@@ -1808,7 +1808,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1827,7 +1827,7 @@
         "calm": {
           "animations": [
             "look_at_target",
-            "tdt_all1"
+            "ishiga_all1"
           ],
           "transitions": [
             {
@@ -1862,7 +1862,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1925,7 +1925,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1963,7 +1963,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -1982,7 +1982,7 @@
         "default": {
           "animations": [
             "move.controller",
-            "tdt_calm"
+            "ishiga_calm"
           ]
         }
       }
@@ -2043,7 +2043,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -2090,7 +2090,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -2151,7 +2151,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -2184,7 +2184,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -2200,12 +2200,12 @@
         "calm": {
           "animations": [
             "look_at_target_default",
-            "tdt_all1",
+            "ishiga_all1",
             {
               "bow_and_arrow": "query.has_target"
             },
             {
-              "tdt_wither_skeleton_attack": "variable.has_target"
+              "ishiga_wither_skeleton_attack": "variable.has_target"
             }
           ],
           "transitions": [
@@ -2241,7 +2241,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -2261,7 +2261,7 @@
           "animations": [
             "wolf_setup",
             "wolf_look_at",
-            "tdt_all2"
+            "ishiga_all2"
           ],
           "transitions": [
             {
@@ -2290,7 +2290,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -2336,7 +2336,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -2355,7 +2355,7 @@
         "calm": {
           "animations": [
             "look_at_target_default",
-            "tdt_all1"
+            "ishiga_all1"
           ],
           "transitions": [
             {
@@ -2398,7 +2398,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -2416,7 +2416,7 @@
       "states": {
         "calm": {
           "animations": [
-            "tdt_all0",
+            "ishiga_all0",
             {
               "tail": "variable.shake_tail"
             }
@@ -2466,7 +2466,7 @@
           "animations": [
             "humanoid_base_pose",
             "look_at_target_default",
-            "tdt_all2"
+            "ishiga_all2"
           ],
           "transitions": [
             {
@@ -2510,7 +2510,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -2530,7 +2530,7 @@
           "animations": [
             "humanoid_base_pose",
             "look_at_target_default",
-            "tdt_all2"
+            "ishiga_all2"
           ],
           "transitions": [
             {
@@ -2568,7 +2568,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {
@@ -2588,7 +2588,7 @@
           "animations": [
             "humanoid_base_pose",
             "look_at_target_default",
-            "tdt_all2"
+            "ishiga_all2"
           ],
           "transitions": [
             {
@@ -2632,7 +2632,7 @@
         },
         "far": {
           "animations": [
-            "tdt_still"
+            "ishiga_still"
           ],
           "transitions": [
             {

@@ -1,5 +1,5 @@
 // Pure occlusion-culling logic and Helio-G99 ray-budget helpers for Gallium (ishiga:).
-// Occlusion-lease & farm pile culling design upgraded from Lightstep 1.1.0 Default (co-authored with TheDemonTuan).
+// Occlusion-lease & farm pile culling design (co-authored with TheDemonTuan).
 
 export const CULLABLE_ENTITY_NAMES = Object.freeze([
   "allay",
@@ -288,7 +288,7 @@ export function computeApartStep(far) {
 }
 
 /**
- * Computes a visual-identity key for Lightstep 1.1.0 farm pile culling so only
+ * Computes a visual-identity key for farm pile culling so only
  * mobs of the same type, size, variant, and color stand in for each other.
  *
  * @param {{ typeId: string, getComponent?: (id: string) => { value?: unknown } | undefined }} entity
@@ -307,7 +307,7 @@ export function computeLooksKey(entity, bodyExtent) {
 }
 
 /**
- * Lightstep 1.1.0 farm pile culling (`FACES = 12`): when more than `faces`
+ * Farm pile culling (`FACES = 12`): when more than `faces`
  * visually identical mobs are packed onto one spot, keeps at least `faces`
  * drawn (covering every 45-degree facing direction) with hysteresis (`+4`)
  * so mobs never flicker in and out of the heap.
