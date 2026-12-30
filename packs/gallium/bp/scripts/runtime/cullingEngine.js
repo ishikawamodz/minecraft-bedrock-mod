@@ -179,16 +179,29 @@ export class OcclusionEngine {
   }
 
   gatherMobs(player, state, eye) {
-    const seen = new Set();
     const candidates = player.dimension.getEntities({
       location: eye,
       maxDistance: FAR,
       excludeTypes: GATHER_EXCLUDE_TYPES_ARG,
     });
-    for (const entity of candidates) {
-      if (!CULLABLE_ENTITY_IDS.has(entity.typeId)) {
-        continue;
+    const matching = [];
+    for (let i = 0; i < candidates.length; i++) {
+      const entity = candidates[i];
+      if (CULLABLE_ENTITY_IDS.has(entity.typeId)) {
+        matching.push(entity);
       }
+    }
+    if (matching.length < FEW) {
+      if (state.mobs.size > 0) {
+        this.showAll(player, state);
+      }
+      state.list = [];
+      return;
+    }
+
+    const seen = new Set();
+    for (let i = 0; i < matching.length; i++) {
+      const entity = matching[i];
       seen.add(entity.id);
       const existing = state.mobs.get(entity.id);
       if (existing) {
@@ -531,6 +544,37 @@ export class OcclusionEngine {
     };
   }
 
+  handleEntityHurt(hurtEntity, damageSource, now = system.currentTick) {
+    const attacker = damageSource?.damagingEntity;
+    let target = null;
+    if (attacker?.typeId === "minecraft:player") {
+      target = hurtEntity;
+    } else if (hurtEntity?.typeId === "minecraft:player") {
+      target = attacker;
+    }
+    if (!target) {
+      return;
+    }
+    const targetId = target.id;
+    for (const [playerId, state] of this.watching) {
+      const mob = state.mobs.get(targetId);
+      if (!mob || (!mob.pile && !mob.over) || !mob.hidden) {
+        continue;
+      }
+      let player;
+      try {
+        player = world.getEntity(playerId);
+      } catch {
+        player = undefined;
+      }
+      if (!player?.isValid) {
+        continue;
+      }
+      mob.bare = now + BARE_REVEAL_TICKS;
+      this.tellEntity(mob, player, false, now);
+    }
+  }
+
   subscribeEvents() {
     if (this.eventsSubscribed) {
       return;
@@ -566,29 +610,7 @@ export class OcclusionEngine {
     });
 
     world.afterEvents.entityHurt.subscribe(({ hurtEntity, damageSource }) => {
-      const now = system.currentTick;
-      for (const [playerId, state] of this.watching) {
-        for (const entity of [hurtEntity, damageSource?.damagingEntity]) {
-          if (!entity) {
-            continue;
-          }
-          const mob = state.mobs.get(entity.id);
-          if (!mob || (!mob.pile && !mob.over) || !mob.hidden) {
-            continue;
-          }
-          let player;
-          try {
-            player = world.getEntity(playerId);
-          } catch {
-            player = undefined;
-          }
-          if (!player?.isValid) {
-            continue;
-          }
-          mob.bare = now + BARE_REVEAL_TICKS;
-          this.tellEntity(mob, player, false, 0);
-        }
-      }
+      this.handleEntityHurt(hurtEntity, damageSource, system.currentTick);
     });
 
     world.afterEvents.playerLeave.subscribe(({ playerId }) => {

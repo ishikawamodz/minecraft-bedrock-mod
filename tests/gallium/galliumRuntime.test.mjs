@@ -99,7 +99,7 @@ const {
   handleTpsCommand,
 } = await import("../../packs/gallium/bp/scripts/runtime/commands.js");
 const { WallCache } = await import("../../packs/gallium/bp/scripts/runtime/wallCache.js");
-const { BARE_REVEAL_TICKS, RENEW_TICKS } = await import(
+const { BARE_REVEAL_TICKS, LEASE_TICKS, RENEW_TICKS } = await import(
   "../../packs/gallium/bp/scripts/core/occlusionLogic.js"
 );
 
@@ -130,6 +130,7 @@ function makeMockMob(id, loc, { nameTag = "", typeId = "minecraft:cow" } = {}) {
 function makeMockPlayer(id, dim, eye, dir) {
   return {
     id,
+    typeId: "minecraft:player",
     isValid: true,
     dimension: dim,
     getHeadLocation: () => ({ ...eye }),
@@ -311,7 +312,30 @@ describe("Gallium runtime engine & /ga:* command authorization", () => {
     assert.equal(seesBodyCalls, 20, "mob movement must reset sure and resume raycasting");
   });
 
-  it("reveals hidden piled mobs for BARE_REVEAL_TICKS on entityHurt", () => {
+  it("skips getAABB/computeLooksKey/assignPileCulling in gatherMobs() when fewer than FEW (8) cullable mobs are nearby", () => {
+    const engine = new OcclusionEngine();
+    let getAabbCalls = 0;
+    const entities = [];
+    for (let i = 0; i < 7; i++) {
+      const mob = makeMockMob(`cow_${i}`, { x: 10 + i, y: 64, z: 10 });
+      mob.getAABB = () => {
+        getAabbCalls += 1;
+        return { center: { ...mob.location }, extent: { x: 0.45, y: 0.7, z: 0.45 } };
+      };
+      entities.push(mob);
+    }
+    const dim = { id: "minecraft:overworld", getEntities: () => entities };
+    const eye = { x: 0, y: 64, z: 0 };
+    const player = makeMockPlayer("p1", dim, eye, { x: 1, y: 0, z: 0 });
+    const state = makePlayerState(eye, { x: 1, y: 0, z: 0 });
+
+    engine.gatherMobs(player, state, eye);
+    assert.equal(getAabbCalls, 0, "gatherMobs() must call getAABB() 0 times when < FEW mobs are nearby");
+    assert.equal(state.mobs.size, 0);
+    assert.equal(state.list.length, 0);
+  });
+
+  it("never un-culls piled mobs on trident-killer/environmental damage while revealing player-attributed and mob-attacks-player hits with now + LEASE_TICKS", () => {
     mockState.events.entityHurt.length = 0;
     mockState.entitiesById.clear();
     mockState.currentTick = 500;
@@ -324,38 +348,95 @@ describe("Gallium runtime engine & /ga:* command authorization", () => {
     const player = makeMockPlayer("p1", dim, eye, { x: 0, y: 0, z: 1 });
     mockState.entitiesById.set("p1", player);
 
-    const mobEntity = makeMockMob("cow_piled", { x: 0, y: 64, z: 10 });
-    const mob = {
-      e: mobEntity,
-      hidden: true,
-      due: 600,
-      until: 700,
-      seen: 0,
-      soon: false,
-      off: false,
-      told: 10,
-      sure: 4,
-      was: mobEntity.location,
-      at: mobEntity.location,
-      body: { x: 0.45, y: 0.7, z: 0.45 },
-      looks: "cow",
-      pile: true,
-      over: false,
-      bare: 0,
-      keep: false,
+    const makeHiddenPiledMob = (id) => {
+      const mobEntity = makeMockMob(id, { x: 0, y: 64, z: 10 });
+      return {
+        mobEntity,
+        mob: {
+          e: mobEntity,
+          hidden: true,
+          due: 600,
+          until: 700,
+          seen: 0,
+          soon: false,
+          off: false,
+          told: 10,
+          sure: 4,
+          was: mobEntity.location,
+          at: mobEntity.location,
+          body: { x: 0.45, y: 0.7, z: 0.45 },
+          looks: "cow",
+          pile: true,
+          over: false,
+          bare: 0,
+          keep: false,
+        },
+      };
     };
+
+    const { mobEntity, mob } = makeHiddenPiledMob("cow_piled");
     const state = makePlayerState(eye, { x: 0, y: 0, z: 1 });
     state.mobs.set(mobEntity.id, mob);
     state.list = [mob];
     engine.watching.set("p1", state);
 
     const hurtHandler = mockState.events.entityHurt[0];
-    hurtHandler({ hurtEntity: mobEntity, damageSource: {} });
 
+    // 1. Non-player damage (trident killer without player owner, magma, suffocation, mob-vs-mob) MUST NOT un-cull
+    hurtHandler({ hurtEntity: mobEntity, damageSource: {} });
+    hurtHandler({ hurtEntity: mobEntity, damageSource: { damagingEntity: { id: "trident_1", typeId: "minecraft:thrown_trident" } } });
+    hurtHandler({ hurtEntity: mobEntity, damageSource: { damagingEntity: { id: "skel_1", typeId: "minecraft:skeleton" } } });
+    assert.equal(mob.hidden, true, "non-player kill-chamber damage must not un-cull piled mobs");
+    assert.equal(mobEntity.animations.length, 0);
+
+    // 2. Player-attributed damage reveals with until === now + LEASE_TICKS (not 60)
+    hurtHandler({ hurtEntity: mobEntity, damageSource: { damagingEntity: player } });
     assert.equal(mob.hidden, false);
     assert.equal(mob.sure, 0);
     assert.equal(mob.bare, 500 + BARE_REVEAL_TICKS);
+    assert.equal(mob.until, 500 + LEASE_TICKS);
     assert.equal(mobEntity.animations.at(-1)?.name, "animation.ishiga.show");
+
+    // 3. Mob-attacks-player reveals the attacking piled mob with until === now + LEASE_TICKS
+    const { mobEntity: attackerMobEntity, mob: attackerMob } = makeHiddenPiledMob("zombie_piled");
+    state.mobs.set(attackerMobEntity.id, attackerMob);
+    state.list.push(attackerMob);
+    mockState.currentTick = 650;
+    hurtHandler({ hurtEntity: player, damageSource: { damagingEntity: attackerMobEntity } });
+    assert.equal(attackerMob.hidden, false);
+    assert.equal(attackerMob.bare, 650 + BARE_REVEAL_TICKS);
+    assert.equal(attackerMob.until, 650 + LEASE_TICKS);
+    assert.equal(attackerMobEntity.animations.at(-1)?.name, "animation.ishiga.show");
+  });
+
+  it("leaks zero watching entries across multi-player disconnect & invalid-entity soak cycles", () => {
+    mockState.events.playerLeave.length = 0;
+    const engine = new OcclusionEngine();
+    engine.subscribeEvents();
+    const leaveHandler = mockState.events.playerLeave[0];
+
+    const dim = {
+      id: "minecraft:overworld",
+      getEntities: () => [],
+      getBlockFromRay: () => null,
+    };
+
+    for (let cycle = 0; cycle < 20; cycle++) {
+      const players = [];
+      for (let i = 0; i < 8; i++) {
+        const p = makeMockPlayer(`p_${cycle}_${i}`, dim, { x: i * 5, y: 64, z: 0 }, { x: 0, y: 0, z: 1 });
+        if (i === 7) {
+          p.isValid = false; // invalid player mid-tick
+        }
+        players.push(p);
+      }
+      engine.tick(players, 100 + cycle * 20);
+      for (const p of players) {
+        leaveHandler({ playerId: p.id });
+      }
+    }
+
+    assert.equal(engine.watching.size, 0, "watching Map must leak zero entries after disconnects");
   });
 
   it("rejects non-Operator players on /ga:status, /ga:culling, /ga:hotspots, /ga:toggle while allowing /ga:tps", async () => {

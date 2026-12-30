@@ -2,6 +2,7 @@
 import { XP_CLUMP_CONFIG } from "../core/config.js";
 import {
   attempt,
+  clusterPlayersZeroMiss,
   createSliceTimer,
   distSq,
   isNearAnyLivePlayer,
@@ -97,17 +98,31 @@ export function createXpClumper(mc, config = XP_CLUMP_CONFIG, deps = {}) {
       /** @type {Array<{ id: string, entity: Entity, dim: Dimension }>} */
       const uniqueOrbs = [];
       let ops = 0;
-      for (const a of anchors) {
+      const scanRadiusSq = cfg.scanRadius * cfg.scanRadius;
+      const clusters = clusterPlayersZeroMiss(anchors, 16);
+      for (const cluster of clusters) {
+        const dim = cluster.anchor.dim;
+        const queryRadius = cfg.scanRadius + Math.ceil(cluster.maxOffset);
         const found = attempt(
-          () => a.dim.getEntities({ type: XP_ORB_ENTITY, location: a.loc, maxDistance: cfg.scanRadius }),
+          () => dim.getEntities({ type: XP_ORB_ENTITY, location: cluster.anchor.loc, maxDistance: queryRadius }),
           [],
         );
         for (const entity of found) {
           if (!entity || !attempt(() => entity.isValid, false)) continue;
           const id = attempt(() => entity.id, "");
           if (!id || seen.has(id)) continue;
+          const loc = attempt(() => entity.location);
+          if (!loc) continue;
+          let inRange = false;
+          for (let m = 0; m < cluster.members.length; m++) {
+            if (distSq(loc, cluster.members[m].loc) <= scanRadiusSq) {
+              inRange = true;
+              break;
+            }
+          }
+          if (!inRange) continue;
           seen.add(id);
-          uniqueOrbs.push({ id, entity, dim: a.dim });
+          uniqueOrbs.push({ id, entity, dim });
           if (++ops % cfg.sliceSize === 0) {
             timer.pause();
             yield;

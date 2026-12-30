@@ -7,12 +7,14 @@ import { validatePngFile } from "../../tools/checks/xref.mjs";
 import { CONFIG } from "../../packs/spawn-protection/bp/scripts/config.js";
 import {
   DEFAULT_SPAWN_Y_SENTINEL,
+  HOSTILE_SWEEP_MERGE_DISTANCE,
   NETHER_ID,
   NETHER_UNSTUCK_MAX_BLOCK_READS,
   NETHER_UNSTUCK_PRIORITY_Y_RADIUS,
   OVERWORLD_ID,
   THE_END_ID,
   chebyshevDistance,
+  clusterPlayersZeroMiss,
   computeBorderParticlePoints,
   computeEffectiveRtpBounds,
   evaluateZonePosition,
@@ -492,6 +494,66 @@ describe("spawn-protection core/zoneMath.js", () => {
     assert.deepEqual(pass2.spot, { x: 0, y: 41, z: 0 });
     assert.equal(pass2.exhausted, false);
     assert.ok(pass2.blockReads <= 120);
+  });
+
+  it("clusters hostile-sweep players with zero misses across 500 randomized layouts and separates dimensions", () => {
+    assert.equal(HOSTILE_SWEEP_MERGE_DISTANCE, 24);
+
+    // Players at identical coords in different dimensions MUST NOT merge
+    const crossDim = clusterPlayersZeroMiss([
+      { dimId: OVERWORLD_ID, x: 0, y: 64, z: 0 },
+      { dimId: NETHER_ID, x: 0, y: 64, z: 0 },
+    ]);
+    assert.equal(crossDim.length, 2);
+
+    // 500 randomized 8-player + 100-mob layouts with R=64, D_merge=24
+    let seed = 0x77b0cafe;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const distSq = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
+    const R = 64;
+    const rSq = R * R;
+
+    for (let trial = 0; trial < 500; trial++) {
+      const players = Array.from({ length: 8 }, (_, i) => ({
+        dimId: i < 6 ? OVERWORLD_ID : NETHER_ID,
+        x: (rng() - 0.5) * 140,
+        y: 30 + rng() * 60,
+        z: (rng() - 0.5) * 140,
+      }));
+      const mobs = Array.from({ length: 100 }, (_, i) => ({
+        id: `h_${i}`,
+        dimId: i < 75 ? OVERWORLD_ID : NETHER_ID,
+        x: (rng() - 0.5) * 200,
+        y: 20 + rng() * 80,
+        z: (rng() - 0.5) * 200,
+      }));
+
+      const naive = new Set();
+      for (const p of players) {
+        for (const m of mobs) {
+          if (m.dimId === p.dimId && distSq(m, p) <= rSq) naive.add(m.id);
+        }
+      }
+
+      const clusters = clusterPlayersZeroMiss(players, HOSTILE_SWEEP_MERGE_DISTANCE);
+      const clustered = new Set();
+      for (const c of clusters) {
+        const qR = R + Math.ceil(c.maxOffset);
+        const qRSq = qR * qR;
+        for (const m of mobs) {
+          if (m.dimId !== c.anchor.dimId) continue;
+          if (distSq(m, c.anchor) > qRSq) continue;
+          if (c.members.some((p) => distSq(m, p) <= rSq)) {
+            clustered.add(m.id);
+          }
+        }
+      }
+
+      assert.deepEqual([...clustered].sort(), [...naive].sort(), `Spawn Protection clustering mismatch on trial ${trial}`);
+    }
   });
 });
 
@@ -1164,22 +1226,22 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     const [major, minor] = serverDep.version.split(".").map(Number);
     assert.ok(major > 2 || (major === 2 && minor >= 6), `Expected >= 2.6.0, got ${serverDep.version}`);
 
-    assert.deepEqual(bpManifest.header.version, [1, 1, 5]);
-    assert.deepEqual(bpManifest.modules[0].version, [1, 1, 5]);
+    assert.deepEqual(bpManifest.header.version, [1, 1, 6]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 1, 6]);
 
     const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
     assert.ok(rpDep, "BP must depend on paired RP header UUID");
-    assert.deepEqual(rpDep.version, [1, 1, 5]);
+    assert.deepEqual(rpDep.version, [1, 1, 6]);
 
     assert.equal(rpManifest.format_version, 2);
-    assert.deepEqual(rpManifest.header.version, [1, 1, 5]);
+    assert.deepEqual(rpManifest.header.version, [1, 1, 6]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest.header, false);
     assert.equal("pack_scope" in rpManifest, false);
     const bpDep = rpManifest.dependencies.find((d) => d.uuid === bpManifest.header.uuid);
     assert.ok(bpDep, "RP must declare mutual RP -> BP dependency");
-    assert.deepEqual(bpDep.version, [1, 1, 5]);
+    assert.deepEqual(bpDep.version, [1, 1, 6]);
 
     const commandsSrc = fs.readFileSync(
       path.join(PACK_BP_DIR, "scripts/runtime/commands.js"),
@@ -1202,6 +1264,9 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     assert.ok(loopsSrc.includes("stateStore.activeZonePlayerIds.size === 0"), "must early-exit hostile sweep only when zero players (including Operators) are inside spawn");
     assert.ok(loopsSrc.includes("stateStore.onPlayerZoneSync"), "must wire landing sync hook for /sp:spawn");
     assert.ok(loopsSrc.includes("stateStore.nearBorderPlayerIds.size === 0"), "must early-exit border pulse when no player is near border");
+    assert.ok(loopsSrc.includes("function ensureActiveLoopsRunning()"), "must define idempotent ensureActiveLoopsRunning");
+    assert.ok(loopsSrc.includes("function stopActiveLoopsIfEmpty()"), "must define idempotent stopActiveLoopsIfEmpty");
+    assert.ok(loopsSrc.includes("clusterPlayersZeroMiss("), "hostile sweep must use clusterPlayersZeroMiss");
 
     const safeTpSrc = fs.readFileSync(
       path.join(PACK_BP_DIR, "scripts/runtime/safeTeleport.js"),

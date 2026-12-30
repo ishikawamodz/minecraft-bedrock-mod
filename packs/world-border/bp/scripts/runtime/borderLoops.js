@@ -349,31 +349,92 @@ function pulseVisualBorderLayer(store, layer) {
 }
 
 /**
- * Starts the 5-tick enforcement loop, spawn/portal enforcement hooks, and
- * dual-layer visual border particle pulse loops.
+ * Starts the demand-driven 5-tick enforcement loop, spawn/portal enforcement hooks,
+ * and dual-layer visual border particle pulse loops. All periodic intervals sleep
+ * cleanly when 0 players are online and wake idempotently on `playerSpawn` (or
+ * immediately on `worldLoad` when players are already online after `/reload`).
  *
  * @param {import("./borderStore.js").WorldBorderStore} store
  */
 export function startBorderLoops(store) {
   const enfInterval = store.config.enforcement.loopIntervalTicks;
+  const vb = store.config.visualBorder;
+  const primaryLayer = {
+    particleId: vb.particleId,
+    maxParticles: vb.primaryMaxParticles,
+    spacing: vb.primarySpacing,
+    halfSpan: vb.primaryHalfSpan,
+    rowOffsets: vb.primaryRowOffsets,
+  };
+  const fallbackLayer = vb.dualFallbackEnabled
+    ? {
+        particleId: vb.fallbackParticleId,
+        maxParticles: vb.fallbackMaxParticles,
+        spacing: vb.fallbackSpacing,
+        halfSpan: vb.fallbackHalfSpan,
+        rowOffsets: vb.fallbackRowOffsets,
+      }
+    : null;
 
-  system.runInterval(() => {
-    let players;
-    try {
-      players = world.getAllPlayers();
-    } catch {
-      return;
+  /** @type {number | null} */
+  let enfIntervalId = null;
+  /** @type {number | null} */
+  let primaryIntervalId = null;
+  /** @type {number | null} */
+  let fallbackIntervalId = null;
+
+  function clearHandle(handle) {
+    if (handle !== null) {
+      try {
+        system.clearRun(handle);
+      } catch {
+        // Ignore already-cleared handles
+      }
     }
-    if (players.length === 0) {
-      store.nearBorderPlayerIds.clear();
-      return;
+    return null;
+  }
+
+  function stopLoopsIfEmpty() {
+    store.nearBorderPlayerIds.clear();
+    enfIntervalId = clearHandle(enfIntervalId);
+    primaryIntervalId = clearHandle(primaryIntervalId);
+    fallbackIntervalId = clearHandle(fallbackIntervalId);
+  }
+
+  function ensureLoopsRunning() {
+    if (enfIntervalId === null) {
+      enfIntervalId = system.runInterval(() => {
+        let players;
+        try {
+          players = world.getAllPlayers();
+        } catch {
+          return;
+        }
+        if (players.length === 0) {
+          stopLoopsIfEmpty();
+          return;
+        }
+        for (let i = 0; i < players.length; i++) {
+          enforcePlayerBorder(players[i], store);
+        }
+      }, enfInterval);
     }
-    for (let i = 0; i < players.length; i++) {
-      enforcePlayerBorder(players[i], store);
+
+    if (primaryIntervalId === null) {
+      primaryIntervalId = system.runInterval(() => {
+        pulseVisualBorderLayer(store, primaryLayer);
+      }, vb.intervalTicks);
     }
-  }, enfInterval);
+
+    if (fallbackLayer && fallbackIntervalId === null) {
+      fallbackIntervalId = system.runInterval(() => {
+        pulseVisualBorderLayer(store, fallbackLayer);
+      }, vb.fallbackIntervalTicks);
+    }
+  }
 
   world.afterEvents.playerSpawn.subscribe((event) => {
+    ensureLoopsRunning();
     const player = event.player;
     if (player && player.isValid) {
       enforcePlayerBorder(player, store);
@@ -387,29 +448,27 @@ export function startBorderLoops(store) {
     }
   });
 
-  const vb = store.config.visualBorder;
-  const primaryLayer = {
-    particleId: vb.particleId,
-    maxParticles: vb.primaryMaxParticles,
-    spacing: vb.primarySpacing,
-    halfSpan: vb.primaryHalfSpan,
-    rowOffsets: vb.primaryRowOffsets,
-  };
+  world.afterEvents.playerLeave.subscribe((event) => {
+    store.nearBorderPlayerIds.delete(event.playerId);
+    system.run(() => {
+      let remaining = 0;
+      try {
+        remaining = world.getAllPlayers().length;
+      } catch {
+        return;
+      }
+      if (remaining === 0) {
+        stopLoopsIfEmpty();
+      }
+    });
+  });
 
-  system.runInterval(() => {
-    pulseVisualBorderLayer(store, primaryLayer);
-  }, vb.intervalTicks);
-
-  if (vb.dualFallbackEnabled) {
-    const fallbackLayer = {
-      particleId: vb.fallbackParticleId,
-      maxParticles: vb.fallbackMaxParticles,
-      spacing: vb.fallbackSpacing,
-      halfSpan: vb.fallbackHalfSpan,
-      rowOffsets: vb.fallbackRowOffsets,
-    };
-    system.runInterval(() => {
-      pulseVisualBorderLayer(store, fallbackLayer);
-    }, vb.fallbackIntervalTicks);
+  // Wake immediately on worldLoad if players are already present (e.g. /reload)
+  try {
+    if (world.getAllPlayers().length > 0) {
+      ensureLoopsRunning();
+    }
+  } catch {
+    ensureLoopsRunning();
   }
 }

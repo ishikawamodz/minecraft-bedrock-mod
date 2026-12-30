@@ -2,6 +2,7 @@
 import { ITEM_PACK_CONFIG } from "../core/config.js";
 import {
   attempt,
+  clusterPlayersZeroMiss,
   createSliceTimer,
   distSq,
   isNearAnyLivePlayer,
@@ -216,17 +217,31 @@ export function createItemManager(mc, config = ITEM_PACK_CONFIG, deps = {}) {
       /** @type {Array<{ id: string, entity: Entity, dim: Dimension }>} */
       const uniqueEntities = [];
       let ops = 0;
-      for (const a of anchors) {
+      const scanRadiusSq = cfg.scanRadius * cfg.scanRadius;
+      const clusters = clusterPlayersZeroMiss(anchors, 24);
+      for (const cluster of clusters) {
+        const dim = cluster.anchor.dim;
+        const queryRadius = cfg.scanRadius + Math.ceil(cluster.maxOffset);
         const found = attempt(
-          () => a.dim.getEntities({ type: ITEM_ENTITY, location: a.loc, maxDistance: cfg.scanRadius }),
+          () => dim.getEntities({ type: ITEM_ENTITY, location: cluster.anchor.loc, maxDistance: queryRadius }),
           [],
         );
         for (const entity of found) {
           if (!entity || !attempt(() => entity.isValid, false)) continue;
           const id = attempt(() => entity.id, "");
           if (!id || seen.has(id)) continue;
+          const loc = attempt(() => entity.location);
+          if (!loc) continue;
+          let inRange = false;
+          for (let m = 0; m < cluster.members.length; m++) {
+            if (distSq(loc, cluster.members[m].loc) <= scanRadiusSq) {
+              inRange = true;
+              break;
+            }
+          }
+          if (!inRange) continue;
           seen.add(id);
-          uniqueEntities.push({ id, entity, dim: a.dim });
+          uniqueEntities.push({ id, entity, dim });
           if (++ops % cfg.sliceSize === 0) {
             timer.pause();
             yield;

@@ -2,18 +2,19 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { CULLABLE_ENTITY_NAMES } from "../../packs/gallium/bp/scripts/core/occlusionLogic.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const BP_DIR = path.join(ROOT, "packs/gallium/bp");
 const RP_DIR = path.join(ROOT, "packs/gallium/rp");
 
 describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
-  it("declares lockstep 1.0.1 manifests with mutual BP <-> RP UUID dependencies and product_type addon", () => {
+  it("declares lockstep 1.0.2 manifests with mutual BP <-> RP UUID dependencies and product_type addon", () => {
     const bp = JSON.parse(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"));
     const rp = JSON.parse(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"));
 
-    assert.deepEqual(bp.header.version, [1, 0, 1]);
-    assert.deepEqual(rp.header.version, [1, 0, 1]);
+    assert.deepEqual(bp.header.version, [1, 0, 2]);
+    assert.deepEqual(rp.header.version, [1, 0, 2]);
     assert.equal(bp.metadata?.product_type, "addon");
     assert.equal(rp.metadata?.product_type, "addon");
     assert.deepEqual(bp.metadata?.authors, ["ishikawamodz", "TheDemonTuan"]);
@@ -24,15 +25,25 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     assert.equal(serverDep?.version, "2.6.0");
 
     const bpToRp = bp.dependencies.find((d) => d.uuid === rp.header.uuid);
-    assert.deepEqual(bpToRp?.version, [1, 0, 1]);
+    assert.deepEqual(bpToRp?.version, [1, 0, 2]);
 
     const rpToBp = rp.dependencies.find((d) => d.uuid === bp.header.uuid);
-    assert.deepEqual(rpToBp?.version, [1, 0, 1]);
+    assert.deepEqual(rpToBp?.version, [1, 0, 2]);
 
     const bpLang = fs.readFileSync(path.join(BP_DIR, "texts/en_US.lang"), "utf8");
     const rpLang = fs.readFileSync(path.join(RP_DIR, "texts/en_US.lang"), "utf8");
-    assert.match(bpLang, /^pack\.name=Gallium BP v1\.0\.1$/m);
-    assert.match(rpLang, /^pack\.name=Gallium RP v1\.0\.1$/m);
+    assert.match(bpLang, /^pack\.name=Gallium BP v1\.0\.2$/m);
+    assert.match(rpLang, /^pack\.name=Gallium RP v1\.0\.2$/m);
+  });
+
+  it("enforces exact 1-to-1 parity between BP CULLABLE_ENTITY_NAMES and RP entity/*.entity.json files", () => {
+    const rpEntityNames = fs
+      .readdirSync(path.join(RP_DIR, "entity"))
+      .filter((f) => f.endsWith(".entity.json"))
+      .map((f) => f.slice(0, -".entity.json".length))
+      .sort();
+    const bpEntityNames = [...CULLABLE_ENTITY_NAMES].sort();
+    assert.deepEqual(bpEntityNames, rpEntityNames);
   });
 
   it("preserves 3 ishiga clearer fogs, 14 fast opaque leaf PNGs, 83 flipbooks, and 181 particles", () => {

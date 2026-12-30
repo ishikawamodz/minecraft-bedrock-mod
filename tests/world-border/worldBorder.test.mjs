@@ -306,8 +306,8 @@ describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", 
 
     assert.equal(bpManifest.format_version, 2);
     assert.equal(rpManifest.format_version, 2);
-    assert.deepEqual(bpManifest.header.version, [1, 0, 4]);
-    assert.deepEqual(rpManifest.header.version, [1, 0, 4]);
+    assert.deepEqual(bpManifest.header.version, [1, 0, 5]);
+    assert.deepEqual(rpManifest.header.version, [1, 0, 5]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(bpManifest.metadata?.product_type, "addon");
@@ -321,13 +321,19 @@ describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", 
     );
 
     const rpLink = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
-    assert.deepEqual(rpLink, { uuid: rpManifest.header.uuid, version: [1, 0, 4] });
+    assert.deepEqual(rpLink, { uuid: rpManifest.header.uuid, version: [1, 0, 5] });
 
     const bpLink = rpManifest.dependencies.find((d) => d.uuid === bpManifest.header.uuid);
-    assert.deepEqual(bpLink, { uuid: bpManifest.header.uuid, version: [1, 0, 4] });
+    assert.deepEqual(bpLink, { uuid: bpManifest.header.uuid, version: [1, 0, 5] });
 
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
+
+    const loopsSrc = fs.readFileSync(path.join(BP_DIR, "scripts", "runtime", "borderLoops.js"), "utf8");
+    assert.ok(loopsSrc.includes("function ensureLoopsRunning()"), "must define idempotent ensureLoopsRunning");
+    assert.ok(loopsSrc.includes("function stopLoopsIfEmpty()"), "must define idempotent stopLoopsIfEmpty");
+    assert.ok(loopsSrc.includes("world.afterEvents.playerLeave.subscribe"), "must subscribe playerLeave for cleanup and sleep");
+    assert.ok(loopsSrc.includes("store.nearBorderPlayerIds.delete(event.playerId)"), "must clean up nearBorderPlayerIds on playerLeave");
   });
 
   it("validates PNG assets, [0, 200, 255] PBR texture set, and calm static border_wall particle", () => {
