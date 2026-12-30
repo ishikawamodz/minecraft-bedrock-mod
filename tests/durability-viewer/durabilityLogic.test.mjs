@@ -1,80 +1,100 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  DURABILITY_FIELD_WIDTH,
   FLUSH_INTERVAL_TICKS,
-  ICON_CODES,
-  MAX_DISPLAY_NAME_LENGTH,
+  GENERIC_ICON_TEXTURE,
+  PAYLOAD_TEXTURE_OFFSET,
   POLL_INTERVAL_TICKS,
   PlayerDurabilityState,
   RESYNC_IDLE_TIMEOUT_TICKS,
   RESYNC_INTERVAL_TICKS,
+  SHIELD_ICON_TEXTURE,
   SLOT_SPECS,
   SLOT_TAG_BY_KEY,
   SPAWN_REHYDRATE_DELAY_TICKS,
   TITLE_DISPLAY_OPTIONS,
-  classifyIconCode,
   computeBarBucket,
   createDurabilityRuntime,
   encodeSlotPayload,
-  formatItemDisplayName,
+  isShieldTypeId,
   readEquipmentSlotDurability,
-  resolveDurabilityColorCode,
+  resolveItemTexturePath,
 } from "../../packs/durability-viewer/bp/scripts/core/durabilityLogic.js";
 
-describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets, resync & FIFO queue", () => {
-  it("maps item typeIds and slot fallbacks to single-character icon codes", () => {
-    assert.equal(classifyIconCode("minecraft:diamond_helmet", "Head"), ICON_CODES.HELMET);
-    assert.equal(classifyIconCode("minecraft:turtle_helmet", "Head"), ICON_CODES.HELMET);
-    assert.equal(classifyIconCode("minecraft:netherite_chestplate", "Chest"), ICON_CODES.CHESTPLATE);
-    assert.equal(classifyIconCode("minecraft:elytra", "Chest"), ICON_CODES.ELYTRA);
-    assert.equal(classifyIconCode("minecraft:iron_leggings", "Legs"), ICON_CODES.LEGGINGS);
-    assert.equal(classifyIconCode("minecraft:golden_boots", "Feet"), ICON_CODES.BOOTS);
-    assert.equal(classifyIconCode("minecraft:shield", "Offhand"), ICON_CODES.SHIELD);
-    assert.equal(classifyIconCode("minecraft:diamond_sword", "Mainhand"), ICON_CODES.WEAPON);
-    assert.equal(classifyIconCode("minecraft:diamond_axe", "Mainhand"), ICON_CODES.WEAPON);
-    assert.equal(classifyIconCode("minecraft:mace", "Mainhand"), ICON_CODES.WEAPON);
-    assert.equal(classifyIconCode("minecraft:trident", "Mainhand"), ICON_CODES.WEAPON);
-    assert.equal(classifyIconCode("minecraft:diamond_pickaxe", "Mainhand"), ICON_CODES.TOOL);
-    assert.equal(classifyIconCode("minecraft:iron_shovel", "Mainhand"), ICON_CODES.TOOL);
-    assert.equal(classifyIconCode("minecraft:shears", "Mainhand"), ICON_CODES.TOOL);
-    assert.equal(classifyIconCode("minecraft:brush", "Mainhand"), ICON_CODES.TOOL);
-    assert.equal(classifyIconCode("minecraft:bow", "Mainhand"), ICON_CODES.RANGED);
-    assert.equal(classifyIconCode("minecraft:crossbow", "Mainhand"), ICON_CODES.RANGED);
-    assert.equal(classifyIconCode("minecraft:flint_and_steel", "Mainhand"), ICON_CODES.RANGED);
-    assert.equal(classifyIconCode("custom:magic_wand", "Mainhand"), ICON_CODES.GENERIC);
-    assert.equal(classifyIconCode("custom:crown", "Head"), ICON_CODES.HELMET);
+describe("durability-viewer core/durabilityLogic.js — dynamic vanilla icons, 15-char ASCII payload, resync & FIFO queue", () => {
+  it("resolves vanilla Bedrock textures/items/* paths for all durable families with shield and custom fallbacks", () => {
+    assert.equal(resolveItemTexturePath("minecraft:shield", 336), SHIELD_ICON_TEXTURE);
+    assert.equal(resolveItemTexturePath("minecraft:elytra", 432), "textures/items/elytra");
+    assert.equal(resolveItemTexturePath("minecraft:elytra", 2), "textures/items/elytra");
+    assert.equal(resolveItemTexturePath("minecraft:elytra", 1), "textures/items/broken_elytra");
+    assert.equal(resolveItemTexturePath("minecraft:elytra", 0), "textures/items/broken_elytra");
+    assert.equal(resolveItemTexturePath("minecraft:bow", 384), "textures/items/bow_standby");
+    assert.equal(resolveItemTexturePath("minecraft:crossbow", 464), "textures/items/crossbow_standby");
+    assert.equal(resolveItemTexturePath("minecraft:fishing_rod", 384), "textures/items/fishing_rod_uncast");
+    assert.equal(resolveItemTexturePath("minecraft:turtle_helmet", 275), "textures/items/turtle_helmet");
+
+    for (const shortId of [
+      "trident",
+      "mace",
+      "brush",
+      "shears",
+      "flint_and_steel",
+      "carrot_on_a_stick",
+      "warped_fungus_on_a_stick",
+    ]) {
+      assert.equal(resolveItemTexturePath(`minecraft:${shortId}`, 50), `textures/items/${shortId}`);
+    }
+
+    // Golden -> gold_<piece>
+    assert.equal(resolveItemTexturePath("minecraft:golden_helmet", 77), "textures/items/gold_helmet");
+    assert.equal(resolveItemTexturePath("minecraft:golden_chestplate", 112), "textures/items/gold_chestplate");
+    assert.equal(resolveItemTexturePath("minecraft:golden_leggings", 105), "textures/items/gold_leggings");
+    assert.equal(resolveItemTexturePath("minecraft:golden_boots", 91), "textures/items/gold_boots");
+    assert.equal(resolveItemTexturePath("minecraft:golden_sword", 32), "textures/items/gold_sword");
+    assert.equal(resolveItemTexturePath("minecraft:golden_pickaxe", 32), "textures/items/gold_pickaxe");
+    assert.equal(resolveItemTexturePath("minecraft:golden_axe", 32), "textures/items/gold_axe");
+    assert.equal(resolveItemTexturePath("minecraft:golden_shovel", 32), "textures/items/gold_shovel");
+    assert.equal(resolveItemTexturePath("minecraft:golden_hoe", 32), "textures/items/gold_hoe");
+
+    // Wooden -> wood_<piece>
+    assert.equal(resolveItemTexturePath("minecraft:wooden_sword", 59), "textures/items/wood_sword");
+    assert.equal(resolveItemTexturePath("minecraft:wooden_pickaxe", 59), "textures/items/wood_pickaxe");
+    assert.equal(resolveItemTexturePath("minecraft:wooden_axe", 59), "textures/items/wood_axe");
+    assert.equal(resolveItemTexturePath("minecraft:wooden_shovel", 59), "textures/items/wood_shovel");
+    assert.equal(resolveItemTexturePath("minecraft:wooden_hoe", 59), "textures/items/wood_hoe");
+
+    // Standard armor & tools (including copper)
+    assert.equal(resolveItemTexturePath("minecraft:leather_helmet", 55), "textures/items/leather_helmet");
+    assert.equal(resolveItemTexturePath("minecraft:chainmail_chestplate", 240), "textures/items/chainmail_chestplate");
+    assert.equal(resolveItemTexturePath("minecraft:iron_leggings", 225), "textures/items/iron_leggings");
+    assert.equal(resolveItemTexturePath("minecraft:copper_boots", 150), "textures/items/copper_boots");
+    assert.equal(resolveItemTexturePath("minecraft:diamond_helmet", 363), "textures/items/diamond_helmet");
+    assert.equal(resolveItemTexturePath("minecraft:netherite_boots", 481), "textures/items/netherite_boots");
+
+    assert.equal(resolveItemTexturePath("minecraft:stone_sword", 131), "textures/items/stone_sword");
+    assert.equal(resolveItemTexturePath("minecraft:copper_pickaxe", 200), "textures/items/copper_pickaxe");
+    assert.equal(resolveItemTexturePath("minecraft:iron_axe", 250), "textures/items/iron_axe");
+    assert.equal(resolveItemTexturePath("minecraft:diamond_shovel", 1561), "textures/items/diamond_shovel");
+    assert.equal(resolveItemTexturePath("minecraft:netherite_hoe", 2031), "textures/items/netherite_hoe");
+
+    // Spears (Bedrock 1.26 textures/items/spear/*)
+    assert.equal(resolveItemTexturePath("minecraft:wooden_spear", 59), "textures/items/spear/wood_spear");
+    assert.equal(resolveItemTexturePath("minecraft:stone_spear", 131), "textures/items/spear/stone_spear");
+    assert.equal(resolveItemTexturePath("minecraft:copper_spear", 180), "textures/items/spear/copper_spear");
+    assert.equal(resolveItemTexturePath("minecraft:iron_spear", 250), "textures/items/spear/iron_spear");
+    assert.equal(resolveItemTexturePath("minecraft:golden_spear", 32), "textures/items/spear/gold_spear");
+    assert.equal(resolveItemTexturePath("minecraft:diamond_spear", 1561), "textures/items/spear/diamond_spear");
+    assert.equal(resolveItemTexturePath("minecraft:netherite_spear", 2031), "textures/items/spear/netherite_spear");
+
+    // Unknown / custom-namespace fallback
+    assert.equal(resolveItemTexturePath("custom:magic_wand", 100), GENERIC_ICON_TEXTURE);
+    assert.equal(resolveItemTexturePath("minecraft:unknown_artifact", 100), GENERIC_ICON_TEXTURE);
+    assert.equal(resolveItemTexturePath("", 100), GENERIC_ICON_TEXTURE);
+    assert.equal(resolveItemTexturePath(null, 100), GENERIC_ICON_TEXTURE);
   });
 
-  it("formats item display names to <= 14-char ASCII labels and sanitizes custom nameTags", () => {
-    assert.equal(MAX_DISPLAY_NAME_LENGTH, 14);
-    assert.equal(formatItemDisplayName("minecraft:netherite_helmet"), "Neth. Helmet");
-    assert.equal(formatItemDisplayName("minecraft:diamond_chestplate"), "Dia. Chest");
-    assert.equal(formatItemDisplayName("minecraft:golden_leggings"), "Gold Legs");
-    assert.equal(formatItemDisplayName("minecraft:iron_boots"), "Iron Boots");
-    assert.equal(formatItemDisplayName("minecraft:shield"), "Shield");
-    assert.equal(formatItemDisplayName("minecraft:stone_sword"), "Stone Sword");
-    assert.equal(formatItemDisplayName("minecraft:diamond_pickaxe"), "Dia. Pickaxe");
-    assert.equal(formatItemDisplayName("minecraft:elytra"), "Elytra");
-    assert.equal(formatItemDisplayName("minecraft:flint_and_steel"), "Flint & Steel");
-
-    // Length cap on very long typeIds
-    const longId = formatItemDisplayName("minecraft:warped_fungus_on_a_stick");
-    assert.ok(longId.length <= 14, `expected <= 14 chars, got "${longId}"`);
-
-    // Custom nameTag sanitization: strips section codes, newlines, control chars, non-ASCII, caps at 14
-    assert.equal(
-      formatItemDisplayName("minecraft:diamond_sword", "\u00a7bExcalibur\n\u00a7cPrime\t!"),
-      "Excalibur Prim",
-    );
-    assert.equal(
-      formatItemDisplayName("minecraft:shield", "\u00a7l\u00a76Aegis\x00\x1f Shield"),
-      "Aegis Shield",
-    );
-    // Falls back to formatted typeId when custom nameTag is empty after sanitization
-    assert.equal(formatItemDisplayName("minecraft:netherite_chestplate", "\u00a7b\n\t"), "Neth. Chest");
-  });
-
-  it("quantizes bar buckets into '1'..'8' and selects exact vanilla durability color codes", () => {
+  it("quantizes bar buckets into '1'..'8'", () => {
     assert.equal(computeBarBucket(100, 100), "8");
     assert.equal(computeBarBucket(88, 100), "8");
     assert.equal(computeBarBucket(75, 100), "6");
@@ -82,28 +102,22 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
     assert.equal(computeBarBucket(1, 100), "1");
     assert.equal(computeBarBucket(0, 100), "1");
     assert.equal(computeBarBucket(10, 0), "1");
-
-    assert.equal(resolveDurabilityColorCode(100, 100), "\u00a7a");
-    assert.equal(resolveDurabilityColorCode(75, 100), "\u00a7a");
-    assert.equal(resolveDurabilityColorCode(74, 100), "\u00a7e");
-    assert.equal(resolveDurabilityColorCode(50, 100), "\u00a7e");
-    assert.equal(resolveDurabilityColorCode(49, 100), "\u00a76");
-    assert.equal(resolveDurabilityColorCode(25, 100), "\u00a76");
-    assert.equal(resolveDurabilityColorCode(24, 100), "\u00a7c");
-    assert.equal(resolveDurabilityColorCode(0, 100), "\u00a7c");
   });
 
-  it("enforces Offhand shield-only filtering in readEquipmentSlotDurability and encodeSlotPayload", () => {
-    const makeItem = (typeId, current, max, nameTag = "") => ({
+  it("enforces Offhand shield-only filtering in isShieldTypeId, readEquipmentSlotDurability, and encodeSlotPayload", () => {
+    assert.equal(isShieldTypeId("minecraft:shield"), true);
+    assert.equal(isShieldTypeId("custom:tower_shield"), true);
+    assert.equal(isShieldTypeId("minecraft:diamond_sword"), false);
+
+    const makeItem = (typeId, current, max) => ({
       typeId,
-      nameTag,
       getComponent: (id) =>
         id === "minecraft:durability" ? { maxDurability: max, damage: max - current } : null,
     });
 
     const equippable = {
       getEquipment: (slot) => {
-        if (slot === "OffhandShield") return makeItem("minecraft:shield", 300, 336, "Bulwark");
+        if (slot === "OffhandShield") return makeItem("minecraft:shield", 300, 336);
         if (slot === "OffhandSword") return makeItem("minecraft:diamond_sword", 1000, 1561);
         if (slot === "Mainhand") return makeItem("minecraft:diamond_sword", 1000, 1561);
         return null;
@@ -113,7 +127,6 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
     const shieldInfo = readEquipmentSlotDurability(equippable, "OffhandShield", "Offhand");
     assert.deepEqual(shieldInfo, {
       typeId: "minecraft:shield",
-      nameTag: "Bulwark",
       current: 300,
       max: 336,
     });
@@ -124,12 +137,14 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
     );
     assert.equal(
       encodeSlotPayload("Offhand", { typeId: "minecraft:shield", current: 300, max: 336 }),
-      "!dvO:S8\u00a7fShield\n\u00a7a300\u00a77/336",
+      "!dvO:8300/336  textures/durability_viewer/icon_shield",
     );
     assert.ok(readEquipmentSlotDurability(equippable, "Mainhand", "Mainhand") !== null);
   });
 
-  it("encodes all 6 slots with strict 5-char tags, 7-char prefixes, and 2-line name + current/max labels", () => {
+  it("encodes all 6 slots with strict 7-bit ASCII 15-char fixed prefix, 9-char padded durability, and texture path slice", () => {
+    assert.equal(DURABILITY_FIELD_WIDTH, 9);
+    assert.equal(PAYLOAD_TEXTURE_OFFSET, 15);
     assert.equal(SLOT_SPECS.length, 6);
     assert.deepEqual(SLOT_TAG_BY_KEY, {
       Offhand: "!dvO:",
@@ -148,66 +163,91 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
       current: 1561,
       max: 1561,
     });
-    assert.equal(sword, "!dvM:W8\u00a7fDia. Sword\n\u00a7a1561\u00a77/1561");
+    assert.equal(sword, "!dvM:81561/1561textures/items/diamond_sword");
     assert.equal(sword.slice(0, 5), "!dvM:");
-    assert.equal(sword.slice(5, 6), "W");
-    assert.equal(sword.slice(6, 7), "8");
-    assert.equal(sword.slice(7), "\u00a7fDia. Sword\n\u00a7a1561\u00a77/1561");
+    assert.equal(sword.slice(5, 6), "8");
+    assert.equal(sword.slice(6, 15), "1561/1561");
+    assert.equal(sword.slice(15), "textures/items/diamond_sword");
 
-    const lowElytra = encodeSlotPayload("Chest", {
+    const brokenElytra = encodeSlotPayload("Chest", {
       typeId: "minecraft:elytra",
-      current: 40,
+      current: 1,
       max: 432,
     });
-    assert.equal(lowElytra, "!dvC:E1\u00a7fElytra\n\u00a7c40\u00a77/432");
+    assert.equal(brokenElytra, "!dvC:11/432    textures/items/broken_elytra");
+    assert.equal(brokenElytra.slice(6, 15), "1/432    ");
+    assert.equal(brokenElytra.slice(15), "textures/items/broken_elytra");
 
     const midArmor = encodeSlotPayload("Head", {
       typeId: "minecraft:netherite_helmet",
       current: 244,
       max: 407,
     });
-    assert.equal(midArmor, "!dvH:H5\u00a7fNeth. Helmet\n\u00a7e244\u00a77/407");
+    assert.equal(midArmor, "!dvH:5244/407  textures/items/netherite_helmet");
+    assert.equal(midArmor.slice(5, 6), "5");
+    assert.equal(midArmor.slice(6, 15), "244/407  ");
+    assert.equal(midArmor.slice(15), "textures/items/netherite_helmet");
 
     const warnBoots = encodeSlotPayload("Feet", {
-      typeId: "minecraft:iron_boots",
-      current: 60,
-      max: 195,
+      typeId: "minecraft:golden_boots",
+      current: 30,
+      max: 91,
     });
-    assert.equal(warnBoots, "!dvB:B3\u00a7fIron Boots\n\u00a7660\u00a77/195");
+    assert.equal(warnBoots, "!dvB:330/91    textures/items/gold_boots");
+    assert.equal(warnBoots.slice(15), "textures/items/gold_boots");
+
+    // Modded item exceeding 9 chars clamps durability field so texture path ALWAYS starts at index 15
+    const hugeModded = encodeSlotPayload("Mainhand", {
+      typeId: "custom:mega_blade",
+      current: 12345,
+      max: 99999,
+    });
+    assert.equal(hugeModded.slice(6, 15).length, 9);
+    assert.equal(hugeModded.slice(6, 15), "12345/999");
+    assert.equal(hugeModded.slice(15), GENERIC_ICON_TEXTURE);
+
+    // Strictly 7-bit ASCII (zero \u00a7 section codes or multibyte UTF-8 characters)
+    for (const payload of [sword, brokenElytra, midArmor, warnBoots, hugeModded]) {
+      assert.equal(
+        [...payload].every((ch) => ch.charCodeAt(0) >= 0x20 && ch.charCodeAt(0) <= 0x7e),
+        true,
+        `expected pure 7-bit ASCII payload, got "${payload}"`,
+      );
+    }
   });
 
   it("diffs, deduplicates, cancels reverted updates, and flushes 1 slot per tick in FIFO order", () => {
     const state = new PlayerDurabilityState();
     assert.equal(state.hasPending(), false);
 
-    state.updateSlot("Head", "!dvH:H8\u00a7fNeth. Helmet\n\u00a7a360\u00a77/407", 4);
-    state.updateSlot("Chest", "!dvC:C8\u00a7fNeth. Chest\n\u00a7a520\u00a77/592", 4);
-    state.updateSlot("Legs", "!dvL:L8\u00a7fNeth. Legs\n\u00a7a490\u00a77/555", 4);
-    state.updateSlot("Feet", "!dvB:B8\u00a7fNeth. Boots\n\u00a7a425\u00a77/481", 4);
-    state.updateSlot("Head", "!dvH:H8\u00a7fNeth. Helmet\n\u00a7a359\u00a77/407", 4);
+    state.updateSlot("Head", "!dvH:8360/407  textures/items/netherite_helmet", 4);
+    state.updateSlot("Chest", "!dvC:8520/592  textures/items/netherite_chestplate", 4);
+    state.updateSlot("Legs", "!dvL:8490/555  textures/items/netherite_leggings", 4);
+    state.updateSlot("Feet", "!dvB:8425/481  textures/items/netherite_boots", 4);
+    state.updateSlot("Head", "!dvH:8359/407  textures/items/netherite_helmet", 4);
     assert.equal(state.queue.length, 4);
 
     assert.deepEqual(state.shiftNext(), {
       slotKey: "Head",
-      payload: "!dvH:H8\u00a7fNeth. Helmet\n\u00a7a359\u00a77/407",
+      payload: "!dvH:8359/407  textures/items/netherite_helmet",
     });
     assert.deepEqual(state.shiftNext(), {
       slotKey: "Chest",
-      payload: "!dvC:C8\u00a7fNeth. Chest\n\u00a7a520\u00a77/592",
+      payload: "!dvC:8520/592  textures/items/netherite_chestplate",
     });
     assert.deepEqual(state.shiftNext(), {
       slotKey: "Legs",
-      payload: "!dvL:L8\u00a7fNeth. Legs\n\u00a7a490\u00a77/555",
+      payload: "!dvL:8490/555  textures/items/netherite_leggings",
     });
     assert.deepEqual(state.shiftNext(), {
       slotKey: "Feet",
-      payload: "!dvB:B8\u00a7fNeth. Boots\n\u00a7a425\u00a77/481",
+      payload: "!dvB:8425/481  textures/items/netherite_boots",
     });
     assert.equal(state.shiftNext(), null);
 
-    assert.equal(state.updateSlot("Head", "!dvH:H8\u00a7fNeth. Helmet\n\u00a7a359\u00a77/407", 8), false);
-    assert.equal(state.updateSlot("Head", "!dvH:H8\u00a7fNeth. Helmet\n\u00a7a358\u00a77/407", 8), true);
-    assert.equal(state.updateSlot("Head", "!dvH:H8\u00a7fNeth. Helmet\n\u00a7a359\u00a77/407", 8), false);
+    assert.equal(state.updateSlot("Head", "!dvH:8359/407  textures/items/netherite_helmet", 8), false);
+    assert.equal(state.updateSlot("Head", "!dvH:8358/407  textures/items/netherite_helmet", 8), true);
+    assert.equal(state.updateSlot("Head", "!dvH:8359/407  textures/items/netherite_helmet", 8), false);
     assert.equal(state.hasPending(), false);
   });
 
@@ -262,7 +302,6 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
       spec
         ? {
             typeId: spec.typeId,
-            nameTag: spec.nameTag ?? "",
             getComponent: (id) =>
               id === "minecraft:durability"
                 ? { maxDurability: spec.max, damage: spec.max - spec.current }
@@ -335,9 +374,9 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
     }
     assert.equal(titles.length, 6);
     assert.equal(runtime.isFlushRunning(), false);
-    assert.equal(titles[0].text, "!dvO:S8\u00a7fShield\n\u00a7a300\u00a77/336");
+    assert.equal(titles[0].text, "!dvO:8300/336  textures/durability_viewer/icon_shield");
     assert.deepEqual(titles[0].opts, { stayDuration: 8, fadeInDuration: 0, fadeOutDuration: 0 });
-    assert.equal(titles[1].text, "!dvM:P8\u00a7fDia. Pickaxe\n\u00a7a1500\u00a77/1561");
+    assert.equal(titles[1].text, "!dvM:81500/1561textures/items/diamond_pickaxe");
     assert.equal(titles[2].text, "!dvH:0");
 
     // Round-robin resync heals missed slots while any slot is equipped (cycles all 6 slots)
@@ -350,8 +389,8 @@ describe("durability-viewer core/durabilityLogic.js — encoding, icons, buckets
       resyncPayloads.push(titles[titles.length - 1].text);
     }
     assert.deepEqual(resyncPayloads, [
-      "!dvO:S8\u00a7fShield\n\u00a7a300\u00a77/336",
-      "!dvM:P8\u00a7fDia. Pickaxe\n\u00a7a1500\u00a77/1561",
+      "!dvO:8300/336  textures/durability_viewer/icon_shield",
+      "!dvM:81500/1561textures/items/diamond_pickaxe",
       "!dvH:0",
       "!dvC:0",
       "!dvL:0",
