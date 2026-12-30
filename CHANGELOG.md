@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.4.4] - 2026-12-31
+
+### Fixed
+- **`durability-viewer` (BP `1.0.9` / RP `1.0.9`, `durability-viewer-v1.0.9.mcaddon`):**
+  - Fixed missing durability text and progress bar in Bedrock `26.70` JSON-UI by replacing pure-digit `$variables` (`"1".."8"`) with strictly uppercase ASCII letter codes (`computeBarCode` `"A".."M"` and `computeColorCode` `"G"`/`"Y"`/`"O"`/`"R"`) across a 16-char fixed-prefix pure 7-bit ASCII payload (`PAYLOAD_TEXTURE_OFFSET = 16`, `!dv<Tag>:<BAR_A..M><COLOR_G|Y|O|R><durability9><texturePath>`).
+  - Replaced the 8-tier progress bar with an authentic 13-step vanilla Minecraft HSV durability bar (`bar_a`..`bar_m`, `[3, 1]`..`[39, 1]` 1px top fill over a `[39, 2]` black `bar_bg` at `offset: [16, 11]`, `alpha: 0.95`) and 4 single-equality letter-coded durability label layers (`label_red` `"R"`, `label_orange` `"O"`, `label_yellow` `"Y"`, `label_green` `"G"` at `offset: [16, 2]`, `size: [39, 8]`, `font_scale_factor: 0.62`).
+  - Aligned and tightened card geometry (`card_spacer: [58, 16]`, `card_bg: [56, 14]` at `[1, 1]`, `slot_icon: [12, 12]` at `[3, 2]`), lowered `main_panel` `$dv_opacity|default` to `0.42`, and softened `card_frame.png` (`12x12` RGBA 9-slice) to a dark translucent charcoal fill (`rgba(10, 12, 16, 175)`) with a subtle muted neutral-gray 1px outer border (`rgba(150, 160, 175, 165)`).
+
 ## [v1.4.3] - 2026-12-30
 
 ### Changed
