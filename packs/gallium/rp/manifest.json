@@ -1,0 +1,50 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "pack.name",
+    "description": "pack.description",
+    "uuid": "7d697b45-ba43-40a9-b3db-0ee0b87b5b1f",
+    "version": [
+      1,
+      0,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      120
+    ]
+  },
+  "modules": [
+    {
+      "description": "Gallium Unified Optimizer Resource Pack",
+      "type": "resources",
+      "uuid": "dd99a5a3-6940-45dc-8882-a0fd0eb7e189",
+      "version": [
+        1,
+        0,
+        0
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "uuid": "42d2f0cd-f1eb-40d8-a441-e41aa4a54d38",
+      "version": [
+        1,
+        0,
+        0
+      ]
+    }
+  ],
+  "capabilities": [
+    "pbr"
+  ],
+  "metadata": {
+    "authors": [
+      "ishikawamodz",
+      "TheDemonTuan"
+    ],
+    "product_type": "addon"
+  }
+}

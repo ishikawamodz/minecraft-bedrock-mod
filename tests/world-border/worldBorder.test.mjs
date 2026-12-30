@@ -300,16 +300,18 @@ describe("world-border — default config & pure border math", () => {
 });
 
 describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", () => {
-  it("enforces @minecraft/server 2.6.0, BP -> RP link, zero RP -> BP cycle, and PBR capability", () => {
+  it("enforces @minecraft/server 2.6.0, mutual BP <-> RP link, product_type addon, and PBR capability", () => {
     const bpManifest = JSON.parse(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"));
     const rpManifest = JSON.parse(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"));
 
     assert.equal(bpManifest.format_version, 2);
     assert.equal(rpManifest.format_version, 2);
-    assert.deepEqual(bpManifest.header.version, [1, 0, 2]);
-    assert.deepEqual(rpManifest.header.version, [1, 0, 2]);
+    assert.deepEqual(bpManifest.header.version, [1, 0, 3]);
+    assert.deepEqual(rpManifest.header.version, [1, 0, 3]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
+    assert.equal(bpManifest.metadata?.product_type, "addon");
+    assert.equal(rpManifest.metadata?.product_type, "addon");
 
     const scriptDep = bpManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
     assert.deepEqual(scriptDep, { module_name: "@minecraft/server", version: "2.6.0" });
@@ -319,11 +321,13 @@ describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", 
     );
 
     const rpLink = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
-    assert.deepEqual(rpLink, { uuid: rpManifest.header.uuid, version: [1, 0, 2] });
+    assert.deepEqual(rpLink, { uuid: rpManifest.header.uuid, version: [1, 0, 3] });
+
+    const bpLink = rpManifest.dependencies.find((d) => d.uuid === bpManifest.header.uuid);
+    assert.deepEqual(bpLink, { uuid: bpManifest.header.uuid, version: [1, 0, 3] });
 
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
-    assert.equal("dependencies" in rpManifest, false);
   });
 
   it("validates PNG assets, [0, 200, 255] PBR texture set, and calm static border_wall particle", () => {

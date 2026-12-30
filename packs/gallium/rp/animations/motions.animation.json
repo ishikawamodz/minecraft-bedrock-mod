@@ -1,0 +1,2627 @@
+{
+  "format_version": "1.10.0",
+  "animations": {
+    "animation.ishiga.allay.still": {
+      "loop": true,
+      "bones": {
+        "look_at": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.blaze.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "upperbodyparts0": {
+          "position": [
+            9,
+            1.06,
+            0
+          ]
+        },
+        "upperbodyparts1": {
+          "position": [
+            0,
+            1.339,
+            9
+          ]
+        },
+        "upperbodyparts10": {
+          "position": [
+            -4.455,
+            -10.424,
+            -2.27
+          ]
+        },
+        "upperbodyparts11": {
+          "position": [
+            2.27,
+            -10.763,
+            -4.455
+          ]
+        },
+        "upperbodyparts2": {
+          "position": [
+            -9,
+            1.78,
+            0
+          ]
+        },
+        "upperbodyparts3": {
+          "position": [
+            0,
+            2.274,
+            -9
+          ]
+        },
+        "upperbodyparts4": {
+          "position": [
+            4.95,
+            -1.298,
+            4.95
+          ]
+        },
+        "upperbodyparts5": {
+          "position": [
+            -4.95,
+            -1.043,
+            4.95
+          ]
+        },
+        "upperbodyparts6": {
+          "position": [
+            -4.95,
+            -1.021,
+            -4.95
+          ]
+        },
+        "upperbodyparts7": {
+          "position": [
+            4.95,
+            -1.239,
+            -4.95
+          ]
+        },
+        "upperbodyparts8": {
+          "position": [
+            4.455,
+            -10.021,
+            2.27
+          ]
+        },
+        "upperbodyparts9": {
+          "position": [
+            -2.27,
+            -10.164,
+            4.455
+          ]
+        }
+      }
+    },
+    "animation.ishiga.bogged.skeleton_attack": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "-90 - this",
+            "5.73 - this",
+            "-this"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-90 - this",
+            "-5.73 - this",
+            "-this"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.bogged.all1": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "v.tcos0 + (v.is_holding_left ? -(this + v.tcos0) * 0.5 - 18 : 0)",
+            0,
+            "((math.cos(query.life_time * 103.2) * 2.865) + 2.865) *-1.0"
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            "variable.tcos0 * -1.4",
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-v.tcos0 + (v.is_holding_right ? -(this + -v.tcos0) * 0.5 - 18 : 0)",
+            0,
+            "(math.cos(query.life_time * 103.2) * 2.865) + 2.865"
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "variable.tcos0 * 1.4",
+            0.1,
+            0.1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.bogged.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            0,
+            0,
+            -1.432
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            0,
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            0,
+            0,
+            1.432
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            0,
+            0.1,
+            0.1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.cave_spider.still": {
+      "loop": true,
+      "bones": {
+        "leg0": {
+          "rotation": [
+            0,
+            45,
+            -45
+          ]
+        },
+        "leg1": {
+          "rotation": [
+            0,
+            -45,
+            45
+          ]
+        },
+        "leg2": {
+          "rotation": [
+            0,
+            22.5,
+            -33.3
+          ]
+        },
+        "leg3": {
+          "rotation": [
+            0,
+            -22.5,
+            33.3
+          ]
+        },
+        "leg4": {
+          "rotation": [
+            0,
+            -22.5,
+            -33.3
+          ]
+        },
+        "leg5": {
+          "rotation": [
+            0,
+            22.5,
+            33.3
+          ]
+        },
+        "leg6": {
+          "rotation": [
+            0,
+            -45,
+            -45
+          ]
+        },
+        "leg7": {
+          "rotation": [
+            0,
+            45,
+            45
+          ]
+        }
+      }
+    },
+    "animation.ishiga.chicken.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.cod.still": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "rotation": [
+            0,
+            2,
+            90
+          ]
+        },
+        "head": {
+          "rotation": [
+            0,
+            4,
+            0
+          ]
+        },
+        "tailfin": {
+          "rotation": [
+            0,
+            -25.75,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.cow.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.donkey.all0": {
+      "loop": true,
+      "bones": {
+        "bagl": {
+          "rotation": [
+            "variable.leg_x_rot_anim / 5.0",
+            0,
+            0
+          ]
+        },
+        "bagr": {
+          "rotation": [
+            "-variable.leg_x_rot_anim / 5.0",
+            0,
+            0
+          ]
+        },
+        "legbl": {
+          "rotation": [
+            "(-variable.leg_stand_factor * 28.6 * query.modified_move_speed) * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legbr": {
+          "rotation": [
+            "(variable.leg_stand_factor * 28.6 * query.modified_move_speed) * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legfl": {
+          "rotation": [
+            "variable.leg_x_rot_anim * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legfr": {
+          "rotation": [
+            "-variable.leg_x_rot_anim * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "neck": {
+          "rotation": [
+            "v.head_x_rot + v.eat_anim * (110 + math.sin(q.life_time * 20 * 57.3) * 2.86)",
+            "(v.stand_anim + v.inverse_max_stand_eat) * q.head_y_rotation(20)",
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.drowned.all1": {
+      "loop": true,
+      "bones": {
+        "leftleg": {
+          "rotation": [
+            "variable.tcos0 * -1.4",
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "variable.tcos0 * 1.4",
+            0.1,
+            0.1
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            "-90 - (math.sin(v.attack_time * 180) * 57.3 * 1.2 - math.sin((1 - (1 - v.attack_time) * (1 - v.attack_time)) * 180) * 57.3 * 0.4) - math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "5.73 - math.sin(v.attack_time * 180) * 57.3 * 0.6 - this",
+            "math.cos(q.life_time * 103.13244) * (-2.865) - 2.865 - this + (math.cos(q.life_time * 103.2) * 2.865 + 2.865) * (-1)"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-90 - (math.sin(v.attack_time * 180) * 57.3 * 1.2 - math.sin((1 - (1 - v.attack_time) * (1 - v.attack_time)) * 180) * 57.3 * 0.4) + math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "math.sin(v.attack_time * 180) * 57.3 * 0.6 - 5.73 - this",
+            "math.cos(q.life_time * 103.13244) * 2.865 + 2.865 - this + (math.cos(q.life_time * 103.2) * 2.865 + 2.865)"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.drowned.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            0,
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            0,
+            0.1,
+            0.1
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            -92.538,
+            5.73,
+            -2.583
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            -87.462,
+            -5.73,
+            2.583
+          ]
+        }
+      }
+    },
+    "animation.ishiga.enderman.all1": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "v.tcos0 + (math.clamp(this + v.tcos0, -22.92, 22.92) - (this + v.tcos0))",
+            0,
+            "(math.cos(q.life_time * 103.2) * 2.865 + 2.865) * (-1)"
+          ],
+          "position": [
+            "4.0-this",
+            0,
+            "-this"
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            "v.tcos0 * (-1.4) + (math.clamp(this + v.tcos0 * (-1.4), -22.92, 22.92) - (this + v.tcos0 * (-1.4)))",
+            -0.1,
+            -0.1
+          ],
+          "position": [
+            0,
+            "-5.0 - this",
+            0
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-v.tcos0 + (math.clamp(this + -v.tcos0, -22.92, 22.92) - (this + -v.tcos0))",
+            0,
+            "math.cos(q.life_time * 103.2) * 2.865 + 2.865"
+          ],
+          "position": [
+            "-4.0-this",
+            0,
+            "-this"
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "v.tcos0 * 1.4 + (math.clamp(this + v.tcos0 * 1.4, -22.92, 22.92) - (this + v.tcos0 * 1.4))",
+            0.1,
+            0.1
+          ],
+          "position": [
+            0,
+            "-5.0 - this",
+            0
+          ]
+        },
+        "body": {
+          "position": [
+            "-this",
+            "11.0 - this",
+            "-this"
+          ],
+          "rotation": [
+            "-this",
+            0,
+            0
+          ]
+        },
+        "hat": {
+          "position": [
+            "-this",
+            "-this",
+            "-this"
+          ],
+          "rotation": [
+            "-this",
+            "-this",
+            "-this"
+          ]
+        },
+        "head": {
+          "position": [
+            "-this",
+            "-this",
+            "-this"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.enderman.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            0,
+            0,
+            -1.432
+          ],
+          "position": [
+            4,
+            0,
+            0
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            0,
+            -0.1,
+            -0.1
+          ],
+          "position": [
+            0,
+            -5,
+            0
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            0,
+            0,
+            1.432
+          ],
+          "position": [
+            -4,
+            0,
+            0
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            0,
+            0.1,
+            0.1
+          ],
+          "position": [
+            0,
+            -5,
+            0
+          ]
+        },
+        "body": {
+          "position": [
+            0,
+            11,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.endermite.still": {
+      "loop": true,
+      "bones": {
+        "section_0": {
+          "rotation": [
+            0,
+            15.811,
+            0
+          ],
+          "position": [
+            0.741,
+            0,
+            0
+          ]
+        },
+        "section_1": {
+          "rotation": [
+            0,
+            9.405,
+            0
+          ],
+          "position": [
+            -0.51,
+            0,
+            0
+          ]
+        },
+        "section_2": {
+          "rotation": [
+            0,
+            5.39,
+            0
+          ]
+        },
+        "section_3": {
+          "position": [
+            0.47,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.ghast.still": {
+      "loop": true,
+      "bones": {
+        "tentacles_0": {
+          "rotation": [
+            23,
+            0,
+            0
+          ]
+        },
+        "tentacles_1": {
+          "rotation": [
+            32.645,
+            0,
+            0
+          ]
+        },
+        "tentacles_2": {
+          "rotation": [
+            33.423,
+            0,
+            0
+          ]
+        },
+        "tentacles_3": {
+          "rotation": [
+            24.6,
+            0,
+            0
+          ]
+        },
+        "tentacles_4": {
+          "rotation": [
+            14.321,
+            0,
+            0
+          ]
+        },
+        "tentacles_5": {
+          "rotation": [
+            11.945,
+            0,
+            0
+          ]
+        },
+        "tentacles_6": {
+          "rotation": [
+            19.83,
+            0,
+            0
+          ]
+        },
+        "tentacles_7": {
+          "rotation": [
+            30.695,
+            0,
+            0
+          ]
+        },
+        "tentacles_8": {
+          "rotation": [
+            34.388,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.goat.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.guardian.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "spikepart0": {
+          "rotation": [
+            -45,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            11.695,
+            3.615
+          ]
+        },
+        "spikepart1": {
+          "rotation": [
+            45,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            11.696,
+            -3.614
+          ]
+        },
+        "spikepart10": {
+          "rotation": [
+            0,
+            0,
+            135
+          ],
+          "position": [
+            3.603,
+            4.294,
+            0
+          ]
+        },
+        "spikepart11": {
+          "rotation": [
+            0,
+            0,
+            -135
+          ],
+          "position": [
+            -3.602,
+            4.293,
+            0
+          ]
+        },
+        "spikepart2": {
+          "rotation": [
+            0,
+            0,
+            45
+          ],
+          "position": [
+            3.612,
+            11.697,
+            0
+          ]
+        },
+        "spikepart3": {
+          "rotation": [
+            0,
+            0,
+            -45
+          ],
+          "position": [
+            -3.611,
+            11.698,
+            0
+          ]
+        },
+        "spikepart4": {
+          "rotation": [
+            90,
+            45,
+            0
+          ],
+          "position": [
+            -3.501,
+            8,
+            -3.501
+          ]
+        },
+        "spikepart5": {
+          "rotation": [
+            90,
+            -45,
+            0
+          ],
+          "position": [
+            3.499,
+            8,
+            -3.499
+          ]
+        },
+        "spikepart6": {
+          "rotation": [
+            90,
+            -135,
+            0
+          ],
+          "position": [
+            3.498,
+            8,
+            3.498
+          ]
+        },
+        "spikepart7": {
+          "rotation": [
+            90,
+            135,
+            0
+          ],
+          "position": [
+            -3.497,
+            8,
+            3.497
+          ]
+        },
+        "spikepart8": {
+          "rotation": [
+            -135,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            4.296,
+            3.605
+          ]
+        },
+        "spikepart9": {
+          "rotation": [
+            135,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            4.295,
+            -3.604
+          ]
+        },
+        "tailpart0": {
+          "rotation": [
+            0,
+            7.456,
+            0
+          ]
+        },
+        "tailpart1": {
+          "rotation": [
+            0,
+            14.656,
+            0
+          ],
+          "position": [
+            -1.5,
+            -0.5,
+            14
+          ]
+        },
+        "tailpart2": {
+          "rotation": [
+            0,
+            22.112,
+            0
+          ],
+          "position": [
+            0.5,
+            -0.5,
+            6
+          ]
+        },
+        "eye": {
+          "position": [
+            0,
+            24,
+            -8.25
+          ]
+        }
+      }
+    },
+    "animation.ishiga.hoglin.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.horse.all0": {
+      "loop": true,
+      "bones": {
+        "bagl": {
+          "rotation": [
+            "variable.leg_x_rot_anim / 5.0",
+            0,
+            0
+          ]
+        },
+        "bagr": {
+          "rotation": [
+            "-variable.leg_x_rot_anim / 5.0",
+            0,
+            0
+          ]
+        },
+        "legbl": {
+          "rotation": [
+            "(-variable.leg_stand_factor * 28.6 * query.modified_move_speed) * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legbr": {
+          "rotation": [
+            "(variable.leg_stand_factor * 28.6 * query.modified_move_speed) * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legfl": {
+          "rotation": [
+            "variable.leg_x_rot_anim * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legfr": {
+          "rotation": [
+            "-variable.leg_x_rot_anim * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "neck": {
+          "rotation": [
+            "v.head_x_rot + v.eat_anim * (110 + math.sin(q.life_time * 20 * 57.3) * 2.86)",
+            "(v.stand_anim + v.inverse_max_stand_eat) * q.head_y_rotation(20)",
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.husk.all1": {
+      "loop": true,
+      "bones": {
+        "leftleg": {
+          "rotation": [
+            "variable.tcos0 * -1.4",
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "variable.tcos0 * 1.4",
+            0.1,
+            0.1
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            "-90 - math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "5.73 - this",
+            "math.cos(q.life_time * 103.13244) * (-2.865) - 2.865 - this"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-90 + math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "-5.73 - this",
+            "math.cos(query.life_time * 103.13244) * 2.865 + 2.865 - this"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.husk.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            0,
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            0,
+            0.1,
+            0.1
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            -92.538,
+            5.73,
+            -1.151
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            -87.462,
+            -5.73,
+            1.151
+          ]
+        }
+      }
+    },
+    "animation.ishiga.iron_golem.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.llama.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.minecart.still": {
+      "loop": true,
+      "bones": {
+        "root": {
+          "position": [
+            0,
+            -18.5,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.mooshroom.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.mule.all0": {
+      "loop": true,
+      "bones": {
+        "bagl": {
+          "rotation": [
+            "variable.leg_x_rot_anim / 5.0",
+            0,
+            0
+          ]
+        },
+        "bagr": {
+          "rotation": [
+            "-variable.leg_x_rot_anim / 5.0",
+            0,
+            0
+          ]
+        },
+        "legbl": {
+          "rotation": [
+            "(-variable.leg_stand_factor * 28.6 * query.modified_move_speed) * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legbr": {
+          "rotation": [
+            "(variable.leg_stand_factor * 28.6 * query.modified_move_speed) * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legfl": {
+          "rotation": [
+            "variable.leg_x_rot_anim * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legfr": {
+          "rotation": [
+            "-variable.leg_x_rot_anim * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "neck": {
+          "rotation": [
+            "v.head_x_rot + v.eat_anim * (110 + math.sin(q.life_time * 20 * 57.3) * 2.86)",
+            "(v.stand_anim + v.inverse_max_stand_eat) * q.head_y_rotation(20)",
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.parched.skeleton_attack": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "-90 - this",
+            "5.73 - this",
+            "-this"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-90 - this",
+            "-5.73 - this",
+            "-this"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.parched.all1": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "v.tcos0 + (v.is_holding_left ? -(this + v.tcos0) * 0.5 - 18 : 0)",
+            0,
+            "((math.cos(query.life_time * 103.2) * 2.865) + 2.865) *-1.0"
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            "variable.tcos0 * -1.4",
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-v.tcos0 + (v.is_holding_right ? -(this + -v.tcos0) * 0.5 - 18 : 0)",
+            0,
+            "(math.cos(query.life_time * 103.2) * 2.865) + 2.865"
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "variable.tcos0 * 1.4",
+            0.1,
+            0.1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.parched.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            0,
+            0,
+            -1.432
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            0,
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            0,
+            0,
+            1.432
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            0,
+            0.1,
+            0.1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.pig.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.polar_bear.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "body": {
+          "position": [
+            0,
+            -9,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.pufferfish.still": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "rotation": [
+            0,
+            0,
+            90
+          ]
+        },
+        "tailfin": {
+          "rotation": [
+            0,
+            -5.75,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.salmon.still": {
+      "loop": true,
+      "bones": {
+        "body_back": {
+          "rotation": [
+            0,
+            -21.75,
+            0
+          ]
+        },
+        "body_front": {
+          "rotation": [
+            0,
+            4,
+            90
+          ]
+        },
+        "tailfin": {
+          "rotation": [
+            0,
+            -40,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.silverfish.still": {
+      "loop": true,
+      "bones": {
+        "bodypart_0": {
+          "rotation": [
+            0,
+            -27,
+            0
+          ]
+        },
+        "bodypart_1": {
+          "rotation": [
+            0,
+            -16.038,
+            0
+          ],
+          "position": [
+            -0.286,
+            0,
+            0
+          ]
+        },
+        "bodypart_2": {
+          "rotation": [
+            0,
+            -5.29,
+            0
+          ]
+        },
+        "bodypart_3": {
+          "rotation": [
+            0,
+            -2.816,
+            0
+          ],
+          "position": [
+            -0.622,
+            0,
+            0
+          ]
+        },
+        "bodypart_4": {
+          "rotation": [
+            0,
+            8.343,
+            0
+          ],
+          "position": [
+            -1.198,
+            0,
+            0
+          ]
+        },
+        "bodypart_5": {
+          "rotation": [
+            0,
+            25.456,
+            0
+          ],
+          "position": [
+            -1.336,
+            0,
+            0
+          ]
+        },
+        "bodypart_6": {
+          "rotation": [
+            0,
+            42.798,
+            0
+          ],
+          "position": [
+            -0.779,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.skeleton.skeleton_attack": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "-90 - this",
+            "5.73 - this",
+            "-this"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-90 - this",
+            "-5.73 - this",
+            "-this"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.skeleton.all1": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "v.tcos0 + (v.is_holding_left ? -(this + v.tcos0) * 0.5 - 18 : 0)",
+            0,
+            "((math.cos(query.life_time * 103.2) * 2.865) + 2.865) *-1.0"
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            "variable.tcos0 * -1.4",
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-v.tcos0 + (v.is_holding_right ? -(this + -v.tcos0) * 0.5 - 18 : 0)",
+            0,
+            "(math.cos(query.life_time * 103.2) * 2.865) + 2.865"
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "variable.tcos0 * 1.4",
+            0.1,
+            0.1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.skeleton.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            0,
+            0,
+            -1.432
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            0,
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            0,
+            0,
+            1.432
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            0,
+            0.1,
+            0.1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.skeleton_horse.all0": {
+      "loop": true,
+      "bones": {
+        "bagl": {
+          "rotation": [
+            "variable.leg_x_rot_anim / 5.0",
+            0,
+            0
+          ]
+        },
+        "bagr": {
+          "rotation": [
+            "-variable.leg_x_rot_anim / 5.0",
+            0,
+            0
+          ]
+        },
+        "legbl": {
+          "rotation": [
+            "(-variable.leg_stand_factor * 28.6 * query.modified_move_speed) * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legbr": {
+          "rotation": [
+            "(variable.leg_stand_factor * 28.6 * query.modified_move_speed) * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legfl": {
+          "rotation": [
+            "variable.leg_x_rot_anim * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legfr": {
+          "rotation": [
+            "-variable.leg_x_rot_anim * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "neck": {
+          "rotation": [
+            "v.head_x_rot + v.eat_anim * (110 + math.sin(q.life_time * 20 * 57.3) * 2.86)",
+            "(v.stand_anim + v.inverse_max_stand_eat) * q.head_y_rotation(20)",
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.snow_golem.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.spider.still": {
+      "loop": true,
+      "bones": {
+        "leg0": {
+          "rotation": [
+            0,
+            45,
+            -45
+          ]
+        },
+        "leg1": {
+          "rotation": [
+            0,
+            -45,
+            45
+          ]
+        },
+        "leg2": {
+          "rotation": [
+            0,
+            22.5,
+            -33.3
+          ]
+        },
+        "leg3": {
+          "rotation": [
+            0,
+            -22.5,
+            33.3
+          ]
+        },
+        "leg4": {
+          "rotation": [
+            0,
+            -22.5,
+            -33.3
+          ]
+        },
+        "leg5": {
+          "rotation": [
+            0,
+            22.5,
+            33.3
+          ]
+        },
+        "leg6": {
+          "rotation": [
+            0,
+            -45,
+            -45
+          ]
+        },
+        "leg7": {
+          "rotation": [
+            0,
+            45,
+            45
+          ]
+        }
+      }
+    },
+    "animation.ishiga.stray.skeleton_attack": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "-90 - this",
+            "5.73 - this",
+            "-this"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-90 - this",
+            "-5.73 - this",
+            "-this"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.stray.all1": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "v.tcos0 + (v.is_holding_left ? -(this + v.tcos0) * 0.5 - 18 : 0)",
+            0,
+            "((math.cos(query.life_time * 103.2) * 2.865) + 2.865) *-1.0"
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            "variable.tcos0 * -1.4",
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-v.tcos0 + (v.is_holding_right ? -(this + -v.tcos0) * 0.5 - 18 : 0)",
+            0,
+            "(math.cos(query.life_time * 103.2) * 2.865) + 2.865"
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "variable.tcos0 * 1.4",
+            0.1,
+            0.1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.stray.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            0,
+            0,
+            -1.432
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            0,
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            0,
+            0,
+            1.432
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            0,
+            0.1,
+            0.1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.strider.all1": {
+      "loop": true,
+      "bones": {
+        "right_leg": {
+          "rotation": [
+            "Math.sin(query.modified_distance_moved * variable.speed * 0.5 + 180) * 114.592 * variable.animation_speed",
+            0,
+            "10 * Math.cos(query.modified_distance_moved * variable.speed * 0.5f + 180) * variable.animation_speed"
+          ],
+          "position": [
+            0,
+            "-2 * Math.sin(query.modified_distance_moved * variable.speed * 0.5) * 2 * variable.animation_speed",
+            0
+          ]
+        },
+        "left_leg": {
+          "rotation": [
+            "Math.sin(query.modified_distance_moved * variable.speed * 0.5) * 114.592 * variable.animation_speed",
+            0,
+            "10 * Math.cos(query.modified_distance_moved * variable.speed * 0.5f) * variable.animation_speed"
+          ],
+          "position": [
+            0,
+            "-2 * Math.sin(query.modified_distance_moved * variable.speed * 0.5 + 180) * 2 * variable.animation_speed",
+            0
+          ]
+        },
+        "body": {
+          "rotation": [
+            0,
+            0,
+            "5.72958 * Math.sin(query.modified_distance_moved * variable.speed) * 4 * variable.animation_speed"
+          ],
+          "position": [
+            0,
+            "-2 * Math.cos(query.modified_distance_moved * variable.speed) * 2 * variable.animation_speed",
+            0
+          ]
+        },
+        "bristle1": {
+          "rotation": [
+            0,
+            0,
+            "v.bristle_flow * 74.4845 + 5.72958 * v.bristle_range_mod * math.sin(q.life_time * 20 * v.bristle_speed_mod * 11.4592)"
+          ]
+        },
+        "bristle2": {
+          "rotation": [
+            0,
+            0,
+            "v.bristle_flow * 68.7549 + 5.72958 * v.bristle_range_mod * math.sin(q.life_time * 20 * v.bristle_speed_mod * 22.9183)"
+          ]
+        },
+        "bristle3": {
+          "rotation": [
+            0,
+            0,
+            "v.bristle_flow * 34.3775 + 5.72958 * v.bristle_range_mod * math.sin(q.life_time * 20 * v.bristle_speed_mod * 22.9183)"
+          ]
+        },
+        "bristle4": {
+          "rotation": [
+            0,
+            0,
+            "v.bristle_flow * 68.7549 + 5.72958 * v.bristle_range_mod * math.sin(q.life_time * 20 * v.bristle_speed_mod * 11.4592)"
+          ]
+        },
+        "bristle5": {
+          "rotation": [
+            0,
+            0,
+            "v.bristle_flow * 74.4845 + 2.864789 * v.bristle_range_mod * math.sin(q.life_time * 20 * v.bristle_speed_mod * (-22.9183))"
+          ]
+        },
+        "bristle0": {
+          "rotation": [
+            0,
+            0,
+            "2.864789 * variable.bristle_range_mod * Math.sin(query.life_time * 20 * variable.bristle_speed_mod * -22.9183)"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.strider.still": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "bristle1": {
+          "rotation": [
+            0,
+            0,
+            -4.88
+          ]
+        },
+        "bristle2": {
+          "rotation": [
+            0,
+            0,
+            5.123
+          ]
+        },
+        "bristle3": {
+          "rotation": [
+            0,
+            0,
+            5.123
+          ]
+        },
+        "bristle4": {
+          "rotation": [
+            0,
+            0,
+            -4.88
+          ]
+        },
+        "bristle5": {
+          "rotation": [
+            0,
+            0,
+            -2.562
+          ]
+        },
+        "bristle0": {
+          "rotation": [
+            0,
+            0,
+            -2.562
+          ]
+        }
+      }
+    },
+    "animation.ishiga.trader_llama.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.tropicalfish.still": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "rotation": [
+            0,
+            2,
+            90
+          ]
+        },
+        "tailfin": {
+          "rotation": [
+            0,
+            -25.75,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.villager.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "arms": {
+          "rotation": [
+            -42.97,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            -1,
+            -1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.villager_v2.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "arms": {
+          "rotation": [
+            -42.97,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            -1,
+            -1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.wandering_trader.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "arms": {
+          "rotation": [
+            -42.97,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            -1,
+            -1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.witch.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "arms": {
+          "rotation": [
+            -42.97,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            -1,
+            -1
+          ]
+        },
+        "nose": {
+          "rotation": [
+            -2.277,
+            0,
+            2.156
+          ]
+        }
+      }
+    },
+    "animation.ishiga.wither_skeleton.wither_skeleton_attack": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "-90 - math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "5.73 - this",
+            "math.cos(q.life_time * 103.13244) * (-2.865) - 2.865 - this"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-90 + math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "-5.73 - this",
+            "math.cos(query.life_time * 103.13244) * 2.865 + 2.865 - this"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.wither_skeleton.all1": {
+      "loop": true,
+      "bones": {
+        "leftarm": {
+          "rotation": [
+            "v.tcos0 + (v.is_holding_left ? -(this + v.tcos0) * 0.5 - 18 : 0)",
+            0,
+            0
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            "variable.tcos0 * -1.4",
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-v.tcos0 + (v.is_holding_right ? -(this + -v.tcos0) * 0.5 - 18 : 0)",
+            0,
+            0
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "variable.tcos0 * 1.4",
+            0.1,
+            0.1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.wither_skeleton.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            0,
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            0,
+            0.1,
+            0.1
+          ]
+        }
+      }
+    },
+    "animation.ishiga.wolf.all2": {
+      "loop": true,
+      "bones": {
+        "tail": {
+          "rotation": [
+            "q.tail_angle * 57.3 - this",
+            "query.is_angry ? -this : (math.cos(query.modified_distance_moved * 38.17) * query.modified_move_speed * 80.22 - this)",
+            "v.tail_rot_z - this"
+          ]
+        },
+        "leg0": {
+          "rotation": [
+            "math.cos(query.modified_distance_moved * 38.17) * 80.22 * query.modified_move_speed - this",
+            0,
+            0
+          ]
+        },
+        "leg1": {
+          "rotation": [
+            "math.cos(query.modified_distance_moved * 38.17 + 180) * 80.22 * query.modified_move_speed - this",
+            0,
+            0
+          ]
+        },
+        "leg2": {
+          "rotation": [
+            "math.cos(query.modified_distance_moved * 38.17 + 180) * 80.22 * query.modified_move_speed - this",
+            0,
+            0
+          ]
+        },
+        "leg3": {
+          "rotation": [
+            "math.cos(query.modified_distance_moved * 38.17) * 80.22 * query.modified_move_speed - this",
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.wolf.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "body": {
+          "rotation": [
+            90,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            -14,
+            2
+          ]
+        },
+        "leg0": {
+          "position": [
+            -2.5,
+            -16,
+            7
+          ]
+        },
+        "leg1": {
+          "position": [
+            0.5,
+            -16,
+            7
+          ]
+        },
+        "leg2": {
+          "position": [
+            -2.5,
+            -16,
+            -4
+          ]
+        },
+        "leg3": {
+          "position": [
+            0.5,
+            -16,
+            -4
+          ]
+        },
+        "tail": {
+          "position": [
+            -1,
+            -12,
+            8
+          ]
+        },
+        "upperbody": {
+          "rotation": [
+            90,
+            0,
+            0
+          ],
+          "position": [
+            -1,
+            -14,
+            -3
+          ]
+        }
+      }
+    },
+    "animation.ishiga.zoglin.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.zombie.all1": {
+      "loop": true,
+      "bones": {
+        "leftleg": {
+          "rotation": [
+            "variable.tcos0 * -1.4",
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "variable.tcos0 * 1.4",
+            0.1,
+            0.1
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            "-90 - math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "5.73 - this",
+            "math.cos(q.life_time * 103.13244) * (-2.865) - 2.865 - this"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-90 + math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "-5.73 - this",
+            "math.cos(query.life_time * 103.13244) * 2.865 + 2.865 - this"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.zombie.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            0,
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            0,
+            0.1,
+            0.1
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            -92.538,
+            5.73,
+            -1.151
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            -87.462,
+            -5.73,
+            1.151
+          ]
+        }
+      }
+    },
+    "animation.ishiga.zombie_horse.all0": {
+      "loop": true,
+      "bones": {
+        "bagl": {
+          "rotation": [
+            "variable.leg_x_rot_anim / 5.0",
+            0,
+            0
+          ]
+        },
+        "bagr": {
+          "rotation": [
+            "-variable.leg_x_rot_anim / 5.0",
+            0,
+            0
+          ]
+        },
+        "legbl": {
+          "rotation": [
+            "(-variable.leg_stand_factor * 28.6 * query.modified_move_speed) * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legbr": {
+          "rotation": [
+            "(variable.leg_stand_factor * 28.6 * query.modified_move_speed) * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legfl": {
+          "rotation": [
+            "variable.leg_x_rot_anim * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "legfr": {
+          "rotation": [
+            "-variable.leg_x_rot_anim * (1.0 - variable.stand_anim)",
+            0,
+            0
+          ]
+        },
+        "neck": {
+          "rotation": [
+            "v.head_x_rot + v.eat_anim * (110 + math.sin(q.life_time * 20 * 57.3) * 2.86)",
+            "(v.stand_anim + v.inverse_max_stand_eat) * q.head_y_rotation(20)",
+            0
+          ]
+        }
+      }
+    },
+    "animation.ishiga.zombie_pigman.all2": {
+      "loop": true,
+      "bones": {
+        "leftleg": {
+          "rotation": [
+            "variable.tcos0 * -1.4",
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "variable.tcos0 * 1.4",
+            0.1,
+            0.1
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            "-90 - math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "5.73 - this",
+            "math.cos(q.life_time * 103.13244) * (-2.865) - 2.865 - this"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-90 + math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "-5.73 - this",
+            "math.cos(query.life_time * 103.13244) * 2.865 + 2.865 - this"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.zombie_pigman.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            0,
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            0,
+            0.1,
+            0.1
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            -92.538,
+            5.73,
+            -1.151
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            -87.462,
+            -5.73,
+            1.151
+          ]
+        }
+      }
+    },
+    "animation.ishiga.zombie_villager.all2": {
+      "loop": true,
+      "bones": {
+        "leftleg": {
+          "rotation": [
+            "variable.tcos0 * -1.4",
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "variable.tcos0 * 1.4",
+            0.1,
+            0.1
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            "-90 - math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "5.73 - this",
+            "math.cos(q.life_time * 103.13244) * (-2.865) - 2.865 - this"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-90 + math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "-5.73 - this",
+            "math.cos(query.life_time * 103.13244) * 2.865 + 2.865 - this"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.zombie_villager.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            0,
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            0,
+            0.1,
+            0.1
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            -92.538,
+            5.73,
+            -1.151
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            -87.462,
+            -5.73,
+            1.151
+          ]
+        }
+      }
+    },
+    "animation.ishiga.zombie_villager_v2.all2": {
+      "loop": true,
+      "bones": {
+        "leftleg": {
+          "rotation": [
+            "variable.tcos0 * -1.4",
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "variable.tcos0 * 1.4",
+            0.1,
+            0.1
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            "-90 - math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "5.73 - this",
+            "math.cos(q.life_time * 103.13244) * (-2.865) - 2.865 - this"
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            "-90 + math.sin(q.life_time * 76.776372) * 2.865 - this",
+            "-5.73 - this",
+            "math.cos(query.life_time * 103.13244) * 2.865 + 2.865 - this"
+          ]
+        }
+      }
+    },
+    "animation.ishiga.zombie_villager_v2.still": {
+      "loop": true,
+      "bones": {
+        "head": {
+          "relative_to": {
+            "rotation": "entity"
+          },
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            0,
+            -0.1,
+            -0.1
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            0,
+            0.1,
+            0.1
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            -92.538,
+            5.73,
+            -1.151
+          ]
+        },
+        "rightarm": {
+          "rotation": [
+            -87.462,
+            -5.73,
+            1.151
+          ]
+        }
+      }
+    }
+  }
+}

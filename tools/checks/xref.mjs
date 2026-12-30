@@ -76,22 +76,6 @@ const PACK_POLICIES = new Map([
     }),
   ],
   [
-    "entity-culling",
-    Object.freeze({
-      allowUiOverrides: false,
-      allowVanillaParticles: false,
-      allowVanillaBlockTextures: false,
-      strictAnimations: false,
-      allowVanillaClientEntities: true,
-    }),
-  ],
-  ["heartbar", DEFAULT_PACK_POLICY],
-  ["no-grief-creeper", DEFAULT_PACK_POLICY],
-  ["server-optimizer", DEFAULT_PACK_POLICY],
-  ["spawn-protection", DEFAULT_PACK_POLICY],
-  ["torch-offhand", DEFAULT_PACK_POLICY],
-  ["world-border", DEFAULT_PACK_POLICY],
-  [
     "fast-loading-screen",
     Object.freeze({
       allowUiOverrides: true,
@@ -102,6 +86,17 @@ const PACK_POLICIES = new Map([
     }),
   ],
   [
+    "gallium",
+    Object.freeze({
+      allowUiOverrides: false,
+      allowVanillaParticles: true,
+      allowVanillaBlockTextures: true,
+      strictAnimations: false,
+      allowVanillaClientEntities: true,
+    }),
+  ],
+  ["heartbar", DEFAULT_PACK_POLICY],
+  [
     "java-saturation",
     Object.freeze({
       allowUiOverrides: true,
@@ -111,16 +106,10 @@ const PACK_POLICIES = new Map([
       allowVanillaClientEntities: false,
     }),
   ],
-  [
-    "reduced-visuals",
-    Object.freeze({
-      allowUiOverrides: false,
-      allowVanillaParticles: true,
-      allowVanillaBlockTextures: true,
-      strictAnimations: false,
-      allowVanillaClientEntities: false,
-    }),
-  ],
+  ["no-grief-creeper", DEFAULT_PACK_POLICY],
+  ["spawn-protection", DEFAULT_PACK_POLICY],
+  ["torch-offhand", DEFAULT_PACK_POLICY],
+  ["world-border", DEFAULT_PACK_POLICY],
 ]);
 
 /**

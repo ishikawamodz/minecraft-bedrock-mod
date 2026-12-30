@@ -1,0 +1,53 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "minecraft:cave_spider",
+      "min_engine_version": "1.8.0",
+      "materials": {
+        "default": "spider",
+        "invisible": "spider_invisible"
+      },
+      "textures": {
+        "default": "textures/entity/spider/cave_spider"
+      },
+      "geometry": {
+        "default": "geometry.spider.v1.8"
+      },
+      "scripts": {
+        "scale": "v.tdt_gone ? 0 : (0.7)",
+        "animate": [
+          {
+            "tdt_motions": "!v.tdt_gone"
+          }
+        ],
+        "initialize": [
+          "v.tdt_reach = 1; v.tdt_gone = 0; v.tdt_hide_until = 0; v.tdt_hide_at = 0;"
+        ],
+        "variables": {
+          "variable.tdt_gone": "public"
+        },
+        "pre_animation": [
+          "t.slow = q.average_frame_time(29); v.tdt_reach = math.clamp(v.tdt_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.tdt_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 55 * v.tdt_reach || (q.life_time < v.tdt_hide_until && math.abs(q.distance_from_camera - v.tdt_hide_at) < 10);"
+        ]
+      },
+      "animations": {
+        "default_leg_pose": "animation.spider.default_leg_pose",
+        "look_at_target": "animation.spider.look_at_target",
+        "walk": "animation.spider.walk",
+        "move": "controller.animation.spider.move",
+        "tdt_motions": "controller.animation.ishiga.cave_spider",
+        "tdt_still": "animation.ishiga.cave_spider.still"
+      },
+      "render_controllers": [
+        {
+          "controller.render.spider": "!v.tdt_gone"
+        }
+      ],
+      "spawn_egg": {
+        "texture": "spawn_egg_cave_spider"
+      }
+    }
+  }
+}

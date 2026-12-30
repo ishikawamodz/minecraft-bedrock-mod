@@ -1,0 +1,58 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "minecraft:goat",
+      "materials": {
+        "default": "goat"
+      },
+      "textures": {
+        "default": "textures/entity/goat/goat",
+        "baby": "textures/entity/goat/goat_baby"
+      },
+      "geometry": {
+        "default": "geometry.goat",
+        "baby": "geometry.goat.baby"
+      },
+      "spawn_egg": {
+        "texture": "spawn_egg_goat"
+      },
+      "scripts": {
+        "scale": "v.tdt_gone ? 0 : (query.is_baby ? 2.0 : 1.0)",
+        "pre_animation": [
+          "t.slow = q.average_frame_time(29); v.tdt_reach = math.clamp(v.tdt_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.tdt_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 143 * v.tdt_reach || (q.life_time < v.tdt_hide_until && math.abs(q.distance_from_camera - v.tdt_hide_at) < 10);",
+          "variable.tcos_right_side = (Math.cos(query.modified_distance_moved * 38.17) * query.modified_move_speed / variable.gliding_speed_value) * 57.3;",
+          "variable.tcos_left_side = -variable.tcos_right_side;",
+          "variable.attack_head_rot =  Math.sin(variable.attack_time * 180.0) * -37.3;",
+          "variable.ram_head_rot = Math.sin(variable.should_bow_head * 90.0) * 37.3;"
+        ],
+        "animate": [
+          {
+            "tdt_motions": "!v.tdt_gone"
+          }
+        ],
+        "initialize": [
+          "v.tdt_reach = 1; v.tdt_gone = 0; v.tdt_hide_until = 0; v.tdt_hide_at = 0;"
+        ],
+        "variables": {
+          "variable.tdt_gone": "public"
+        }
+      },
+      "animations": {
+        "walk": "animation.goat.walk",
+        "look_at_target": "animation.goat.look_at_target",
+        "attack": "animation.goat.attack",
+        "ram_attack": "animation.goat.ram_attack",
+        "tdt_motions": "controller.animation.ishiga.goat",
+        "tdt_calm": "controller.animation.ishiga.goat.calm",
+        "tdt_still": "animation.ishiga.goat.still"
+      },
+      "render_controllers": [
+        {
+          "controller.render.goat.v2": "!v.tdt_gone"
+        }
+      ]
+    }
+  }
+}

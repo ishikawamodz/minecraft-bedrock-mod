@@ -4,8 +4,16 @@
     "name": "pack.name",
     "description": "pack.description",
     "uuid": "81ad2f86-e04e-4c50-8e14-399d48144ab9",
-    "version": [1, 1, 4],
-    "min_engine_version": [1, 21, 120]
+    "version": [
+      1,
+      1,
+      5
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      120
+    ]
   },
   "modules": [
     {
@@ -14,7 +22,11 @@
       "language": "javascript",
       "uuid": "78793453-598a-4835-80a4-5df089828a30",
       "entry": "scripts/main.js",
-      "version": [1, 1, 4]
+      "version": [
+        1,
+        1,
+        5
+      ]
     }
   ],
   "dependencies": [
@@ -24,11 +36,17 @@
     },
     {
       "uuid": "8c2ac0b2-aaff-4967-be8f-90746662df37",
-      "version": [1, 1, 4]
+      "version": [
+        1,
+        1,
+        5
+      ]
     }
   ],
   "metadata": {
-    "authors": ["ishikawamodz"],
+    "authors": [
+      "ishikawamodz"
+    ],
     "product_type": "addon"
   }
 }
