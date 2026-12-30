@@ -21,6 +21,27 @@ export const GUARD_PROPERTY_KEYS = Object.freeze({
   falling_blocks: "ishiga:guard_falling_blocks",
 });
 
+export const SUBSYSTEM_NAMES = Object.freeze([
+  "culling",
+  "items",
+  "xp",
+  "fog",
+]);
+
+export const SUBSYSTEM_PROPERTY_KEYS = Object.freeze({
+  culling: "ishiga:sub_culling",
+  items: "ishiga:sub_items",
+  xp: "ishiga:sub_xp",
+  fog: "ishiga:sub_fog",
+});
+
+export const CROWD_CAP_PROPERTY_KEY = "ishiga:crowd_cap";
+
+export const TOGGLE_TARGET_NAMES = Object.freeze([
+  ...GUARD_NAMES,
+  ...SUBSYSTEM_NAMES,
+]);
+
 export const LEGACY_PRESET_PROPERTY = "rvperf:preset";
 export const LEGACY_BASE_RTS_PROPERTY = "rvperf:base_rts";
 
@@ -139,12 +160,41 @@ export function createDefaultCounters() {
   };
 }
 
+export function createDefaultSubsystems() {
+  return {
+    culling: true,
+    items: true,
+    xp: true,
+    fog: true,
+  };
+}
+
 export function normalizeGuardName(raw) {
   if (typeof raw !== "string") {
     return null;
   }
   const normalized = raw.trim().toLowerCase();
   return GUARD_NAMES.includes(normalized) ? normalized : null;
+}
+
+export function normalizeSubsystemName(raw) {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const normalized = raw.trim().toLowerCase();
+  return SUBSYSTEM_NAMES.includes(normalized) ? normalized : null;
+}
+
+export function normalizeToggleTarget(raw) {
+  const guard = normalizeGuardName(raw);
+  if (guard) {
+    return { kind: "guard", name: guard };
+  }
+  const subsystem = normalizeSubsystemName(raw);
+  if (subsystem) {
+    return { kind: "subsystem", name: subsystem };
+  }
+  return null;
 }
 
 export function formatDimensionName(dimId) {

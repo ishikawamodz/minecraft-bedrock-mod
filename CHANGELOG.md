@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.5.0] - 2026-12-31
+
+### Added
+- **`gallium` (BP `1.2.0` / RP `1.2.0`, `gallium-v1.2.0.mcaddon` + standalone `gallium-visuals-v1.2.0.mcpack`):**
+  - **Opt-In O(N) 16-Bucket Crowd Cap (`/ga:crowd <0|70|40>`):** Replaced the hardcoded `CROWD = 0` stub and wired `mob.over` into persisted world setting `ishiga:crowd_cap` (default `0` = 100% pure vanilla; accepts `0` or `20..200` with presets `0`, `70`, `40`) using a zero-sort O(N) 16-bucket distance histogram (`assignCrowdCap`), `+-2`-block hysteresis (`cutoff + 2` hide / `cutoff - 2` reveal), and strict exemptions for named mobs (`keep`), close mobs (`< 8` blocks), bosses, ridden/leashed mobs (`exempt`), piled mobs, and recently player-hit mobs (`CROWD_PLAYER_HIT_EXEMPT_TICKS = 100`), with instant un-cull of `mob.over` entities when toggled back to `0`.
+  - **Live Subsystem Toggles (`/ga:toggle <culling|items|xp|fog|...>`):** Extended `GalliumStore` (`ishiga:sub_*`, all default `true`) and `/ga:toggle` beyond the 5 lag-machine guards to live-toggle `culling` (immediately revealing hidden mobs via `showAll` when `OFF`), `items`, `xp` (idling `xpClumper.resetIdle()` when `OFF`), and `fog` (dynamically removing and re-pushing `ishiga_clear_fog` across online players via `fogManager.setEnabled`) for live in-game Helio G99 MSPT/FPS A/B benchmarking; updated `/ga:status` and `/ga:culling` output to report subsystem states, crowd cap, and `overMobs`.
+  - **Standalone Global Resources Pack (`gallium-visuals-v1.2.0.mcpack`):** Extended `tools/package.mjs` to derive a pure-RP `dist/gallium-visuals-v1.2.0.mcpack` in memory directly from `packs/gallium/rp/` (zero duplicated source files) with distinct RFC-4122 v4 Header (`e6a4b8c2-91d3-4f7a-8b5e-2c1d9a4f6e80`) and Module (`5c8d2a1f-4e6b-4a9c-9d3e-7f1a2b5c8d90`) UUIDs, zero `dependencies`, `"format_version": 2`, `"capabilities": ["pbr"]`, and `"product_type": "addon"`, so Android players can keep Gallium's visuals active in Global Resources on external servers without UUID collision against `gallium-v1.2.0.mcaddon`.
+
+### Changed
+- **Release & Verification Tooling (`tools/package.mjs`, `tools/release-notes.mjs`, `.github/workflows/release.yml`):** Included `gallium-visuals-v1.2.0.mcpack` across `dist/` packaging, ZIP readback, `SHA256SUMS.txt`, and `RELEASE_NOTES.md` (`11` total archives, excluding `gallium-visuals` from the BDS `world_resource_packs.json` snippet to avoid duplicate Gallium RPs on BDS), and updated `.github/workflows/release.yml` asset count guard from `< 11` to `< 12`.
+
 ## [v1.4.9] - 2026-12-31
 
 ### Changed

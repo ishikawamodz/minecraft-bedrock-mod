@@ -5,7 +5,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { discoverManifests, extractVersionTriple } from "./checks/manifests.mjs";
 import { parseJsonc } from "./lib/jsonc.mjs";
 import { assertValidUtf8Text } from "./lib/textHygiene.mjs";
-import { formatMcaddonFilename, formatMcpackFilename } from "./package.mjs";
+import {
+  GALLIUM_VISUALS_HEADER_UUID,
+  GALLIUM_VISUALS_SLUG,
+  formatMcaddonFilename,
+  formatMcpackFilename,
+} from "./package.mjs";
 
 function asciiCompare(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -131,7 +136,8 @@ function archiveNameForRecord(record) {
 
 /**
  * Returns the ASCII-sorted list of expected versioned .mcpack/.mcaddon filenames in dist/
- * for the given pack metadata records.
+ * for the given pack metadata records (including derived standalone builds such as
+ * `gallium-visuals-vX.Y.Z.mcpack`).
  *
  * @param {Array<{ slug: string, bp: { versionString: string } | null, rp: { versionString: string } | null }>} packRecords
  * @returns {string[]}
@@ -142,6 +148,9 @@ export function expectedArtifactNames(packRecords) {
     const archiveName = archiveNameForRecord(record);
     if (archiveName) {
       names.push(archiveName);
+    }
+    if (record.slug === "gallium" && record.bp && record.rp) {
+      names.push(formatMcpackFilename(GALLIUM_VISUALS_SLUG, record.rp.versionString));
     }
   }
   return names.sort(asciiCompare);
@@ -304,13 +313,19 @@ export function buildReleaseNotes({ tag, packRecords, artifacts, changelogSectio
       ? `\`${record.rp.versionString}\` (\`${record.rp.uuid}\`)`
       : "—";
     lines.push(`| \`${record.slug}\` | \`${archiveName}\` | ${bpCell} | ${rpCell} |`);
+    if (record.slug === "gallium" && record.bp && record.rp) {
+      const visualsArchive = formatMcpackFilename(GALLIUM_VISUALS_SLUG, record.rp.versionString);
+      lines.push(
+        `| \`${GALLIUM_VISUALS_SLUG}\` *(Global Resources)* | \`${visualsArchive}\` | — | \`${record.rp.versionString}\` (\`${GALLIUM_VISUALS_HEADER_UUID}\`) |`,
+      );
+    }
   }
 
   lines.push(
     "",
     "## Artifacts & SHA-256 Checksums",
     "",
-    "Download one file per add-on below (paired packs use `.mcaddon`, standalone packs use `.mcpack`) and verify locally with `sha256sum -c SHA256SUMS.txt`.",
+    "Download one file per add-on below (paired packs use `.mcaddon`, standalone packs use `.mcpack`) and verify locally with `sha256sum -c SHA256SUMS.txt`. Use `gallium-visuals-vX.Y.Z.mcpack` in Global Resources for visuals-only FPS optimizations on external servers (do not activate it alongside `gallium-vX.Y.Z.mcaddon` on the same world/BDS).",
     "",
     "> **Android Update Note:** If Android shows `\"Duplicate pack detected\"` when updating an already-installed add-on, remove the older version in **Settings → Storage** before tapping the new `.mcaddon`/`.mcpack`.",
     "",

@@ -2254,4 +2254,48 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("emits standalone gallium-visuals-v1.2.0.mcpack from packs/gallium/rp/ with distinct UUIDs, zero dependencies, PBR, and product_type addon", () => {
+    const tmp = makeTempDir();
+    try {
+      const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+      const livePacksDir = path.join(repoRoot, "packs");
+      const distDir = path.join(tmp, "dist");
+
+      const pkg = packagePacks(livePacksDir, distDir);
+      assert.equal(pkg.ok, true, pkg.errors.join("\n"));
+
+      const visualsArtifact = pkg.artifacts.find(
+        (a) => path.basename(a.file) === "gallium-visuals-v1.2.0.mcpack",
+      );
+      assert.ok(visualsArtifact, "gallium-visuals-v1.2.0.mcpack must be emitted");
+      assert.equal(visualsArtifact.kind, "mcpack");
+
+      const liveRpManifest = JSON.parse(
+        fs.readFileSync(path.join(livePacksDir, "gallium/rp/manifest.json"), "utf8"),
+      );
+      const zipEntries = readZipEntries(fs.readFileSync(visualsArtifact.file));
+      assert.ok(zipEntries.has("manifest.json"), "manifest.json must be at ZIP root");
+      assert.ok(zipEntries.has("texts/en_US.lang"), "texts/en_US.lang must be present");
+
+      const derivedManifest = JSON.parse(zipEntries.get("manifest.json").toString("utf8"));
+      assert.equal(derivedManifest.format_version, 2);
+      assert.equal(derivedManifest.header.uuid, "e6a4b8c2-91d3-4f7a-8b5e-2c1d9a4f6e80");
+      assert.equal(derivedManifest.modules[0].uuid, "5c8d2a1f-4e6b-4a9c-9d3e-7f1a2b5c8d90");
+      assert.notEqual(derivedManifest.header.uuid, liveRpManifest.header.uuid);
+      assert.notEqual(derivedManifest.modules[0].uuid, liveRpManifest.modules[0].uuid);
+      assert.equal("dependencies" in derivedManifest, false);
+      assert.equal("pack_scope" in derivedManifest, false);
+      assert.deepEqual(derivedManifest.header.version, [1, 2, 0]);
+      assert.deepEqual(derivedManifest.modules[0].version, [1, 2, 0]);
+      assert.ok(derivedManifest.capabilities?.includes("pbr"));
+      assert.equal(derivedManifest.metadata?.product_type, "addon");
+
+      const derivedLang = zipEntries.get("texts/en_US.lang").toString("utf8");
+      assert.match(derivedLang, /^pack\.name=Gallium Visuals RP v1\.2\.0$/m);
+      assert.match(derivedLang, /Global Resources/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

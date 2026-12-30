@@ -4,6 +4,7 @@ import {
   FOG_USER_ID,
   LEGACY_FOG_USER_ID,
   applyClearerFog,
+  createFogManager,
   resolveFogForDimension,
 } from "../../packs/gallium/bp/scripts/runtime/fogManager.js";
 import {
@@ -57,6 +58,57 @@ describe("Gallium fog stack manager, lossless item stack-packer, and zero-loss X
       `fog @s remove ${LEGACY_FOG_USER_ID}`,
       `fog @s push "ishiga:clearer_overworld" ${FOG_USER_ID}`,
     ]);
+  });
+
+  it("supports live fogManager.setEnabled(false/true) removing and re-pushing ishiga_clear_fog across online players", () => {
+    const cmds = [];
+    const spawnHandlers = [];
+    const dimHandlers = [];
+    const player = {
+      isValid: true,
+      dimension: { id: "minecraft:overworld" },
+      runCommand: (c) => cmds.push(c),
+    };
+    const mc = createMockMc([player]);
+    mc.world.afterEvents = {
+      playerSpawn: {
+        subscribe: (fn) => spawnHandlers.push(fn),
+        unsubscribe: () => {},
+      },
+      playerDimensionChange: {
+        subscribe: (fn) => dimHandlers.push(fn),
+        unsubscribe: () => {},
+      },
+    };
+
+    const fogMgr = createFogManager(mc);
+    fogMgr.start();
+    assert.equal(fogMgr.isEnabled(), true);
+    assert.equal(cmds.at(-1), `fog @s push "ishiga:clearer_overworld" ${FOG_USER_ID}`);
+
+    cmds.length = 0;
+    fogMgr.setEnabled(false);
+    assert.equal(fogMgr.isEnabled(), false);
+    assert.deepEqual(cmds, [
+      `fog @s remove ${FOG_USER_ID}`,
+      `fog @s remove ${LEGACY_FOG_USER_ID}`,
+    ]);
+
+    // While disabled, playerSpawn / playerDimensionChange must not push fog
+    cmds.length = 0;
+    spawnHandlers[0]({ player });
+    dimHandlers[0]({ player, toDimension: { id: "minecraft:nether" } });
+    assert.equal(cmds.length, 0);
+
+    // Re-enabling immediately re-pushes current dimension fog
+    fogMgr.setEnabled(true);
+    assert.equal(fogMgr.isEnabled(), true);
+    assert.deepEqual(cmds, [
+      `fog @s remove ${FOG_USER_ID}`,
+      `fog @s remove ${LEGACY_FOG_USER_ID}`,
+      `fog @s push "ishiga:clearer_overworld" ${FOG_USER_ID}`,
+    ]);
+    fogMgr.stop();
   });
 
   it("plans strictly entity-reducing lossless stack packing and avoids churn", () => {

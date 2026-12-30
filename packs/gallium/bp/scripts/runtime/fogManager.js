@@ -56,15 +56,37 @@ export function applyClearerFog(player, dimensionId) {
 }
 
 /**
+ * Safely removes both `ishiga_clear_fog` and legacy `ishirv_clear_fog` from a player.
+ *
+ * @param {import("@minecraft/server").Player | undefined | null} player
+ */
+export function clearClearerFog(player) {
+  if (!player?.isValid) return;
+
+  try {
+    player.runCommand(`fog @s remove ${FOG_USER_ID}`);
+  } catch {
+    // Ignore when no existing ishiga_clear_fog stack entry is present
+  }
+
+  try {
+    player.runCommand(`fog @s remove ${LEGACY_FOG_USER_ID}`);
+  } catch {
+    // Ignore when no legacy fog stack entry is present
+  }
+}
+
+/**
  * Event-driven fog stack manager (0 MSPT idle, zero polling intervals).
  * Applies dimension-appropriate clearer fog on worldLoad (for /reload),
- * playerSpawn, and playerDimensionChange.
+ * playerSpawn, and playerDimensionChange, and supports live enable/disable.
  *
  * @param {typeof import("@minecraft/server")} mc
  */
 export function createFogManager(mc) {
   const { system, world } = mc;
   let running = false;
+  let enabled = true;
   /** @type {((event: import("@minecraft/server").PlayerSpawnAfterEvent) => void) | null} */
   let spawnHandler = null;
   /** @type {((event: import("@minecraft/server").PlayerDimensionChangeAfterEvent) => void) | null} */
@@ -89,19 +111,46 @@ export function createFogManager(mc) {
     }
   }
 
+  function clearOnlinePlayers() {
+    let players;
+    try {
+      players = world.getAllPlayers();
+    } catch {
+      return;
+    }
+    for (const player of players) {
+      if (!player?.isValid) continue;
+      clearClearerFog(player);
+    }
+  }
+
+  function isEnabled() {
+    return enabled;
+  }
+
+  function setEnabled(nextEnabled) {
+    const next = Boolean(nextEnabled);
+    enabled = next;
+    if (next) {
+      applyOnlinePlayers();
+    } else {
+      clearOnlinePlayers();
+    }
+  }
+
   function start() {
     if (running) return;
     running = true;
 
     system.run(() => {
-      if (!running) return;
+      if (!running || !enabled) return;
       applyOnlinePlayers();
     });
 
     spawnHandler = (event) => {
       const player = event?.player;
       system.run(() => {
-        if (!running || !player?.isValid) return;
+        if (!running || !enabled || !player?.isValid) return;
         let dimId;
         try {
           dimId = player.dimension?.id;
@@ -116,7 +165,7 @@ export function createFogManager(mc) {
       const player = event?.player;
       const toDimId = event?.toDimension?.id;
       system.run(() => {
-        if (!running || !player?.isValid) return;
+        if (!running || !enabled || !player?.isValid) return;
         applyClearerFog(player, toDimId);
       });
     };
@@ -146,5 +195,5 @@ export function createFogManager(mc) {
     }
   }
 
-  return { start, stop };
+  return { start, stop, setEnabled, isEnabled };
 }

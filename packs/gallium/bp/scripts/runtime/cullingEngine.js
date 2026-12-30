@@ -10,8 +10,9 @@ import {
   BARE_REVEAL_TICKS,
   CLOSE,
   CONE_COS,
-  CROWD,
+  CROWD_PLAYER_HIT_EXEMPT_TICKS,
   CULLABLE_ENTITY_IDS,
+  DEFAULT_CROWD_CAP,
   FACES,
   FAR,
   FEW,
@@ -29,6 +30,7 @@ import {
   SPECTATOR_RECONCILE_TICKS,
   TURN_COS,
   WIDER,
+  assignCrowdCap,
   assignPileCulling,
   canReuseBackCameraSpot,
   castTransparentRay,
@@ -38,6 +40,7 @@ import {
   distSq3,
   getLeaseAnimationName,
   isSpectatorGameMode,
+  normalizeCrowdCap,
   parseHoldTicks,
   runIfPlayersOnline,
   vecAdd,
@@ -55,6 +58,47 @@ function isExpectedAwayError(err) {
   return /unloaded|outofworld|bounds|invalid/i.test(`${err?.name} ${err}`);
 }
 
+function isMobCrowdExempt(entity) {
+  try {
+    if (entity.getComponent("minecraft:leashable")?.isLeashed === true) {
+      return true;
+    }
+  } catch {
+    // Ignore unavailable component
+  }
+  try {
+    const rideable = entity.getComponent("minecraft:rideable");
+    if (rideable && typeof rideable.getRiders === "function") {
+      const riders = rideable.getRiders();
+      if (Array.isArray(riders) && riders.length > 0) {
+        return true;
+      }
+    }
+  } catch {
+    // Ignore unavailable component
+  }
+  try {
+    if (entity.getComponent("minecraft:riding")?.entityRidingOn) {
+      return true;
+    }
+  } catch {
+    // Ignore unavailable component
+  }
+  return false;
+}
+
+function resolvePlayerById(playerId, playerById) {
+  const fromList = playerById?.get(playerId);
+  if (fromList) {
+    return fromList;
+  }
+  try {
+    return world.getEntity(playerId);
+  } catch {
+    return undefined;
+  }
+}
+
 export class OcclusionEngine {
   constructor() {
     this.watching = new Map();
@@ -65,6 +109,64 @@ export class OcclusionEngine {
     this.windowTicks = 0;
     this.lastAvgMsPerTick = 0;
     this.eventsSubscribed = false;
+    this.crowdCap = DEFAULT_CROWD_CAP;
+    this.enabled = true;
+  }
+
+  setCrowdCap(cap, players = []) {
+    const normalized = normalizeCrowdCap(cap);
+    this.crowdCap = normalized !== null ? normalized : DEFAULT_CROWD_CAP;
+    if (this.crowdCap !== 0) {
+      return;
+    }
+    const playerById = new Map();
+    if (Array.isArray(players)) {
+      for (const p of players) {
+        if (p?.id) {
+          playerById.set(p.id, p);
+        }
+      }
+    }
+    const now = system.currentTick;
+    for (const [playerId, state] of this.watching) {
+      const player = resolvePlayerById(playerId, playerById);
+      for (const mob of state.mobs.values()) {
+        if (!mob.over) {
+          continue;
+        }
+        mob.over = false;
+        mob.due = 0;
+        if (mob.hidden && !mob.pile && player?.isValid) {
+          this.tellEntity(mob, player, false, now);
+        }
+      }
+    }
+  }
+
+  setEnabled(enabled, players = []) {
+    this.enabled = Boolean(enabled);
+    if (this.enabled) {
+      return;
+    }
+    const playerById = new Map();
+    if (Array.isArray(players)) {
+      for (const p of players) {
+        if (p?.id) {
+          playerById.set(p.id, p);
+        }
+      }
+    }
+    for (const [playerId, state] of this.watching) {
+      const player = resolvePlayerById(playerId, playerById);
+      if (player?.isValid) {
+        this.showAll(player, state);
+      } else {
+        state.mobs.clear();
+        state.soon.length = 0;
+      }
+      state.list = [];
+    }
+    this.resetIdleWindow();
   }
 
   seesBody(dim, view, center, extent, coarse, turn, now) {
@@ -207,6 +309,7 @@ export class OcclusionEngine {
       if (existing) {
         existing.at = entity.location;
         existing.keep = Boolean(entity.nameTag);
+        existing.exempt = isMobCrowdExempt(entity);
       } else {
         let body = { x: 0.4, y: 0.9, z: 0.4 };
         try {
@@ -233,6 +336,7 @@ export class OcclusionEngine {
           over: false,
           bare: 0,
           keep: Boolean(entity.nameTag),
+          exempt: isMobCrowdExempt(entity),
         });
       }
     }
@@ -243,6 +347,9 @@ export class OcclusionEngine {
     }
     state.list = [...state.mobs.values()];
     assignPileCulling(state.list, FACES);
+    if (this.crowdCap > 0 || state.list.some((m) => m.over)) {
+      assignCrowdCap(state.list, eye, this.crowdCap, system.currentTick);
+    }
   }
 
   probeCameraSpot(dim, eye, way, scale) {
@@ -348,8 +455,8 @@ export class OcclusionEngine {
       mob.sure = 0;
     }
 
-    // Farm pile culling fast-path (FACES = 12, CROWD = 0)
-    if ((mob.pile || (CROWD > 0 && mob.over)) && now > mob.bare) {
+    // Farm pile & opt-in crowd cap culling fast-path (FACES = 12, runtime crowdCap)
+    if ((mob.pile || (this.crowdCap > 0 && mob.over)) && now > mob.bare) {
       const pdx = mob.at.x - state.eye.x;
       const pdy = mob.at.y - state.eye.y;
       const pdz = mob.at.z - state.eye.z;
@@ -495,6 +602,9 @@ export class OcclusionEngine {
   }
 
   wakeNear(dimId, location) {
+    if (!this.enabled) {
+      return;
+    }
     const lx = location.x;
     const ly = location.y;
     const lz = location.z;
@@ -513,6 +623,7 @@ export class OcclusionEngine {
     let trackedMobs = 0;
     let culledMobs = 0;
     let piledMobs = 0;
+    let overMobs = 0;
     let cacheHits = 0;
     let cacheMisses = 0;
 
@@ -525,12 +636,17 @@ export class OcclusionEngine {
         if (mob.pile) {
           piledMobs += 1;
         }
+        if (mob.over) {
+          overMobs += 1;
+        }
       }
       cacheHits += state.front.hits + state.back.hits;
       cacheMisses += state.front.misses + state.back.misses;
     }
 
     return {
+      enabled: this.enabled,
+      crowdCap: this.crowdCap,
       rays: this.rays,
       minRays: MIN_RAYS,
       maxRays: MAX_RAYS,
@@ -539,12 +655,16 @@ export class OcclusionEngine {
       trackedMobs,
       culledMobs,
       piledMobs,
+      overMobs,
       cacheHits,
       cacheMisses,
     };
   }
 
   handleEntityHurt(hurtEntity, damageSource, now = system.currentTick) {
+    if (!this.enabled) {
+      return;
+    }
     let attacker;
     let attackerTypeId;
     let hurtTypeId;
@@ -587,7 +707,11 @@ export class OcclusionEngine {
       if (!player?.isValid) {
         continue;
       }
-      mob.bare = now + BARE_REVEAL_TICKS;
+      const wasOver = mob.over === true;
+      mob.bare = now + (wasOver ? CROWD_PLAYER_HIT_EXEMPT_TICKS : BARE_REVEAL_TICKS);
+      if (wasOver) {
+        mob.over = false;
+      }
       this.tellEntity(mob, player, false, now);
     }
   }
@@ -673,6 +797,10 @@ export class OcclusionEngine {
    * @param {number} now
    */
   tick(players, now) {
+    if (!this.enabled) {
+      this.resetIdleWindow();
+      return;
+    }
     const ran = runIfPlayersOnline(players, () => {
       const begin = Date.now();
       if (this.since === 0) {

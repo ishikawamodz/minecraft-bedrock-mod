@@ -8,18 +8,25 @@
 
 import { PlayerPermissionLevel, world } from "@minecraft/server";
 import {
+  CROWD_CAP_PROPERTY_KEY,
   GUARD_NAMES,
   GUARD_PROPERTY_KEYS,
   OP_ALERT_COOLDOWN_MS,
+  SUBSYSTEM_NAMES,
+  SUBSYSTEM_PROPERTY_KEYS,
   createDefaultCounters,
   createDefaultGuards,
+  createDefaultSubsystems,
 } from "../core/config.js";
 import { AlertCooldownTracker, SlidingWindowCounter } from "../core/guards.js";
+import { DEFAULT_CROWD_CAP, normalizeCrowdCap } from "../core/occlusionLogic.js";
 import { TpsTracker } from "../core/tpsTracker.js";
 
 export class GalliumStore {
   constructor() {
     this.guards = createDefaultGuards();
+    this.subsystems = createDefaultSubsystems();
+    this.crowdCap = DEFAULT_CROWD_CAP;
     this.counters = createDefaultCounters();
     this.tpsTracker = new TpsTracker();
     this.pistonWindow = new SlidingWindowCounter();
@@ -37,6 +44,22 @@ export class GalliumStore {
         this.guards[guard] = true;
       }
     }
+    for (const sub of SUBSYSTEM_NAMES) {
+      const propKey = SUBSYSTEM_PROPERTY_KEYS[sub];
+      try {
+        const val = world.getDynamicProperty(propKey);
+        this.subsystems[sub] = typeof val === "boolean" ? val : true;
+      } catch {
+        this.subsystems[sub] = true;
+      }
+    }
+    try {
+      const rawCap = world.getDynamicProperty(CROWD_CAP_PROPERTY_KEY);
+      const parsedCap = normalizeCrowdCap(rawCap);
+      this.crowdCap = parsedCap !== null ? parsedCap : DEFAULT_CROWD_CAP;
+    } catch {
+      this.crowdCap = DEFAULT_CROWD_CAP;
+    }
   }
 
   isGuardEnabled(guardName) {
@@ -51,6 +74,42 @@ export class GalliumStore {
     this.guards[guardName] = next;
     try {
       world.setDynamicProperty(GUARD_PROPERTY_KEYS[guardName], next);
+    } catch {
+      // Best-effort persistence
+    }
+    return true;
+  }
+
+  isSubsystemEnabled(name) {
+    return this.subsystems[name] === true;
+  }
+
+  setSubsystemEnabled(name, enabled) {
+    if (!SUBSYSTEM_NAMES.includes(name)) {
+      return false;
+    }
+    const next = Boolean(enabled);
+    this.subsystems[name] = next;
+    try {
+      world.setDynamicProperty(SUBSYSTEM_PROPERTY_KEYS[name], next);
+    } catch {
+      // Best-effort persistence
+    }
+    return true;
+  }
+
+  getCrowdCap() {
+    return this.crowdCap;
+  }
+
+  setCrowdCap(cap) {
+    const normalized = normalizeCrowdCap(cap);
+    if (normalized === null) {
+      return false;
+    }
+    this.crowdCap = normalized;
+    try {
+      world.setDynamicProperty(CROWD_CAP_PROPERTY_KEY, normalized);
     } catch {
       // Best-effort persistence
     }
