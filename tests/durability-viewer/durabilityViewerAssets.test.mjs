@@ -51,21 +51,21 @@ function assertNoDollarVarsInJsonArrays(node, pathLabel) {
   }
 }
 
-describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.8", () => {
-  it("enforces lockstep 1.0.8 BP/RP manifests, @minecraft/server 2.6.0, mutual BP <-> RP link, and PBR capability", () => {
+describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.9", () => {
+  it("enforces lockstep 1.0.9 BP/RP manifests, @minecraft/server 2.6.0, mutual BP <-> RP link, and PBR capability", () => {
     const bpManifestPath = path.join(BP_DIR, "manifest.json");
     const rpManifestPath = path.join(RP_DIR, "manifest.json");
     const bpManifest = parseJsonc(fs.readFileSync(bpManifestPath, "utf8"), bpManifestPath);
     const rpManifest = parseJsonc(fs.readFileSync(rpManifestPath, "utf8"), rpManifestPath);
 
     assert.equal(bpManifest.format_version, 2);
-    assert.deepEqual(bpManifest.header.version, [1, 0, 8]);
+    assert.deepEqual(bpManifest.header.version, [1, 0, 9]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.match(bpManifest.header.uuid, UUID_RE);
     assert.equal(bpManifest.modules.length, 1);
     assert.equal(bpManifest.modules[0].type, "script");
     assert.equal(bpManifest.modules[0].entry, "scripts/main.js");
-    assert.deepEqual(bpManifest.modules[0].version, [1, 0, 8]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 0, 9]);
     assert.match(bpManifest.modules[0].uuid, UUID_RE);
     assert.notEqual(bpManifest.modules[0].uuid, bpManifest.header.uuid);
     assert.equal(bpManifest.metadata?.product_type, "addon");
@@ -73,18 +73,18 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.8"
     const serverDep = bpManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
     assert.deepEqual(serverDep, { module_name: "@minecraft/server", version: "2.6.0" });
     const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
-    assert.deepEqual(rpDep, { uuid: "f2a1f36c-53ff-42ee-88e3-0a212df4888f", version: [1, 0, 8] });
+    assert.deepEqual(rpDep, { uuid: "f2a1f36c-53ff-42ee-88e3-0a212df4888f", version: [1, 0, 9] });
 
     assert.equal(rpManifest.format_version, 2);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
     assert.equal(rpManifest.metadata?.product_type, "addon");
     const bpDep = rpManifest.dependencies.find((d) => d.uuid === bpManifest.header.uuid);
-    assert.deepEqual(bpDep, { uuid: bpManifest.header.uuid, version: [1, 0, 8] });
-    assert.deepEqual(rpManifest.header.version, [1, 0, 8]);
+    assert.deepEqual(bpDep, { uuid: bpManifest.header.uuid, version: [1, 0, 9] });
+    assert.deepEqual(rpManifest.header.version, [1, 0, 9]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(rpManifest.header.uuid, "f2a1f36c-53ff-42ee-88e3-0a212df4888f");
-    assert.deepEqual(rpManifest.modules[0].version, [1, 0, 8]);
+    assert.deepEqual(rpManifest.modules[0].version, [1, 0, 9]);
   });
 
   it("keeps ui/hud_screen.json strictly surgical (< 1 KB) with direct bindings on hud_title_text/title_frame", () => {
@@ -162,7 +162,7 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.8"
     assert.deepEqual(nineslice.base_size, [12, 12]);
   });
 
-  it("uses vertical 2-and-4 hud_columns, compact [56,15]/[54,13]/[36,2] geometry, dynamic #texture slot_icon, and 4 bucket-synced labels", () => {
+  it("uses vertical 2-and-4 hud_columns, [58,16]/[56,14]/[12,12]/[39,2]/[3..39,1] geometry, 0.42 opacity, 4 letter-coded labels, and 13 letter-coded vanilla HSV bars", () => {
     const durHudPath = path.join(RP_DIR, "ui", "durability_viewer", "durability_hud.json");
     const durHudRaw = fs.readFileSync(durHudPath, "utf8");
     assert.equal(durHudRaw.includes("\r"), false, "durability_hud.json must use LF");
@@ -179,7 +179,7 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.8"
     assert.equal(durHud.namespace, "durability_viewer");
     assertNoDollarVarsInJsonArrays(durHud, "durability_hud");
     assert.deepEqual(durHud.main_panel["$dv_offset|default"], [-2, -2]);
-    assert.equal(durHud.main_panel["$dv_opacity|default"], 0.72);
+    assert.equal(durHud.main_panel["$dv_opacity|default"], 0.42);
 
     const cols = durHud.main_panel.controls[0].hud_columns;
     assert.equal(cols.type, "stack_panel");
@@ -270,12 +270,12 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.8"
     );
 
     const cardSpacer = directMap.get("card_spacer");
-    assert.deepEqual(cardSpacer.size, [56, 15]);
+    assert.deepEqual(cardSpacer.size, [58, 16]);
     assert.equal(cardSpacer.bindings[0].source_control_name, "data_control");
     assert.equal(cardSpacer.bindings[0].resolve_sibling_scope, true);
 
     const cardBg = directMap.get("card_bg");
-    assert.deepEqual(cardBg.size, [54, 13]);
+    assert.deepEqual(cardBg.size, [56, 14]);
     assert.deepEqual(cardBg.offset, [1, 1]);
     assert.equal(cardBg.alpha, "$dv_opacity");
     assert.equal(cardBg.bindings[0].source_control_name, "data_control");
@@ -285,7 +285,7 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.8"
     const slotIcon = directMap.get("slot_icon");
     assert.ok(slotIcon, "slot_icon must be direct child of slot_chip_template");
     assert.equal(slotIcon.type, "image");
-    assert.deepEqual(slotIcon.size, [11, 11]);
+    assert.deepEqual(slotIcon.size, [12, 12]);
     assert.deepEqual(slotIcon.offset, [3, 2]);
     assert.equal(slotIcon.layer, 3);
     assert.equal(slotIcon.texture, "textures/durability_viewer/icon_generic");
@@ -295,27 +295,27 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.8"
     assert.equal(slotIcon.bindings[0].resolve_sibling_scope, true);
     assert.equal(
       slotIcon.bindings[1].source_property_name,
-      "(#preserved_text - ('%.15s' * #preserved_text))",
+      "(#preserved_text - ('%.16s' * #preserved_text))",
     );
     assert.equal(slotIcon.bindings[1].target_property_name, "#texture");
     assert.equal(slotIcon.bindings[1].resolve_sibling_scope, true);
 
-    // 4 bucket-synced durability label layers
+    // 4 letter-coded durability label layers
     const labelTpl = durHud.slot_durability_label;
     assert.deepEqual(labelTpl.offset, [16, 2]);
-    assert.deepEqual(labelTpl.size, [37, 8]);
-    assert.equal(labelTpl.font_scale_factor, 0.6);
+    assert.deepEqual(labelTpl.size, [39, 8]);
+    assert.equal(labelTpl.font_scale_factor, 0.62);
     assert.equal(labelTpl.text_alignment, "left");
     assert.equal(labelTpl.shadow, true);
     assert.equal(labelTpl.layer, 3);
     assert.equal(labelTpl.text, "#text");
     assert.equal(
       labelTpl.bindings[0].source_property_name,
-      "(((('%.6s' * #preserved_text) - ('%.5s' * #preserved_text)) = $dv_bucket_a) or ((('%.6s' * #preserved_text) - ('%.5s' * #preserved_text)) = $dv_bucket_b))",
+      "((('%.7s' * #preserved_text) - ('%.6s' * #preserved_text)) = $dv_color_code)",
     );
     assert.equal(
       labelTpl.bindings[1].source_property_name,
-      "(('%.15s' * #preserved_text) - ('%.6s' * #preserved_text))",
+      "(('%.16s' * #preserved_text) - ('%.7s' * #preserved_text))",
     );
 
     const labelEntries = tpl.controls.filter((c) => Object.keys(c)[0].startsWith("label_"));
@@ -323,57 +323,82 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.8"
     assert.deepEqual(
       labelEntries.map((c) => ({
         key: Object.keys(c)[0],
-        a: Object.values(c)[0]["$dv_bucket_a"],
-        b: Object.values(c)[0]["$dv_bucket_b"],
+        code: Object.values(c)[0]["$dv_color_code"],
         color: Object.values(c)[0]["$dv_label_color"],
       })),
       [
-        { key: "label_red@durability_viewer.slot_durability_label", a: "1", b: "2", color: [1.0, 0.32, 0.32] },
-        { key: "label_orange@durability_viewer.slot_durability_label", a: "3", b: "4", color: [1.0, 0.65, 0.18] },
-        { key: "label_yellow@durability_viewer.slot_durability_label", a: "5", b: "6", color: [1.0, 0.92, 0.28] },
-        { key: "label_green@durability_viewer.slot_durability_label", a: "7", b: "8", color: [0.35, 0.95, 0.38] },
+        { key: "label_red@durability_viewer.slot_durability_label", code: "R", color: [1.0, 0.32, 0.32] },
+        { key: "label_orange@durability_viewer.slot_durability_label", code: "O", color: [1.0, 0.65, 0.18] },
+        { key: "label_yellow@durability_viewer.slot_durability_label", code: "Y", color: [1.0, 0.95, 0.25] },
+        { key: "label_green@durability_viewer.slot_durability_label", code: "G", color: [0.33, 1.0, 0.33] },
       ],
     );
+    for (const c of labelEntries) {
+      const code = Object.values(c)[0]["$dv_color_code"];
+      assert.match(code, /^[A-Z]$/, `label $dv_color_code must be an uppercase ASCII letter, got "${code}"`);
+    }
 
     const barBg = directMap.get("bar_bg");
-    assert.deepEqual(barBg.size, [36, 2]);
-    assert.deepEqual(barBg.offset, [16, 10]);
+    assert.deepEqual(barBg.size, [39, 2]);
+    assert.deepEqual(barBg.offset, [16, 11]);
+    assert.deepEqual(barBg.color, [0.0, 0.0, 0.0]);
+    assert.equal(barBg.alpha, 0.95);
+    assert.equal(barBg.layer, 2);
     assert.equal(barBg.bindings[0].source_control_name, "data_control");
     assert.equal(barBg.bindings[0].resolve_sibling_scope, true);
 
-    const barEntries = tpl.controls.filter((c) => /^bar_[1-8]@/.test(Object.keys(c)[0]));
-    assert.equal(barEntries.length, 8);
-    assert.deepEqual(durHud.slot_bar_tier.offset, [16, 10]);
+    const barEntries = tpl.controls.filter((c) => /^bar_[a-m]@/.test(Object.keys(c)[0]));
+    assert.equal(barEntries.length, 13);
+    assert.deepEqual(durHud.slot_bar_tier.offset, [16, 11]);
+    assert.equal(durHud.slot_bar_tier.layer, 3);
     assert.equal(durHud.slot_bar_tier.bindings[0].source_control_name, "data_control");
     assert.equal(durHud.slot_bar_tier.bindings[0].resolve_sibling_scope, true);
     assert.equal(
       durHud.slot_bar_tier.bindings[0].source_property_name,
-      "((('%.6s' * #preserved_text) - ('%.5s' * #preserved_text)) = $dv_bar_bucket)",
+      "((('%.6s' * #preserved_text) - ('%.5s' * #preserved_text)) = $dv_bar_code)",
     );
+    assert.deepEqual(
+      barEntries.map((b) => Object.values(b)[0]["$dv_bar_code"]),
+      ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"],
+    );
+    for (const b of barEntries) {
+      const code = Object.values(b)[0]["$dv_bar_code"];
+      assert.match(code, /^[A-Z]$/, `bar $dv_bar_code must be an uppercase ASCII letter, got "${code}"`);
+    }
     assert.deepEqual(
       barEntries.map((b) => Object.values(b)[0]["$dv_bar_size"]),
       [
-        [5, 2],
-        [9, 2],
-        [14, 2],
-        [18, 2],
-        [23, 2],
-        [27, 2],
-        [32, 2],
-        [36, 2],
+        [3, 1],
+        [6, 1],
+        [9, 1],
+        [12, 1],
+        [15, 1],
+        [18, 1],
+        [21, 1],
+        [24, 1],
+        [27, 1],
+        [30, 1],
+        [33, 1],
+        [36, 1],
+        [39, 1],
       ],
     );
     assert.deepEqual(
       barEntries.map((b) => Object.values(b)[0]["$dv_bar_color"]),
       [
-        [1.0, 0.28, 0.28],
-        [1.0, 0.28, 0.28],
-        [1.0, 0.62, 0.14],
-        [1.0, 0.62, 0.14],
-        [1.0, 0.9, 0.22],
-        [1.0, 0.9, 0.22],
-        [0.32, 0.92, 0.36],
-        [0.32, 0.92, 0.36],
+        [1.0, 0.0, 0.0],
+        [1.0, 0.17, 0.0],
+        [1.0, 0.33, 0.0],
+        [1.0, 0.5, 0.0],
+        [1.0, 0.67, 0.0],
+        [1.0, 0.83, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.83, 1.0, 0.0],
+        [0.67, 1.0, 0.0],
+        [0.5, 1.0, 0.0],
+        [0.33, 1.0, 0.0],
+        [0.17, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
       ],
     );
 
@@ -384,6 +409,15 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.8"
         return;
       }
       if (!node || typeof node !== "object") return;
+      for (const [k, v] of Object.entries(node)) {
+        if ((k === "$dv_bar_code" || k === "$dv_color_code") && typeof v === "string") {
+          assert.equal(
+            /^\d+$/.test(v),
+            false,
+            `${pathLabel}.${k}: pure-digit string "${v}" is forbidden in JSON-UI comparisons`,
+          );
+        }
+      }
       if (Array.isArray(node.bindings)) {
         for (const binding of node.bindings) {
           if (binding?.source_control_name === "data_control") {

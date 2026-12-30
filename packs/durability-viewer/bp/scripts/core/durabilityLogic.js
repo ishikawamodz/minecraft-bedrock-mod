@@ -12,7 +12,8 @@ export const SPAWN_REHYDRATE_DELAY_TICKS = 40;
 export const RESYNC_INTERVAL_TICKS = 10;
 export const RESYNC_IDLE_TIMEOUT_TICKS = 120;
 export const DURABILITY_FIELD_WIDTH = 9;
-export const PAYLOAD_TEXTURE_OFFSET = 15;
+export const PAYLOAD_TEXTURE_OFFSET = 16;
+export const BAR_CODE_CHARS = "ABCDEFGHIJKLM";
 
 export const SHIELD_ICON_TEXTURE = "textures/durability_viewer/icon_shield";
 export const GENERIC_ICON_TEXTURE = "textures/durability_viewer/icon_generic";
@@ -133,32 +134,60 @@ export function resolveItemTexturePath(typeId, current) {
 }
 
 /**
- * Quantizes durability ratio into integer bucket `'1'..'8'` for static-width JSON-UI bars
- * and bucket-synced durability text colors.
+ * Quantizes durability ratio into 13-step vanilla uppercase ASCII letter codes `'A'..'M'`
+ * so Bedrock JSON-UI string comparisons never coerce numeric characters.
  *
  * @param {number} current
  * @param {number} max
  * @returns {string}
  */
-export function computeBarBucket(current, max) {
+export function computeBarCode(current, max) {
   if (!Number.isFinite(max) || max <= 0) {
-    return "1";
+    return BAR_CODE_CHARS[0];
   }
   const cur = Number.isFinite(current) ? Math.max(0, Math.min(max, current)) : 0;
-  if (cur <= 0) {
-    return "1";
-  }
-  return String(Math.max(1, Math.min(8, Math.ceil((cur / max) * 8))));
+  const idx = cur <= 0 ? 0 : Math.max(0, Math.min(12, Math.ceil((cur / max) * 13) - 1));
+  return BAR_CODE_CHARS[idx];
 }
 
 /**
- * Encodes a slot's current durability into a strict 7-bit ASCII fixed-prefix title payload:
+ * Classifies durability ratio into a single uppercase ASCII color code:
+ * - `>= 0.75`: `"G"` (green)
+ * - `>= 0.50`: `"Y"` (yellow)
+ * - `>= 0.25`: `"O"` (orange)
+ * - `< 0.25`:  `"R"` (red)
+ *
+ * @param {number} current
+ * @param {number} max
+ * @returns {string}
+ */
+export function computeColorCode(current, max) {
+  if (!Number.isFinite(max) || max <= 0) {
+    return "R";
+  }
+  const cur = Number.isFinite(current) ? Math.max(0, Math.min(max, current)) : 0;
+  const ratio = cur / max;
+  if (ratio >= 0.75) {
+    return "G";
+  }
+  if (ratio >= 0.5) {
+    return "Y";
+  }
+  if (ratio >= 0.25) {
+    return "O";
+  }
+  return "R";
+}
+
+/**
+ * Encodes a slot's current durability into a strict 7-bit ASCII 16-char fixed-prefix title payload:
  * - Empty / non-durable (or non-shield in Offhand): `"!dv<Tag>:0"`
- * - Durable: `"!dv<Tag>:<BUCKET><durability9><texturePath>"`
+ * - Durable: `"!dv<Tag>:<BAR_A..M><COLOR_G|Y|O|R><durability9><texturePath>"`
  *   - `[0..4]`   5-char slot tag (`!dvH:`, `!dvC:`, `!dvL:`, `!dvB:`, `!dvO:`, `!dvM:`)
- *   - `[5]`      1-char bucket (`"1"`..`"8"`)
- *   - `[6..14]`  9-char right-padded `${current}/${max}` (clamped to 9 chars)
- *   - `[15..]`   resolved Bedrock texture path for dynamic `#texture` binding
+ *   - `[5]`      1-char letter bar code (`"A"`..`"M"`)
+ *   - `[6]`      1-char letter color code (`"G"`, `"Y"`, `"O"`, `"R"`)
+ *   - `[7..15]`  9-char right-padded `${current}/${max}` (clamped to 9 chars)
+ *   - `[16..]`   resolved Bedrock texture path for dynamic `#texture` binding
  *
  * @param {string} slotKey
  * @param {{ typeId?: string, current: number, max: number } | null | undefined} itemInfo
@@ -177,10 +206,11 @@ export function encodeSlotPayload(slotKey, itemInfo) {
   }
   const max = Math.max(1, Math.floor(itemInfo.max));
   const current = Math.max(0, Math.min(max, Math.floor(itemInfo.current ?? 0)));
-  const bucket = computeBarBucket(current, max);
+  const barCode = computeBarCode(current, max);
+  const colorCode = computeColorCode(current, max);
   const durability9 = `${current}/${max}`.padEnd(DURABILITY_FIELD_WIDTH, " ").slice(0, DURABILITY_FIELD_WIDTH);
   const texturePath = resolveItemTexturePath(itemInfo.typeId, current);
-  return `${tag}${bucket}${durability9}${texturePath}`;
+  return `${tag}${barCode}${colorCode}${durability9}${texturePath}`;
 }
 
 /**
