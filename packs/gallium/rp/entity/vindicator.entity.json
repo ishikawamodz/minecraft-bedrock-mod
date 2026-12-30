@@ -17,24 +17,24 @@
         "texture": "spawn_egg_vindicator"
       },
       "scripts": {
-        "scale": "v.tdt_gone ? 0 : (0.9375)",
+        "scale": "v.ishiga_gone ? 0 : (0.9375)",
         "pre_animation": [
-          "t.slow = q.average_frame_time(29); v.tdt_reach = math.clamp(v.tdt_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
-          "v.tdt_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 209 * v.tdt_reach || (q.life_time < v.tdt_hide_until && math.abs(q.distance_from_camera - v.tdt_hide_at) < 10);",
+          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.ishiga_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 209 * v.ishiga_reach || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10);",
           "variable.riding_y_offset_with_respect_to_player = 1.25;",
           "variable.riding_y_offset_on_vehicle_where_other_entites_can_stand = query.is_riding_any_entity_of_type('minecraft:minecart', 'minecraft:boat', 'minecraft:chest_boat') ? -3.0 : 0.0;",
           "variable.riding_y_offset = variable.riding_y_offset_with_respect_to_player + variable.riding_y_offset_on_vehicle_where_other_entites_can_stand;"
         ],
         "animate": [
           {
-            "tdt_motions": "!v.tdt_gone"
+            "ishiga_motions": "!v.ishiga_gone"
           }
         ],
         "initialize": [
-          "v.tdt_reach = 1; v.tdt_gone = 0; v.tdt_hide_until = 0; v.tdt_hide_at = 0;"
+          "v.ishiga_reach = 1; v.ishiga_gone = 0; v.ishiga_hide_until = 0; v.ishiga_hide_at = 0;"
         ],
         "variables": {
-          "variable.tdt_gone": "public"
+          "variable.ishiga_gone": "public"
         }
       },
       "animations": {
@@ -52,11 +52,11 @@
         "controller_look_at_target": "controller.animation.humanoid.look_at_target",
         "controller_vindicator_base": "controller.animation.vindicator.base",
         "controller_riding": "controller.animation.humanoid.riding",
-        "tdt_motions": "controller.animation.ishiga.vindicator"
+        "ishiga_motions": "controller.animation.ishiga.vindicator"
       },
       "render_controllers": [
         {
-          "controller.render.vindicator": "!v.tdt_gone"
+          "controller.render.vindicator": "!v.ishiga_gone"
         }
       ],
       "enable_attachables": true,

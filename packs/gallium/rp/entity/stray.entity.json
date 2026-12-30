@@ -21,8 +21,8 @@
       },
       "scripts": {
         "pre_animation": [
-          "t.slow = q.average_frame_time(29); v.tdt_reach = math.clamp(v.tdt_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
-          "v.tdt_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 209 * v.tdt_reach || (q.life_time < v.tdt_hide_until && math.abs(q.distance_from_camera - v.tdt_hide_at) < 10);",
+          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.ishiga_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 209 * v.ishiga_reach || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10);",
           "variable.tcos0 = (Math.cos(query.modified_distance_moved * 38.17) * query.modified_move_speed / variable.gliding_speed_value) * 57.3;",
           "variable.riding_y_offset_with_respect_to_player = 0.5;",
           "variable.riding_y_offset_on_vehicle_where_other_entites_can_stand = query.is_riding_any_entity_of_type('minecraft:minecart', 'minecraft:boat', 'minecraft:chest_boat') ? -3.0 : 0.0;",
@@ -30,16 +30,16 @@
         ],
         "animate": [
           {
-            "tdt_motions": "!v.tdt_gone"
+            "ishiga_motions": "!v.ishiga_gone"
           }
         ],
         "initialize": [
-          "v.tdt_reach = 1; v.tdt_gone = 0; v.tdt_hide_until = 0; v.tdt_hide_at = 0;"
+          "v.ishiga_reach = 1; v.ishiga_gone = 0; v.ishiga_hide_until = 0; v.ishiga_hide_at = 0;"
         ],
         "variables": {
-          "variable.tdt_gone": "public"
+          "variable.ishiga_gone": "public"
         },
-        "scale": "v.tdt_gone ? 0 : (1)"
+        "scale": "v.ishiga_gone ? 0 : (1)"
       },
       "animations": {
         "look_at_target_default": "animation.humanoid.look_at_target.default",
@@ -74,17 +74,17 @@
         "swimming.controller": "controller.animation.zombie.swimming",
         "use_item_progress.controller": "controller.animation.humanoid.use_item_progress",
         "skeleton_attack.controller": "controller.animation.skeleton.attack",
-        "tdt_motions": "controller.animation.ishiga.stray",
-        "tdt_skeleton_attack": "animation.ishiga.stray.skeleton_attack",
-        "tdt_all1": "animation.ishiga.stray.all1",
-        "tdt_still": "animation.ishiga.stray.still"
+        "ishiga_motions": "controller.animation.ishiga.stray",
+        "ishiga_skeleton_attack": "animation.ishiga.stray.skeleton_attack",
+        "ishiga_all1": "animation.ishiga.stray.all1",
+        "ishiga_still": "animation.ishiga.stray.still"
       },
       "render_controllers": [
         {
-          "controller.render.stray_clothes": "!v.tdt_gone"
+          "controller.render.stray_clothes": "!v.ishiga_gone"
         },
         {
-          "controller.render.stray": "!v.tdt_gone"
+          "controller.render.stray": "!v.ishiga_gone"
         }
       ],
       "enable_attachables": true

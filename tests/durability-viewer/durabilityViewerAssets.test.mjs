@@ -48,21 +48,21 @@ function assertNoDollarVarsInJsonArrays(node, pathLabel) {
   }
 }
 
-describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.5", () => {
-  it("enforces lockstep 1.0.5 BP/RP manifests, @minecraft/server 2.6.0, mutual BP <-> RP link, and PBR capability", () => {
+describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.6", () => {
+  it("enforces lockstep 1.0.6 BP/RP manifests, @minecraft/server 2.6.0, mutual BP <-> RP link, and PBR capability", () => {
     const bpManifestPath = path.join(BP_DIR, "manifest.json");
     const rpManifestPath = path.join(RP_DIR, "manifest.json");
     const bpManifest = parseJsonc(fs.readFileSync(bpManifestPath, "utf8"), bpManifestPath);
     const rpManifest = parseJsonc(fs.readFileSync(rpManifestPath, "utf8"), rpManifestPath);
 
     assert.equal(bpManifest.format_version, 2);
-    assert.deepEqual(bpManifest.header.version, [1, 0, 5]);
+    assert.deepEqual(bpManifest.header.version, [1, 0, 6]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.match(bpManifest.header.uuid, UUID_RE);
     assert.equal(bpManifest.modules.length, 1);
     assert.equal(bpManifest.modules[0].type, "script");
     assert.equal(bpManifest.modules[0].entry, "scripts/main.js");
-    assert.deepEqual(bpManifest.modules[0].version, [1, 0, 5]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 0, 6]);
     assert.match(bpManifest.modules[0].uuid, UUID_RE);
     assert.notEqual(bpManifest.modules[0].uuid, bpManifest.header.uuid);
     assert.equal(bpManifest.metadata?.product_type, "addon");
@@ -70,18 +70,18 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.5"
     const serverDep = bpManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
     assert.deepEqual(serverDep, { module_name: "@minecraft/server", version: "2.6.0" });
     const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
-    assert.deepEqual(rpDep, { uuid: "f2a1f36c-53ff-42ee-88e3-0a212df4888f", version: [1, 0, 5] });
+    assert.deepEqual(rpDep, { uuid: "f2a1f36c-53ff-42ee-88e3-0a212df4888f", version: [1, 0, 6] });
 
     assert.equal(rpManifest.format_version, 2);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
     assert.equal(rpManifest.metadata?.product_type, "addon");
     const bpDep = rpManifest.dependencies.find((d) => d.uuid === bpManifest.header.uuid);
-    assert.deepEqual(bpDep, { uuid: bpManifest.header.uuid, version: [1, 0, 5] });
-    assert.deepEqual(rpManifest.header.version, [1, 0, 5]);
+    assert.deepEqual(bpDep, { uuid: bpManifest.header.uuid, version: [1, 0, 6] });
+    assert.deepEqual(rpManifest.header.version, [1, 0, 6]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(rpManifest.header.uuid, "f2a1f36c-53ff-42ee-88e3-0a212df4888f");
-    assert.deepEqual(rpManifest.modules[0].version, [1, 0, 5]);
+    assert.deepEqual(rpManifest.modules[0].version, [1, 0, 6]);
   });
 
   it("keeps ui/hud_screen.json strictly surgical (< 1 KB) with direct bindings on hud_title_text/title_frame", () => {
@@ -237,10 +237,23 @@ describe("packs/durability-viewer — paired BP + Vibrant Visuals PBR RP v1.0.5"
     const dataControl = directMap.get("data_control");
     assert.ok(dataControl, "data_control must be direct child of slot_chip_template");
     assert.deepEqual(dataControl.size, [0, 0]);
+    assert.equal(dataControl.visible, false, "data_control must start hidden (visible: false)");
     assert.deepEqual(dataControl.property_bag, { "#preserved_text": "" });
+    assert.equal(dataControl.bindings.length, 3);
     assert.equal(dataControl.bindings[0].binding_name, "#hud_title_text_string");
-    assert.equal(dataControl.bindings[2].binding_condition, "always_when_visible");
-    assert.equal(dataControl.bindings[2].target_property_name, "#preserved_text");
+    assert.equal(dataControl.bindings[1].binding_name, "#hud_title_text_string");
+    assert.equal(dataControl.bindings[1].binding_name_override, "#preserved_text");
+    assert.equal(dataControl.bindings[1].binding_condition, "visibility_changed");
+    assert.equal("binding_type" in dataControl.bindings[1], false);
+    assert.equal(dataControl.bindings[2].binding_type, "view");
+    assert.equal(dataControl.bindings[2].target_property_name, "#visible");
+    assert.equal(
+      dataControl.bindings.some(
+        (b) => b.binding_type === "view" && b.target_property_name === "#preserved_text",
+      ),
+      false,
+      "data_control must never use binding_type: view targeting #preserved_text",
+    );
 
     const cardSpacer = directMap.get("card_spacer");
     assert.deepEqual(cardSpacer.size, [42, 16]);

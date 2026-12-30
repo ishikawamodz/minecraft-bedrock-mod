@@ -127,6 +127,7 @@
         "data_control": {
           "type": "panel",
           "size": [0, 0],
+          "visible": false,
           "property_bag": {
             "#preserved_text": ""
           },
@@ -135,15 +136,14 @@
               "binding_name": "#hud_title_text_string"
             },
             {
-              "binding_type": "view",
-              "source_property_name": "((not (#hud_title_text_string = #preserved_text)) and (not ((#hud_title_text_string - $update_string) = #hud_title_text_string)))",
-              "target_property_name": "#visible"
+              "binding_name": "#hud_title_text_string",
+              "binding_name_override": "#preserved_text",
+              "binding_condition": "visibility_changed"
             },
             {
               "binding_type": "view",
-              "binding_condition": "always_when_visible",
-              "source_property_name": "#hud_title_text_string",
-              "target_property_name": "#preserved_text"
+              "source_property_name": "((not (#hud_title_text_string = #preserved_text)) and (not ((#hud_title_text_string - $update_string) = #hud_title_text_string)))",
+              "target_property_name": "#visible"
             }
           ]
         }

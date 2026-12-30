@@ -60,10 +60,10 @@
         "baby": "geometry.villager.baby"
       },
       "scripts": {
-        "scale": "v.tdt_gone ? 0 : (query.is_baby ? 2.0 : 0.9375)",
+        "scale": "v.ishiga_gone ? 0 : (query.is_baby ? 2.0 : 0.9375)",
         "pre_animation": [
-          "t.slow = q.average_frame_time(29); v.tdt_reach = math.clamp(v.tdt_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
-          "v.tdt_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 209 * v.tdt_reach || (q.life_time < v.tdt_hide_until && math.abs(q.distance_from_camera - v.tdt_hide_at) < 10);",
+          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.ishiga_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 209 * v.ishiga_reach || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10);",
           "variable.num_professions = 15;",
           "variable.num_tiers = 3;",
           "variable.profession_index = (query.variant < variable.num_professions ? query.variant : 0);",
@@ -71,14 +71,14 @@
         ],
         "animate": [
           {
-            "tdt_motions": "!v.tdt_gone"
+            "ishiga_motions": "!v.ishiga_gone"
           }
         ],
         "initialize": [
-          "v.tdt_reach = 1; v.tdt_gone = 0; v.tdt_hide_until = 0; v.tdt_hide_at = 0;"
+          "v.ishiga_reach = 1; v.ishiga_gone = 0; v.ishiga_hide_until = 0; v.ishiga_hide_at = 0;"
         ],
         "variables": {
-          "variable.tdt_gone": "public"
+          "variable.ishiga_gone": "public"
         }
       },
       "animations": {
@@ -91,18 +91,18 @@
         "general.controller": "controller.animation.villager_v2.general",
         "move.controller": "controller.animation.villager_v2.move",
         "raise_arms.controller": "controller.animation.villager_v2.raise_arms",
-        "tdt_motions": "controller.animation.ishiga.villager_v2",
-        "tdt_still": "animation.ishiga.villager_v2.still"
+        "ishiga_motions": "controller.animation.ishiga.villager_v2",
+        "ishiga_still": "animation.ishiga.villager_v2.still"
       },
       "render_controllers": [
         {
-          "controller.render.villager_v3_base": "!v.tdt_gone"
+          "controller.render.villager_v3_base": "!v.ishiga_gone"
         },
         {
-          "controller.render.villager_v3_masked": "!v.tdt_gone"
+          "controller.render.villager_v3_masked": "!v.ishiga_gone"
         },
         {
-          "controller.render.villager_v3_level": "!v.tdt_gone && (!query.is_baby && variable.profession_index != 0 && variable.profession_index != 14)"
+          "controller.render.villager_v3_level": "!v.ishiga_gone && (!query.is_baby && variable.profession_index != 0 && variable.profession_index != 14)"
         }
       ],
       "spawn_egg": {

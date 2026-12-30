@@ -1,0 +1,396 @@
+import assert from "node:assert/strict";
+import module from "node:module";
+import { describe, it } from "node:test";
+
+// In-memory @minecraft/server 2.6.0 mock injected via Node 22 module.registerHooks
+const mockState = {
+  currentTick: 100,
+  players: [],
+  entitiesById: new Map(),
+  events: {
+    playerBreakBlock: [],
+    playerPlaceBlock: [],
+    explosion: [],
+    pistonActivate: [],
+    entityHurt: [],
+    playerLeave: [],
+    playerGameModeChange: [],
+    scriptEventReceive: [],
+  },
+  scheduledRuns: [],
+};
+
+const makeEventSignal = (key) => ({
+  subscribe(fn) {
+    mockState.events[key].push(fn);
+    return fn;
+  },
+});
+
+const mockServerModule = {
+  CommandPermissionLevel: { Any: 0, GameDirectors: 1, Admin: 2, Host: 3, Owner: 4 },
+  CustomCommandParamType: { String: "String", Boolean: "Boolean" },
+  CustomCommandStatus: { Success: 0, Failure: 1 },
+  PlayerPermissionLevel: { Visitor: 0, Member: 1, Operator: 2 },
+  system: {
+    get currentTick() {
+      return mockState.currentTick;
+    },
+    run(fn) {
+      mockState.scheduledRuns.push(fn);
+      fn();
+      return mockState.scheduledRuns.length;
+    },
+    afterEvents: {
+      scriptEventReceive: makeEventSignal("scriptEventReceive"),
+    },
+  },
+  world: {
+    getPlayers: () => mockState.players,
+    getAllPlayers: () => mockState.players,
+    getEntity: (id) => mockState.entitiesById.get(id),
+    afterEvents: {
+      playerBreakBlock: makeEventSignal("playerBreakBlock"),
+      playerPlaceBlock: makeEventSignal("playerPlaceBlock"),
+      explosion: makeEventSignal("explosion"),
+      pistonActivate: makeEventSignal("pistonActivate"),
+      entityHurt: makeEventSignal("entityHurt"),
+      playerLeave: makeEventSignal("playerLeave"),
+      playerGameModeChange: makeEventSignal("playerGameModeChange"),
+    },
+  },
+};
+
+globalThis.__GALLIUM_MOCK_MC__ = mockServerModule;
+
+module.registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "@minecraft/server") {
+      return { url: "mock:@minecraft/server-gallium", shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url === "mock:@minecraft/server-gallium") {
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: `
+          const m = globalThis.__GALLIUM_MOCK_MC__;
+          export const CommandPermissionLevel = m.CommandPermissionLevel;
+          export const CustomCommandParamType = m.CustomCommandParamType;
+          export const CustomCommandStatus = m.CustomCommandStatus;
+          export const PlayerPermissionLevel = m.PlayerPermissionLevel;
+          export const system = m.system;
+          export const world = m.world;
+        `,
+      };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const { OcclusionEngine } = await import("../../packs/gallium/bp/scripts/runtime/cullingEngine.js");
+const {
+  handleCullingCommand,
+  handleHotspotsCommand,
+  handleStatusCommand,
+  handleToggleCommand,
+  handleTpsCommand,
+} = await import("../../packs/gallium/bp/scripts/runtime/commands.js");
+const { WallCache } = await import("../../packs/gallium/bp/scripts/runtime/wallCache.js");
+const { BARE_REVEAL_TICKS, RENEW_TICKS } = await import(
+  "../../packs/gallium/bp/scripts/core/occlusionLogic.js"
+);
+
+function makeMockMob(id, loc, { nameTag = "", typeId = "minecraft:cow" } = {}) {
+  const animations = [];
+  return {
+    id,
+    typeId,
+    isValid: true,
+    nameTag,
+    location: { ...loc },
+    animations,
+    getAABB() {
+      return { center: { ...this.location }, extent: { x: 0.45, y: 0.7, z: 0.45 } };
+    },
+    getRotation() {
+      return { y: 0 };
+    },
+    getComponent() {
+      return { value: 0 };
+    },
+    playAnimation(name, opts) {
+      animations.push({ name, opts });
+    },
+  };
+}
+
+function makeMockPlayer(id, dim, eye, dir) {
+  return {
+    id,
+    isValid: true,
+    dimension: dim,
+    getHeadLocation: () => ({ ...eye }),
+    getViewDirection: () => ({ ...dir }),
+    getGameMode: () => "Survival",
+  };
+}
+
+function makePlayerState(eye, dir) {
+  const front = new WallCache();
+  const back = new WallCache();
+  front.at = { ...eye };
+  back.at = { ...eye };
+  return {
+    mobs: new Map(),
+    list: [],
+    soon: [],
+    front,
+    back,
+    next: 0,
+    hold: 0,
+    turn: 0,
+    dim: "minecraft:overworld",
+    eye: { ...eye },
+    dir: { ...dir },
+    faced: { ...dir },
+    moving: false,
+    backEye: null,
+    backDir: null,
+    backSpot: null,
+    isSpectator: false,
+    lastGmReconcileTick: 0,
+  };
+}
+
+describe("Gallium runtime engine & /ga:* command authorization", () => {
+  it("refreshes existing.keep in gatherMobs() so newly name-tagged pile mobs are immediately protected", () => {
+    const engine = new OcclusionEngine();
+    const entities = [];
+    for (let i = 0; i < 20; i++) {
+      entities.push(makeMockMob(`cow_${i}`, { x: 10, y: 64, z: 10 }));
+    }
+    const dim = { id: "minecraft:overworld", getEntities: () => entities };
+    const eye = { x: 0, y: 64, z: 0 };
+    const player = makeMockPlayer("p1", dim, eye, { x: 1, y: 0, z: 0 });
+    const state = makePlayerState(eye, { x: 1, y: 0, z: 0 });
+
+    engine.gatherMobs(player, state, eye);
+    const piledMob = state.list.find((m) => m.pile);
+    assert.ok(piledMob, "expected at least one mob to be pile-culled in a 20-cow pen");
+    assert.equal(piledMob.keep, false);
+
+    // Name-tag the piled mob in-place and re-gather
+    piledMob.e.nameTag = "Bessie";
+    engine.gatherMobs(player, state, eye);
+    assert.equal(piledMob.keep, true, "existing.keep must refresh when entity receives a nameTag");
+    assert.equal(piledMob.pile, false, "newly named mob must immediately leave pile-culled state");
+  });
+
+  it("skips playAnimation packets for off-screen piled mobs beyond NEAR while culling close piled mobs", () => {
+    const engine = new OcclusionEngine();
+    const dim = { id: "minecraft:overworld", getBlockFromRay: () => null };
+    const eye = { x: 0, y: 64, z: 0 };
+    const dir = { x: 0, y: 0, z: 1 }; // looking +Z
+    const player = makeMockPlayer("p1", dim, eye, dir);
+    const state = makePlayerState(eye, dir);
+
+    // Far piled mob behind the player (-Z, distance 20 > NEAR)
+    const farBehind = makeMockMob("far_behind", { x: 0, y: 64, z: -20 });
+    const farEntry = {
+      e: farBehind,
+      hidden: false,
+      due: 0,
+      until: 0,
+      seen: 0,
+      soon: false,
+      off: false,
+      told: false,
+      sure: 0,
+      was: farBehind.location,
+      at: farBehind.location,
+      body: { x: 0.45, y: 0.7, z: 0.45 },
+      looks: "cow",
+      pile: true,
+      over: false,
+      bare: 0,
+      keep: false,
+    };
+
+    engine.evaluateMob(player, state, farEntry, 200);
+    assert.equal(farEntry.off, true);
+    assert.equal(farBehind.animations.length, 0, "off-screen piled mob > NEAR must skip playAnimation");
+
+    // Close piled mob behind the player (-Z, distance 4: CLOSE < 4 <= NEAR)
+    const closeBehind = makeMockMob("close_behind", { x: 0, y: 64, z: -4 });
+    const closeEntry = {
+      ...farEntry,
+      e: closeBehind,
+      off: false,
+      was: closeBehind.location,
+      at: closeBehind.location,
+    };
+    engine.evaluateMob(player, state, closeEntry, 200);
+    assert.equal(closeEntry.off, false);
+    assert.equal(closeEntry.hidden, true);
+    assert.equal(closeBehind.animations.length, 1, "close piled mob (CLOSE < d <= NEAR) must still pile-cull");
+  });
+
+  it("skips seesBody raycasts after 8 stationary confirmations and resets sure on invalidateWalls or movement", () => {
+    const engine = new OcclusionEngine();
+    let seesBodyCalls = 0;
+    engine.seesBody = () => {
+      seesBodyCalls += 1;
+      return false; // occluded behind wall
+    };
+
+    const dim = { id: "minecraft:overworld", getBlockFromRay: () => null };
+    const eye = { x: 0, y: 64, z: 0 };
+    const dir = { x: 0, y: 0, z: 1 };
+    const player = makeMockPlayer("p1", dim, eye, dir);
+    const state = makePlayerState(eye, dir);
+
+    const mobEntity = makeMockMob("zombie_1", { x: 0, y: 64, z: 20 });
+    const mob = {
+      e: mobEntity,
+      hidden: false,
+      due: 0,
+      until: 0,
+      seen: 0,
+      soon: false,
+      off: false,
+      told: false,
+      sure: 0,
+      was: { ...mobEntity.location },
+      at: { ...mobEntity.location },
+      body: { x: 0.45, y: 0.9, z: 0.45 },
+      looks: "zombie",
+      pile: false,
+      over: false,
+      bare: 0,
+      keep: false,
+    };
+    state.list = [mob];
+    state.mobs.set(mobEntity.id, mob);
+
+    // 8 occluded evaluations (front + back = 2 seesBody calls each) build sure from 0 -> 8
+    let now = 100;
+    for (let i = 0; i < 8; i++) {
+      engine.evaluateMob(player, state, mob, now);
+      now += 12;
+    }
+    assert.equal(mob.hidden, true);
+    assert.equal(mob.sure, 8);
+    assert.equal(seesBodyCalls, 16);
+
+    // 9th evaluation while stationary and lease fresh: 0 seesBody calls, 0 new animations
+    const animsBefore = mobEntity.animations.length;
+    const freshTick = mob.until - RENEW_TICKS - 5;
+    engine.evaluateMob(player, state, mob, freshTick);
+    assert.equal(seesBodyCalls, 16, "stationary hidden mob with sure >= 8 must skip seesBody raycasts");
+    assert.equal(mobEntity.animations.length, animsBefore);
+
+    // When lease nears expiry (mob.until - now < RENEW_TICKS), renews lease without raycasting
+    const renewTick = mob.until - RENEW_TICKS + 1;
+    engine.evaluateMob(player, state, mob, renewTick);
+    assert.equal(seesBodyCalls, 16, "lease renewal on sure >= 8 stationary mob must still skip raycasts");
+    assert.equal(mobEntity.animations.length, animsBefore + 1);
+
+    // invalidateWalls resets sure to 0 and resumes raycasting
+    engine.invalidateWalls(state);
+    assert.equal(mob.sure, 0);
+    engine.evaluateMob(player, state, mob, renewTick + 1);
+    assert.equal(seesBodyCalls, 18, "invalidateWalls must reset sure and resume raycasting");
+
+    // Rebuild sure to 8, then move mob -> resets sure and raycasts
+    mob.sure = 8;
+    mobEntity.location.x += 1.0;
+    engine.evaluateMob(player, state, mob, renewTick + 13);
+    assert.equal(seesBodyCalls, 20, "mob movement must reset sure and resume raycasting");
+  });
+
+  it("reveals hidden piled mobs for BARE_REVEAL_TICKS on entityHurt", () => {
+    mockState.events.entityHurt.length = 0;
+    mockState.entitiesById.clear();
+    mockState.currentTick = 500;
+
+    const engine = new OcclusionEngine();
+    engine.subscribeEvents();
+
+    const dim = { id: "minecraft:overworld" };
+    const eye = { x: 0, y: 64, z: 0 };
+    const player = makeMockPlayer("p1", dim, eye, { x: 0, y: 0, z: 1 });
+    mockState.entitiesById.set("p1", player);
+
+    const mobEntity = makeMockMob("cow_piled", { x: 0, y: 64, z: 10 });
+    const mob = {
+      e: mobEntity,
+      hidden: true,
+      due: 600,
+      until: 700,
+      seen: 0,
+      soon: false,
+      off: false,
+      told: 10,
+      sure: 4,
+      was: mobEntity.location,
+      at: mobEntity.location,
+      body: { x: 0.45, y: 0.7, z: 0.45 },
+      looks: "cow",
+      pile: true,
+      over: false,
+      bare: 0,
+      keep: false,
+    };
+    const state = makePlayerState(eye, { x: 0, y: 0, z: 1 });
+    state.mobs.set(mobEntity.id, mob);
+    state.list = [mob];
+    engine.watching.set("p1", state);
+
+    const hurtHandler = mockState.events.entityHurt[0];
+    hurtHandler({ hurtEntity: mobEntity, damageSource: {} });
+
+    assert.equal(mob.hidden, false);
+    assert.equal(mob.sure, 0);
+    assert.equal(mob.bare, 500 + BARE_REVEAL_TICKS);
+    assert.equal(mobEntity.animations.at(-1)?.name, "animation.ishiga.show");
+  });
+
+  it("rejects non-Operator players on /ga:status, /ga:culling, /ga:hotspots, /ga:toggle while allowing /ga:tps", async () => {
+    const { TpsTracker } = await import("../../packs/gallium/bp/scripts/core/tpsTracker.js");
+    const tpsTracker = new TpsTracker();
+    tpsTracker.recordSample(1000);
+    tpsTracker.recordSample(2000);
+
+    const engine = new OcclusionEngine();
+    const store = {
+      tpsTracker,
+      counters: { piston: 0, explosion: 0, projectiles: 0, vehicles: 0, falling_blocks: 0 },
+      isGuardEnabled: () => true,
+      getTotalInterventions: () => 0,
+      setGuardEnabled: () => {},
+    };
+    const nonOpOrigin = {
+      sourceEntity: {
+        isValid: true,
+        playerPermissionLevel: mockServerModule.PlayerPermissionLevel.Member,
+        commandPermissionLevel: mockServerModule.CommandPermissionLevel.Any,
+      },
+    };
+
+    const tpsRes = handleTpsCommand(store);
+    assert.equal(tpsRes.status, mockServerModule.CustomCommandStatus.Success);
+
+    for (const res of [
+      handleStatusCommand(nonOpOrigin, store, engine),
+      handleCullingCommand(nonOpOrigin, engine),
+      handleHotspotsCommand(nonOpOrigin),
+      handleToggleCommand(nonOpOrigin, store, "piston", false),
+    ]) {
+      assert.equal(res.status, mockServerModule.CustomCommandStatus.Failure);
+      assert.match(res.message, /Only Operators/);
+    }
+  });
+});

@@ -64,13 +64,15 @@ export function createXpClumper(mc, config = XP_CLUMP_CONFIG, deps = {}) {
     }, ticks);
   }
 
-  function* job(myGen, reschedule) {
+  function* job(myGen, reschedule, providedPlayers = null) {
     const timer = createSliceTimer(clock);
     let nextInterval = cfg.calmIntervalTicks;
     try {
       if (myGen !== generation) return;
 
-      const players = attempt(() => world.getAllPlayers(), []);
+      const players = Array.isArray(providedPlayers)
+        ? providedPlayers
+        : attempt(() => world.getAllPlayers(), []);
       if (players.length === 0) {
         if (lastClumpedTick.size > 0) lastClumpedTick.clear();
         return;
@@ -235,17 +237,25 @@ export function createXpClumper(mc, config = XP_CLUMP_CONFIG, deps = {}) {
     }
   }
 
-  function runNow(reschedule = true) {
+  function resetIdle() {
+    if (lastClumpedTick.size > 0) {
+      lastClumpedTick.clear();
+    }
+  }
+
+  function runNow(reschedule = true, providedPlayers = null) {
     if (busy) return;
-    const players = attempt(() => world.getAllPlayers(), []);
+    const players = Array.isArray(providedPlayers)
+      ? providedPlayers
+      : attempt(() => world.getAllPlayers(), []);
     if (players.length === 0) {
-      if (lastClumpedTick.size > 0) lastClumpedTick.clear();
+      resetIdle();
       if (reschedule) scheduleNext(cfg.calmIntervalTicks);
       return;
     }
     busy = true;
     const myGen = generation;
-    const id = system.runJob(job(myGen, reschedule));
+    const id = system.runJob(job(myGen, reschedule, players));
     if (busy && myGen === generation) {
       jobId = id;
     }
@@ -260,13 +270,13 @@ export function createXpClumper(mc, config = XP_CLUMP_CONFIG, deps = {}) {
    */
   function tryTick(players, nowTick) {
     if (!players || players.length === 0) {
-      if (lastClumpedTick.size > 0) lastClumpedTick.clear();
+      resetIdle();
       return;
     }
     if (busy || nowTick < nextDueTick) {
       return;
     }
-    runNow(false);
+    runNow(false, players);
   }
 
   function stop() {
@@ -296,5 +306,6 @@ export function createXpClumper(mc, config = XP_CLUMP_CONFIG, deps = {}) {
     stop,
     runNow,
     tryTick,
+    resetIdle,
   };
 }

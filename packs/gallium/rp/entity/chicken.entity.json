@@ -27,33 +27,33 @@
         "move": "animation.chicken.move",
         "general": "animation.chicken.general",
         "look_at_target": "animation.common.look_at_target",
-        "tdt_motions": "controller.animation.ishiga.chicken",
-        "tdt_still": "animation.ishiga.chicken.still"
+        "ishiga_motions": "controller.animation.ishiga.chicken",
+        "ishiga_still": "animation.ishiga.chicken.still"
       },
       "scripts": {
-        "scale": "v.tdt_gone ? 0 : (query.is_baby ? 2.0 : 1.0)",
+        "scale": "v.ishiga_gone ? 0 : (query.is_baby ? 2.0 : 1.0)",
         "pre_animation": [
-          "t.slow = q.average_frame_time(29); v.tdt_reach = math.clamp(v.tdt_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
-          "v.tdt_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 88 * v.tdt_reach || (q.life_time < v.tdt_hide_until && math.abs(q.distance_from_camera - v.tdt_hide_at) < 10);",
+          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.ishiga_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 88 * v.ishiga_reach || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10);",
           "t.variant = query.property('minecraft:climate_variant');",
           "v.index = (t.variant == 'temperate') ? 0 : ((t.variant == 'warm') ? 1 : 2);",
           "v.is_cold = t.variant == 'cold';"
         ],
         "animate": [
           {
-            "tdt_motions": "!v.tdt_gone"
+            "ishiga_motions": "!v.ishiga_gone"
           }
         ],
         "initialize": [
-          "v.tdt_reach = 1; v.tdt_gone = 0; v.tdt_hide_until = 0; v.tdt_hide_at = 0;"
+          "v.ishiga_reach = 1; v.ishiga_gone = 0; v.ishiga_hide_until = 0; v.ishiga_hide_at = 0;"
         ],
         "variables": {
-          "variable.tdt_gone": "public"
+          "variable.ishiga_gone": "public"
         }
       },
       "render_controllers": [
         {
-          "controller.render.chicken.v3": "!v.tdt_gone"
+          "controller.render.chicken.v3": "!v.ishiga_gone"
         }
       ],
       "spawn_egg": {

@@ -1,7 +1,8 @@
-// Modular occlusion-lease + Lightstep 1.1.0 Default farm pile culling engine for Gallium (ishiga:).
+// Modular occlusion-lease + farm pile culling engine for Gallium (ishiga:).
 // Optimized for Helio G99 / Android & BDS 26.70: event-cached spectator mode,
 // FACES = 12 pile culling, CROWD = 0, entityHurt bare-reveal, TURN_COS turn-wake,
-// zero hot-path vector allocations, bounded WallCache, and O(1) reveal queue.
+// stationary sure-counter raycast skip, zero hot-path vector allocations,
+// bounded WallCache, and O(1) reveal queue.
 
 import { system, world } from "@minecraft/server";
 import {
@@ -48,6 +49,7 @@ const GATHER_EXCLUDE_TYPES_ARG = [...GATHER_EXCLUDE_TYPES];
 const WAKE_RADIUS_SQ = (FAR + 8) * (FAR + 8);
 const STILL_EPS_SQ = 0.05 * 0.05;
 const NEIGHBOR_REVEAL_SQ = 5 * 5;
+const SURE_CONFIRMATIONS = 8;
 
 function isExpectedAwayError(err) {
   return /unloaded|outofworld|bounds|invalid/i.test(`${err?.name} ${err}`);
@@ -116,6 +118,9 @@ export class OcclusionEngine {
 
   tellEntity(mob, player, hideDistance, now) {
     mob.hidden = Boolean(hideDistance);
+    if (!hideDistance) {
+      mob.sure = 0;
+    }
     mob.until = now + LEASE_TICKS;
     mob.told = hideDistance;
     if (!mob.e.isValid) {
@@ -169,6 +174,7 @@ export class OcclusionEngine {
     state.backSpot = null;
     for (const mob of state.list) {
       mob.due = 0;
+      mob.sure = 0;
     }
   }
 
@@ -187,6 +193,7 @@ export class OcclusionEngine {
       const existing = state.mobs.get(entity.id);
       if (existing) {
         existing.at = entity.location;
+        existing.keep = Boolean(entity.nameTag);
       } else {
         let body = { x: 0.4, y: 0.9, z: 0.4 };
         try {
@@ -204,6 +211,7 @@ export class OcclusionEngine {
           soon: false,
           off: false,
           told: false,
+          sure: 0,
           was: at,
           at,
           body,
@@ -272,6 +280,14 @@ export class OcclusionEngine {
     state.dir = dir;
     state.moving = stepLen > 0.02;
 
+    if (state.moving) {
+      for (const mob of state.list) {
+        if (mob.sure > 0) {
+          mob.sure = 0;
+        }
+      }
+    }
+
     if (now - state.lastGmReconcileTick >= SPECTATOR_RECONCILE_TICKS) {
       state.isSpectator = isSpectatorGameMode(player.getGameMode());
       state.lastGmReconcileTick = now;
@@ -316,15 +332,25 @@ export class OcclusionEngine {
   evaluateMob(player, state, mob, now) {
     if (mob.hidden && now >= mob.until) {
       mob.hidden = false;
+      mob.sure = 0;
     }
 
-    // Lightstep 1.1.0 Default farm pile culling fast-path (FACES = 12, CROWD = 0)
+    // Farm pile culling fast-path (FACES = 12, CROWD = 0)
     if ((mob.pile || (CROWD > 0 && mob.over)) && now > mob.bare) {
       const pdx = mob.at.x - state.eye.x;
       const pdy = mob.at.y - state.eye.y;
       const pdz = mob.at.z - state.eye.z;
       const pfar = Math.hypot(pdx, pdy, pdz);
       if (pfar > CLOSE) {
+        if (
+          pfar > NEAR &&
+          (pdx * state.dir.x + pdy * state.dir.y + pdz * state.dir.z) / pfar < CONE_COS
+        ) {
+          mob.off = true;
+          mob.due = now + 10;
+          return true;
+        }
+        mob.off = false;
         if (!mob.hidden || mob.until - now < RENEW_TICKS || Math.abs(pfar - mob.told) > 3) {
           this.tellEntity(mob, player, pfar, now);
         }
@@ -344,6 +370,8 @@ export class OcclusionEngine {
     if (far < NEAR + Math.max(box.extent.x, box.extent.y)) {
       if (mob.hidden) {
         this.tellEntity(mob, player, false, now);
+      } else {
+        mob.sure = 0;
       }
       mob.off = false;
       mob.due = now + 4;
@@ -356,6 +384,20 @@ export class OcclusionEngine {
       return true;
     }
     mob.off = false;
+
+    const still =
+      distSq3(mob.was.x, mob.was.y, mob.was.z, center.x, center.y, center.z) < STILL_EPS_SQ &&
+      !state.moving;
+    if (!still) {
+      mob.sure = 0;
+    }
+    if (mob.hidden && still && mob.sure >= SURE_CONFIRMATIONS) {
+      if (mob.until - now < RENEW_TICKS) {
+        this.tellEntity(mob, player, far, now);
+      }
+      mob.due = now + 12;
+      return true;
+    }
 
     const again = !mob.hidden ? 0.25 : state.moving ? 2 : 1;
     const turn = mob.hidden ? ((now >> 2) + (now >> 5)) & 7 : 0;
@@ -376,6 +418,7 @@ export class OcclusionEngine {
     }
 
     if (seen) {
+      mob.sure = 0;
       if (mob.hidden) {
         this.showEntity(mob, player, state, now, center);
       }
@@ -384,17 +427,16 @@ export class OcclusionEngine {
       return true;
     }
 
-    const still =
-      distSq3(mob.was.x, mob.was.y, mob.was.z, center.x, center.y, center.z) < STILL_EPS_SQ &&
-      !state.moving;
     mob.was = center;
     if (now - mob.seen < GRACE_TICKS) {
+      mob.sure = 0;
       mob.due = mob.seen + GRACE_TICKS;
       return true;
     }
     if (!mob.hidden || mob.until - now < RENEW_TICKS || Math.abs(far - mob.told) > 3) {
       this.tellEntity(mob, player, far, now);
     }
+    mob.sure = still ? Math.min(SURE_CONFIRMATIONS, mob.sure + 1) : 0;
     mob.due = now + (still ? 12 : 2 + (far >> 3));
     return true;
   }

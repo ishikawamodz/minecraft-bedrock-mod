@@ -26,7 +26,7 @@
       },
       "render_controllers": [
         {
-          "controller.render.wolf_armor": "!(c.owning_entity -> v.tdt_gone)"
+          "controller.render.wolf_armor": "!(c.owning_entity -> v.ishiga_gone)"
         }
       ]
     }

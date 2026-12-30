@@ -24,7 +24,7 @@
       },
       "render_controllers": [
         {
-          "controller.render.armor.v2": "!(c.owning_entity -> v.tdt_gone)"
+          "controller.render.armor.v2": "!(c.owning_entity -> v.ishiga_gone)"
         }
       ]
     }

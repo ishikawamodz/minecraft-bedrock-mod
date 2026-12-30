@@ -67,10 +67,10 @@
         "baby": "geometry.wolf.baby"
       },
       "scripts": {
-        "scale": "v.tdt_gone ? 0 : (query.is_baby ? 2.0 : 1.0)",
+        "scale": "v.ishiga_gone ? 0 : (query.is_baby ? 2.0 : 1.0)",
         "pre_animation": [
-          "t.slow = q.average_frame_time(29); v.tdt_reach = math.clamp(v.tdt_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
-          "v.tdt_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 94 * v.tdt_reach || (q.life_time < v.tdt_hide_until && math.abs(q.distance_from_camera - v.tdt_hide_at) < 10);",
+          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
+          "v.ishiga_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 94 * v.ishiga_reach || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10);",
           "variable.body_shake_angle = 0.05 * query.frame_alpha + query.shake_angle;",
           "variable.body_roll_progress = Math.clamp((variable.body_shake_angle - 0.16) / 1.8, 0, 1);",
           "variable.body_rot_z = Math.sin(variable.body_roll_progress * 180) * Math.sin(variable.body_roll_progress * 1980) * 27;",
@@ -83,14 +83,14 @@
         ],
         "animate": [
           {
-            "tdt_motions": "!v.tdt_gone"
+            "ishiga_motions": "!v.ishiga_gone"
           }
         ],
         "initialize": [
-          "v.tdt_reach = 1; v.tdt_gone = 0; v.tdt_hide_until = 0; v.tdt_hide_at = 0;"
+          "v.ishiga_reach = 1; v.ishiga_gone = 0; v.ishiga_hide_until = 0; v.ishiga_hide_at = 0;"
         ],
         "variables": {
-          "variable.tdt_gone": "public"
+          "variable.ishiga_gone": "public"
         }
       },
       "animations": {
@@ -110,13 +110,13 @@
         "wolf_angry.controller": "controller.animation.wolf.angry",
         "wolf_sitting.controller": "controller.animation.wolf.sitting",
         "wolf_shaking.controller": "controller.animation.wolf.shaking",
-        "tdt_motions": "controller.animation.ishiga.wolf",
-        "tdt_all2": "animation.ishiga.wolf.all2",
-        "tdt_still": "animation.ishiga.wolf.still"
+        "ishiga_motions": "controller.animation.ishiga.wolf",
+        "ishiga_all2": "animation.ishiga.wolf.all2",
+        "ishiga_still": "animation.ishiga.wolf.still"
       },
       "render_controllers": [
         {
-          "controller.render.wolf.v2": "!v.tdt_gone"
+          "controller.render.wolf.v2": "!v.ishiga_gone"
         }
       ],
       "enable_attachables": true,

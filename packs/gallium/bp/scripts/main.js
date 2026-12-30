@@ -4,7 +4,7 @@
  * Combines:
  * - Event-driven clearer fog stack (`ishiga:clearer_overworld/nether/end`)
  * - Dupe-proof lossless item stack-packing & zero-loss XP orb clumping
- * - Occlusion-lease entity culling + Lightstep 1.1.0 Default farm pile culling
+ * - Occlusion-lease entity culling + farm pile culling (`FACES = 12`)
  * - Vanilla-safe lag-machine circuit breakers & `/ga:*` Op diagnostics
  *
  * Uses ONE shared 1-tick scheduler with an O(1) 0-player idle guard.
@@ -96,6 +96,7 @@ world.afterEvents.worldLoad.subscribe(() => {
     }
     if (!players || players.length === 0) {
       cullingEngine.resetIdleWindow();
+      xpClumper.resetIdle();
       return;
     }
 

@@ -87,15 +87,44 @@ export function createPlayerController() {
   }
 
   /**
-   * Ultra-light 2-tick crouch change poll reading ONLY `player.isSneaking`.
+   * Returns true if any tracked player is currently marked `wasInvisible`.
    */
-  function pollCrouchTransitions() {
+  function hasAnyInvisiblePlayer() {
+    for (const state of playerState.values()) {
+      if (state.wasInvisible) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Consolidated 2-tick player poll with a single `world.getAllPlayers()` call,
+   * O(1) empty-server early-exit, 10-tick invisibility-expiry check (only when
+   * any player is invisible), and 40-tick full reconciliation.
+   *
+   * @param {number} elapsedTicks
+   */
+  function pollPlayersTick(elapsedTicks) {
     let players;
     try {
       players = world.getAllPlayers();
     } catch {
       return;
     }
+    if (!players || players.length === 0) {
+      return;
+    }
+
+    if (elapsedTicks % RECONCILE_INTERVAL_TICKS === 0) {
+      for (const player of players) {
+        syncPlayer(player);
+      }
+      return;
+    }
+
+    const checkInvis =
+      elapsedTicks % INVIS_POLL_INTERVAL_TICKS === 0 && hasAnyInvisiblePlayer();
 
     for (const player of players) {
       if (!player || !player.isValid) {
@@ -105,45 +134,16 @@ export function createPlayerController() {
       const state = playerState.get(player.id);
       if (!state || state.lastSneaking !== isSneaking) {
         syncPlayer(player);
-      }
-    }
-  }
-
-  /**
-   * 10-tick invisibility-expiry poll checking ONLY players currently marked `wasInvisible`.
-   */
-  function pollInvisibilityExpiry() {
-    let anyInvisible = false;
-    for (const state of playerState.values()) {
-      if (state.wasInvisible) {
-        anyInvisible = true;
-        break;
-      }
-    }
-    if (!anyInvisible) {
-      return;
-    }
-
-    let players;
-    try {
-      players = world.getAllPlayers();
-    } catch {
-      return;
-    }
-
-    for (const player of players) {
-      if (!player || !player.isValid) {
         continue;
       }
-      const state = playerState.get(player.id);
-      if (state && state.wasInvisible && !isEntityInvisible(player)) {
+      if (checkInvis && state.wasInvisible && !isEntityInvisible(player)) {
         syncPlayer(player);
       }
     }
   }
 
   /**
-   * Starts player event subscriptions and tiered crouch/invisibility/reconcile intervals.
+   * Starts player event subscriptions and a single consolidated 2-tick poll interval.
    */
   function start() {
     if (started) {
@@ -186,17 +186,11 @@ export function createPlayerController() {
       }
     });
 
+    let pollTicks = 0;
     system.runInterval(() => {
-      pollCrouchTransitions();
+      pollTicks += CROUCH_POLL_INTERVAL_TICKS;
+      pollPlayersTick(pollTicks);
     }, CROUCH_POLL_INTERVAL_TICKS);
-
-    system.runInterval(() => {
-      pollInvisibilityExpiry();
-    }, INVIS_POLL_INTERVAL_TICKS);
-
-    system.runInterval(() => {
-      syncAllPlayers();
-    }, RECONCILE_INTERVAL_TICKS);
   }
 
   return {
