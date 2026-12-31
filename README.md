@@ -38,7 +38,7 @@ npm run release:prepare -- --tag v1.5.1  # Generate dist/SHA256SUMS.txt and dist
 
 ### Local Third-Party RP Culling Overlay (Gallium)
 
-To enable Gallium `1.2.1` occlusion/pile/crowd culling alongside an unpacked third-party mob-animation Resource Pack (such as Actions & Stuff or Fresh Animations) without overwriting its models, textures, materials, or animations, generate a personal overlay `.mcpack` locally:
+To enable Gallium `1.2.1` occlusion/pile/crowd culling, humanoid armor `<= 32.0` distance gating, and in-place particle/flipbook scaling alongside an unpacked third-party mob-animation Resource Pack (such as Actions & Stuff or Fresh Animations) without overwriting its models, PBR textures, materials, or animations, generate a personal overlay `.mcpack` locally:
 
 ```bash
 node tools/patch-rp-culling.mjs \
@@ -46,10 +46,13 @@ node tools/patch-rp-culling.mjs \
   --out /path/to/gallium-overlay.mcpack \
   [--subpack <folder_name>] \
   [--report /path/to/report.txt] \
-  [--no-attachables]
+  [--no-attachables] \
+  [--no-particles] \
+  [--no-flipbooks] \
+  [--include-leaves]
 ```
 
-Stack the generated overlay **above** the third-party Resource Pack (and above Gallium RP) so only the patched `entity/*.json`, `attachables/*.json`, and `animations/lease.animation.json` take precedence while all third-party assets underneath remain intact. A plain-text audit report is written to `<out>.report.txt` by default.
+Stack the generated overlay **above** the third-party Resource Pack (and above Gallium RP) so only the patched `entity/*.json`, `attachables/*.json`, `animations/lease.animation.json`, scaled `particles/**/*.json` and `textures/flipbook_textures.json` (disable via `--no-particles` / `--no-flipbooks`), and optional Gallium fast opaque leaf PNGs (`--include-leaves`, off by default) take precedence while all third-party assets underneath remain intact. A plain-text audit report is written to `<out>.report.txt` by default.
 
 ## Releases & Downloads
 
