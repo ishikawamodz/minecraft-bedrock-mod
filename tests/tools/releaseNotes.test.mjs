@@ -112,13 +112,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("gallium").bp, {
       uuid: "42d2f0cd-f1eb-40d8-a441-e41aa4a54d38",
-      version: [1, 2, 0],
-      versionString: "1.2.0",
+      version: [1, 2, 1],
+      versionString: "1.2.1",
     });
     assert.deepEqual(bySlug.get("gallium").rp, {
       uuid: "7d697b45-ba43-40a9-b3db-0ee0b87b5b1f",
-      version: [1, 2, 0],
-      versionString: "1.2.0",
+      version: [1, 2, 1],
+      versionString: "1.2.1",
     });
 
     assert.deepEqual(bySlug.get("heartbar").bp, {
@@ -152,13 +152,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("spawn-protection").bp, {
       uuid: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
-      version: [1, 1, 6],
-      versionString: "1.1.6",
+      version: [1, 2, 0],
+      versionString: "1.2.0",
     });
     assert.deepEqual(bySlug.get("spawn-protection").rp, {
       uuid: "8c2ac0b2-aaff-4967-be8f-90746662df37",
-      version: [1, 1, 6],
-      versionString: "1.1.6",
+      version: [1, 2, 0],
+      versionString: "1.2.0",
     });
 
     assert.deepEqual(bySlug.get("torch-offhand").bp, {
@@ -184,12 +184,12 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "anti-exploit-v1.0.1.mcpack",
       "durability-viewer-v1.0.12.mcaddon",
       "fast-loading-screen-v1.0.2.mcpack",
-      "gallium-v1.2.0.mcaddon",
-      "gallium-visuals-v1.2.0.mcpack",
+      "gallium-v1.2.1.mcaddon",
+      "gallium-visuals-v1.2.1.mcpack",
       "heartbar-v0.6.9.mcaddon",
       "java-saturation-v1.1.5.mcaddon",
       "no-grief-creeper-v1.1.2.mcpack",
-      "spawn-protection-v1.1.6.mcaddon",
+      "spawn-protection-v1.2.0.mcaddon",
       "torch-offhand-v1.2.3.mcpack",
       "world-border-v1.0.5.mcaddon",
     ]);
@@ -297,7 +297,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldBehaviorPacks[2], {
       pack_id: "42d2f0cd-f1eb-40d8-a441-e41aa4a54d38",
-      version: [1, 2, 0],
+      version: [1, 2, 1],
     });
     assert.deepEqual(worldBehaviorPacks[3], {
       pack_id: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
@@ -305,7 +305,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldBehaviorPacks[6], {
       pack_id: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
-      version: [1, 1, 6],
+      version: [1, 2, 0],
     });
     assert.deepEqual(worldBehaviorPacks[8], {
       pack_id: "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c",
@@ -321,7 +321,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldResourcePacks[2], {
       pack_id: "7d697b45-ba43-40a9-b3db-0ee0b87b5b1f",
-      version: [1, 2, 0],
+      version: [1, 2, 1],
     });
     assert.equal(
       worldResourcePacks.some((e) => e.pack_id === "e6a4b8c2-91d3-4f7a-8b5e-2c1d9a4f6e80"),
@@ -330,7 +330,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     );
     assert.deepEqual(worldResourcePacks[5], {
       pack_id: "8c2ac0b2-aaff-4967-be8f-90746662df37",
-      version: [1, 1, 6],
+      version: [1, 2, 0],
     });
     assert.deepEqual(worldResourcePacks[6], {
       pack_id: "bc81ce71-74d9-44a0-8d53-f9fd080c35ba",

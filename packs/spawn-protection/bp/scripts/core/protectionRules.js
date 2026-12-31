@@ -5,7 +5,7 @@
  * Zero `@minecraft/server` imports so every rule is 100% unit-testable in Node.js.
  */
 
-import { NETHER_ID } from "./zoneMath.js";
+import { NETHER_ID, OVERWORLD_ID, THE_END_ID } from "./zoneMath.js";
 
 export const PREFIX_SHORT = "\u00a78[\u00a7aSpawn\u00a78]";
 export const PREFIX_WELCOME = "\u00a78[\u00a7aSpawn Protection\u00a78]";
@@ -1148,4 +1148,319 @@ export function formatJoinGuidePart2() {
     "\u00a7a/sp:rtp \u00a78- \u00a77Teleport to the wilderness to build & survive\n" +
     "\u00a7a/sp:spawn \u00a78- \u00a77Return to spawn  \u00a78|  \u00a7a/sp:unstuck \u00a78- \u00a77Escape trapped blocks"
   );
+}
+
+export const SPAWN_RADIUS_MIN = 16;
+export const SPAWN_RADIUS_MAX = 10000;
+export const SPAWN_MAX_CENTER_COORD = 30000000;
+export const MAX_ALLOWED_BUILDERS = 64;
+
+export const SP_TOGGLE_TARGETS = Object.freeze([
+  "overworld",
+  "nether",
+  "the_end",
+  "buffs",
+  "pvp",
+  "hostiles",
+  "border",
+  "adventure_mode",
+]);
+
+/**
+ * Returns true if `gameMode` is eligible to receive Spawn Protection rolling buffs
+ * (`Survival` or `Adventure`). Strictly decoupled from Operator / builder exemption
+ * so Survival Operators and allowed builders receive buffs while Creative & Spectator skip them.
+ *
+ * @param {unknown} gameMode
+ * @param {{ survivalMode?: unknown, adventureMode?: unknown }} [enums]
+ * @returns {boolean}
+ */
+export function isBuffEligibleGameMode(gameMode, enums = {}) {
+  if (
+    (enums.survivalMode !== undefined && gameMode === enums.survivalMode) ||
+    (enums.adventureMode !== undefined && gameMode === enums.adventureMode)
+  ) {
+    return true;
+  }
+  const normalized = normalizeGameMode(gameMode);
+  return normalized === "survival" || normalized === "adventure";
+}
+
+/**
+ * Normalizes a player name for the `ishisp:allowed_builders` allowlist.
+ *
+ * @param {unknown} rawName
+ * @returns {string | null}
+ */
+export function normalizeBuilderName(rawName) {
+  if (typeof rawName !== "string") {
+    return null;
+  }
+  const cleaned = rawName.trim().replace(/^@/, "").toLowerCase();
+  if (cleaned.length === 0 || cleaned.length > 64) {
+    return null;
+  }
+  return cleaned;
+}
+
+/**
+ * Evaluates strict edit/build exemption inside protected spawn zones:
+ * ONLY Operators OR explicitly allowed players (`ishisp:allowed_builders`) are exempt.
+ * Non-Operator, non-allowed players are strictly blocked.
+ *
+ * @param {unknown} permissionLevel
+ * @param {unknown} playerName
+ * @param {Set<string> | readonly string[] | null | undefined} allowedBuilders
+ * @param {{ operatorLevel?: unknown }} [enums]
+ * @returns {boolean}
+ */
+export function isEditExemptPlayerState(permissionLevel, playerName, allowedBuilders = null, enums = {}) {
+  const opLevel = enums.operatorLevel ?? 2;
+  if (
+    (opLevel !== undefined && permissionLevel === opLevel) ||
+    (typeof permissionLevel === "number" && permissionLevel >= 2) ||
+    (typeof permissionLevel === "string" && permissionLevel.trim().toLowerCase() === "operator")
+  ) {
+    return true;
+  }
+  const normalizedName = normalizeBuilderName(playerName);
+  if (!normalizedName || !allowedBuilders) {
+    return false;
+  }
+  if (allowedBuilders instanceof Set) {
+    return allowedBuilders.has(normalizedName);
+  }
+  if (Array.isArray(allowedBuilders)) {
+    return allowedBuilders.includes(normalizedName);
+  }
+  return false;
+}
+
+/**
+ * Normalizes a user-supplied dimension argument to a canonical Bedrock dimension ID.
+ *
+ * @param {unknown} raw
+ * @returns {string | null}
+ */
+export function normalizeSpawnDimensionArg(raw) {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const key = raw.trim().toLowerCase();
+  if (key === "overworld" || key === "ow" || key === OVERWORLD_ID) {
+    return OVERWORLD_ID;
+  }
+  if (key === "nether" || key === NETHER_ID) {
+    return NETHER_ID;
+  }
+  if (key === "the_end" || key === "end" || key === THE_END_ID) {
+    return THE_END_ID;
+  }
+  return null;
+}
+
+/**
+ * Formats a canonical dimension ID for chat status output.
+ *
+ * @param {string} dimensionId
+ * @returns {string}
+ */
+export function formatSpawnDimensionName(dimensionId) {
+  if (dimensionId === OVERWORLD_ID) return "Overworld";
+  if (dimensionId === NETHER_ID) return "Nether";
+  if (dimensionId === THE_END_ID) return "The End";
+  return dimensionId;
+}
+
+/**
+ * Normalizes a `/sp:toggle <target> <enabled>` target argument.
+ *
+ * @param {unknown} raw
+ * @returns {string | null}
+ */
+export function normalizeSpawnToggleTarget(raw) {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const key = raw.trim().toLowerCase();
+  if (key === "overworld" || key === "ow" || key === OVERWORLD_ID) return "overworld";
+  if (key === "nether" || key === NETHER_ID) return "nether";
+  if (key === "the_end" || key === "end" || key === THE_END_ID) return "the_end";
+  if (key === "buffs" || key === "buff") return "buffs";
+  if (key === "pvp") return "pvp";
+  if (key === "hostiles" || key === "hostile" || key === "hostile_mobs") return "hostiles";
+  if (key === "border" || key === "visual_border") return "border";
+  if (key === "adventure_mode" || key === "adventure" || key === "adventuremode") return "adventure_mode";
+  return null;
+}
+
+/**
+ * Clamps a spawn protection radius to `[SPAWN_RADIUS_MIN, SPAWN_RADIUS_MAX]` (`16..10000`).
+ *
+ * @param {unknown} raw
+ * @returns {number | null}
+ */
+export function validateSpawnRadius(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < SPAWN_RADIUS_MIN || n > SPAWN_RADIUS_MAX) {
+    return null;
+  }
+  return Math.round(n);
+}
+
+/**
+ * Serializes live Spawn Protection config overrides to JSON for `ishisp:config_v1`.
+ *
+ * @param {any} config
+ * @returns {string}
+ */
+export function serializeSpawnConfigOverrides(config) {
+  const dims = {};
+  for (const dimId of [OVERWORLD_ID, NETHER_ID, THE_END_ID]) {
+    const d = config?.dimensions?.[dimId];
+    if (!d) continue;
+    dims[dimId] = {
+      enabled: Boolean(d.enabled),
+      radius: Math.min(SPAWN_RADIUS_MAX, Math.max(SPAWN_RADIUS_MIN, Math.round(Number(d.radius) || 64))),
+      centerOverride:
+        d.centerOverride && Number.isFinite(d.centerOverride.x) && Number.isFinite(d.centerOverride.z)
+          ? {
+              x: Math.min(SPAWN_MAX_CENTER_COORD, Math.max(-SPAWN_MAX_CENTER_COORD, Math.trunc(d.centerOverride.x))),
+              z: Math.min(SPAWN_MAX_CENTER_COORD, Math.max(-SPAWN_MAX_CENTER_COORD, Math.trunc(d.centerOverride.z))),
+            }
+          : null,
+    };
+  }
+  return JSON.stringify({
+    dimensions: dims,
+    buffs: { enabled: config?.buffs?.enabled !== false },
+    pvp: { enabled: config?.pvp?.enabled !== false },
+    hostileMobs: { enabled: config?.hostileMobs?.enabled !== false },
+    visualBorder: { enabled: config?.visualBorder?.enabled !== false },
+    adventureMode: { enabled: config?.adventureMode?.enabled !== false },
+  });
+}
+
+/**
+ * Safely merges persisted `ishisp:config_v1` JSON into a mutable `config` object.
+ * Invalid or corrupt fields are ignored without throwing.
+ *
+ * @param {unknown} raw
+ * @param {any} targetConfig
+ * @returns {any}
+ */
+export function applySpawnConfigOverrides(raw, targetConfig) {
+  if (typeof raw !== "string" || raw.length === 0) {
+    return targetConfig;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return targetConfig;
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return targetConfig;
+  }
+
+  if (parsed.dimensions && typeof parsed.dimensions === "object") {
+    for (const dimId of [OVERWORLD_ID, NETHER_ID, THE_END_ID]) {
+      const saved = parsed.dimensions[dimId];
+      const dst = targetConfig?.dimensions?.[dimId];
+      if (!saved || typeof saved !== "object" || !dst) {
+        continue;
+      }
+      if (typeof saved.enabled === "boolean") {
+        dst.enabled = saved.enabled;
+      }
+      const validRadius = validateSpawnRadius(saved.radius);
+      if (validRadius !== null) {
+        dst.radius = validRadius;
+      }
+      if (saved.centerOverride === null) {
+        dst.centerOverride = null;
+      } else if (
+        saved.centerOverride &&
+        typeof saved.centerOverride === "object" &&
+        Number.isFinite(saved.centerOverride.x) &&
+        Number.isFinite(saved.centerOverride.z)
+      ) {
+        dst.centerOverride = {
+          x: Math.min(SPAWN_MAX_CENTER_COORD, Math.max(-SPAWN_MAX_CENTER_COORD, Math.trunc(saved.centerOverride.x))),
+          z: Math.min(SPAWN_MAX_CENTER_COORD, Math.max(-SPAWN_MAX_CENTER_COORD, Math.trunc(saved.centerOverride.z))),
+        };
+      }
+    }
+  }
+
+  if (typeof parsed.buffs?.enabled === "boolean" && targetConfig.buffs) {
+    targetConfig.buffs.enabled = parsed.buffs.enabled;
+  }
+  if (typeof parsed.pvp?.enabled === "boolean" && targetConfig.pvp) {
+    targetConfig.pvp.enabled = parsed.pvp.enabled;
+  }
+  if (typeof parsed.hostileMobs?.enabled === "boolean" && targetConfig.hostileMobs) {
+    targetConfig.hostileMobs.enabled = parsed.hostileMobs.enabled;
+  }
+  if (typeof parsed.visualBorder?.enabled === "boolean" && targetConfig.visualBorder) {
+    targetConfig.visualBorder.enabled = parsed.visualBorder.enabled;
+  }
+  if (typeof parsed.adventureMode?.enabled === "boolean" && targetConfig.adventureMode) {
+    targetConfig.adventureMode.enabled = parsed.adventureMode.enabled;
+  }
+
+  return targetConfig;
+}
+
+/**
+ * Serializes the `ishisp:allowed_builders` Set into a bounded JSON string (`<= 64` names).
+ *
+ * @param {Set<string> | readonly string[]} builders
+ * @returns {string}
+ */
+export function serializeAllowedBuilders(builders) {
+  const unique = [];
+  const seen = new Set();
+  for (const raw of builders ?? []) {
+    const name = normalizeBuilderName(raw);
+    if (!name || seen.has(name)) {
+      continue;
+    }
+    seen.add(name);
+    unique.push(name);
+    if (unique.length >= MAX_ALLOWED_BUILDERS) {
+      break;
+    }
+  }
+  unique.sort();
+  return JSON.stringify(unique);
+}
+
+/**
+ * Deserializes `ishisp:allowed_builders` JSON into a bounded `Set<string>` (`<= 64` names).
+ *
+ * @param {unknown} raw
+ * @returns {Set<string>}
+ */
+export function deserializeAllowedBuilders(raw) {
+  const out = new Set();
+  if (typeof raw !== "string" || raw.length === 0) {
+    return out;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return out;
+  }
+  if (!Array.isArray(parsed)) {
+    return out;
+  }
+  for (let i = 0; i < parsed.length && out.size < MAX_ALLOWED_BUILDERS; i++) {
+    const name = normalizeBuilderName(parsed[i]);
+    if (name) {
+      out.add(name);
+    }
+  }
+  return out;
 }

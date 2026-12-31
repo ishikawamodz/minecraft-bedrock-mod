@@ -16,8 +16,8 @@
       },
       "scripts": {
         "pre_animation": [
-          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
-          "v.ishiga_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 319 * v.ishiga_reach || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10);",
+          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.85, 1);",
+          "v.ishiga_gone = q.distance_from_camera > 8.0 && ((!q.is_on_screen && q.distance_from_camera > 24.0) || q.distance_from_camera > math.max(64.0, 319 * v.ishiga_reach) || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10));",
           "variable.tcos0 = (Math.cos(query.modified_distance_moved * 38.17) * query.modified_move_speed / variable.gliding_speed_value) * 28.65;"
         ],
         "animate": [
@@ -30,8 +30,7 @@
         ],
         "variables": {
           "variable.ishiga_gone": "public"
-        },
-        "scale": "v.ishiga_gone ? 0 : (1)"
+        }
       },
       "animations": {
         "look_at_target_default": "animation.humanoid.look_at_target.default",

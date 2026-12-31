@@ -4,25 +4,41 @@
  */
 
 import { GameMode, PlayerPermissionLevel, system, world } from "@minecraft/server";
+import { createDefaultConfig } from "../config.js";
 import {
+  MAX_ALLOWED_BUILDERS,
+  SPAWN_MAX_CENTER_COORD,
+  applySpawnConfigOverrides,
   decideAdventureTransition,
+  deserializeAllowedBuilders,
   isAdventureGameMode,
-  isExemptPlayerState,
+  isBuffEligibleGameMode,
+  isEditExemptPlayerState,
   isSurvivalGameMode,
+  normalizeBuilderName,
+  normalizeSpawnToggleTarget,
+  serializeAllowedBuilders,
+  serializeSpawnConfigOverrides,
+  validateSpawnRadius,
 } from "../core/protectionRules.js";
-import { evaluateZonePosition } from "../core/zoneMath.js";
+import { NETHER_ID, OVERWORLD_ID, THE_END_ID, evaluateZonePosition } from "../core/zoneMath.js";
 
 export const PROP_MANAGED_ADVENTURE = "sp:managed_adventure";
 export const PROP_RTP_PENDING = "sp:rtp_pending";
 export const PROP_SPAWN_PENDING = "sp:spawn_pending";
+export const PROP_CONFIG_V1 = "ishisp:config_v1";
+export const PROP_ALLOWED_BUILDERS = "ishisp:allowed_builders";
 
 const ADVENTURE_MODE = GameMode.Adventure ?? GameMode.adventure ?? "Adventure";
 const SURVIVAL_MODE = GameMode.Survival ?? GameMode.survival ?? "Survival";
 
-const EXEMPT_ENUMS = Object.freeze({
+const EDIT_EXEMPT_ENUMS = Object.freeze({
   operatorLevel: PlayerPermissionLevel.Operator,
-  creativeMode: GameMode.Creative ?? GameMode.creative,
-  spectatorMode: GameMode.Spectator ?? GameMode.spectator,
+});
+
+const BUFF_ELIGIBLE_ENUMS = Object.freeze({
+  survivalMode: SURVIVAL_MODE,
+  adventureMode: ADVENTURE_MODE,
 });
 
 /**
@@ -65,19 +81,39 @@ export function evaluateWorldPosition(dimensionId, location, config) {
 }
 
 /**
- * Safely checks whether a player is exempt (Operator, Creative, or Spectator).
+ * Safely checks whether a player is edit-exempt inside spawn protected areas.
+ * ONLY Operators OR explicitly allowed players (`ishisp:allowed_builders`) are exempt.
  *
  * @param {import("@minecraft/server").Player} player
+ * @param {SpawnProtectionStateStore | null} [stateStore]
  * @returns {boolean}
  */
-export function isPlayerExempt(player) {
+export function isPlayerExempt(player, stateStore = null) {
   if (!player || !player.isValid) {
     return false;
   }
   try {
     const perm = player.playerPermissionLevel;
-    const mode = player.getGameMode();
-    return isExemptPlayerState(perm, mode, EXEMPT_ENUMS);
+    const name = typeof player.name === "string" ? player.name : "";
+    return isEditExemptPlayerState(perm, name, stateStore?.allowedBuilders ?? null, EDIT_EXEMPT_ENUMS);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Safely checks whether a player is eligible to receive spawn buffs (`Survival` or `Adventure`,
+ * including Survival Operators and allowed builders; skips ONLY `Creative` and `Spectator`).
+ *
+ * @param {import("@minecraft/server").Player} player
+ * @returns {boolean}
+ */
+export function isPlayerBuffEligible(player) {
+  if (!player || !player.isValid) {
+    return false;
+  }
+  try {
+    return isBuffEligibleGameMode(player.getGameMode(), BUFF_ELIGIBLE_ENUMS);
   } catch {
     return false;
   }
@@ -125,6 +161,9 @@ export function writePlayerBoolProperty(player, key, value) {
  */
 export class SpawnProtectionStateStore {
   constructor() {
+    this.config = createDefaultConfig();
+    /** @type {Set<string>} */
+    this.allowedBuilders = new Set();
     /** @type {Map<string, number>} */
     this.fallGraceUntilTick = new Map();
     /** @type {Map<string, number>} */
@@ -163,6 +202,186 @@ export class SpawnProtectionStateStore {
     this.globalRtpThrottleUntilTick = 0;
     /** @type {((player: import("@minecraft/server").Player, dimId: string, zone: any, nowTick: number) => void) | null} */
     this.onPlayerZoneSync = null;
+    /** @type {((reason?: string) => void) | null} */
+    this.onConfigChanged = null;
+  }
+
+  /**
+   * Loads persisted live configuration (`ishisp:config_v1`) and builder allowlist
+   * (`ishisp:allowed_builders`) from world dynamic properties on `worldLoad`.
+   */
+  loadFromWorld() {
+    this.config = createDefaultConfig();
+    let rawConfig;
+    try {
+      rawConfig = world.getDynamicProperty(PROP_CONFIG_V1);
+    } catch {
+      rawConfig = undefined;
+    }
+    applySpawnConfigOverrides(rawConfig, this.config);
+
+    let rawBuilders;
+    try {
+      rawBuilders = world.getDynamicProperty(PROP_ALLOWED_BUILDERS);
+    } catch {
+      rawBuilders = undefined;
+    }
+    this.allowedBuilders = deserializeAllowedBuilders(rawBuilders);
+  }
+
+  /**
+   * Persists current live configuration into `ishisp:config_v1`.
+   */
+  saveConfigToWorld() {
+    const encoded = serializeSpawnConfigOverrides(this.config);
+    try {
+      world.setDynamicProperty(PROP_CONFIG_V1, encoded);
+    } catch {
+      // Best-effort persistence
+    }
+  }
+
+  /**
+   * Persists current builder allowlist into `ishisp:allowed_builders`.
+   */
+  saveAllowedBuildersToWorld() {
+    const encoded = serializeAllowedBuilders(this.allowedBuilders);
+    try {
+      world.setDynamicProperty(PROP_ALLOWED_BUILDERS, encoded);
+    } catch {
+      // Best-effort persistence
+    }
+  }
+
+  /**
+   * Notifies registered runtime loops that live config or builder allowlist changed
+   * so online players, buffs, Adventure Mode, and borders reconcile immediately.
+   *
+   * @param {string} [reason]
+   */
+  notifyConfigChanged(reason = "config") {
+    if (typeof this.onConfigChanged === "function") {
+      try {
+        this.onConfigChanged(reason);
+      } catch {
+        // Isolate transient reconciliation callback errors
+      }
+    }
+  }
+
+  /**
+   * Toggles a live Spawn Protection subsystem or dimension and persists to `ishisp:config_v1`.
+   *
+   * @param {unknown} rawTarget
+   * @param {boolean} enabled
+   * @returns {{ ok: boolean, target?: string, enabled?: boolean }}
+   */
+  setToggle(rawTarget, enabled) {
+    const target = normalizeSpawnToggleTarget(rawTarget);
+    if (!target) {
+      return { ok: false };
+    }
+    const next = Boolean(enabled);
+    if (target === "overworld") {
+      this.config.dimensions[OVERWORLD_ID].enabled = next;
+    } else if (target === "nether") {
+      this.config.dimensions[NETHER_ID].enabled = next;
+    } else if (target === "the_end") {
+      this.config.dimensions[THE_END_ID].enabled = next;
+    } else if (target === "buffs") {
+      this.config.buffs.enabled = next;
+    } else if (target === "pvp") {
+      this.config.pvp.enabled = next;
+    } else if (target === "hostiles") {
+      this.config.hostileMobs.enabled = next;
+    } else if (target === "border") {
+      this.config.visualBorder.enabled = next;
+    } else if (target === "adventure_mode") {
+      this.config.adventureMode.enabled = next;
+    } else {
+      return { ok: false };
+    }
+    this.saveConfigToWorld();
+    this.notifyConfigChanged(`toggle:${target}`);
+    return { ok: true, target, enabled: next };
+  }
+
+  /**
+   * Updates and persists a dimension's protected radius (`16..10000`).
+   *
+   * @param {string} dimId
+   * @param {unknown} rawRadius
+   * @returns {{ ok: boolean, radius?: number }}
+   */
+  setDimensionRadius(dimId, rawRadius) {
+    const dimCfg = this.config.dimensions[dimId];
+    const radius = validateSpawnRadius(rawRadius);
+    if (!dimCfg || radius === null) {
+      return { ok: false };
+    }
+    dimCfg.radius = radius;
+    this.saveConfigToWorld();
+    this.notifyConfigChanged(`set:${dimId}`);
+    return { ok: true, radius };
+  }
+
+  /**
+   * Updates and persists a dimension's integer `{ x, z }` center override.
+   *
+   * @param {string} dimId
+   * @param {number} x
+   * @param {number} z
+   * @returns {{ ok: boolean, x?: number, z?: number }}
+   */
+  setDimensionCenter(dimId, x, z) {
+    const dimCfg = this.config.dimensions[dimId];
+    if (!dimCfg || !Number.isFinite(x) || !Number.isFinite(z)) {
+      return { ok: false };
+    }
+    const ix = Math.min(SPAWN_MAX_CENTER_COORD, Math.max(-SPAWN_MAX_CENTER_COORD, Math.trunc(x)));
+    const iz = Math.min(SPAWN_MAX_CENTER_COORD, Math.max(-SPAWN_MAX_CENTER_COORD, Math.trunc(z)));
+    dimCfg.centerOverride = { x: ix, z: iz };
+    this.saveConfigToWorld();
+    this.notifyConfigChanged(`center:${dimId}`);
+    return { ok: true, x: ix, z: iz };
+  }
+
+  /**
+   * Checks whether a player name is in the persisted `ishisp:allowed_builders` allowlist.
+   *
+   * @param {unknown} playerName
+   * @returns {boolean}
+   */
+  isBuilderAllowed(playerName) {
+    const normalized = normalizeBuilderName(playerName);
+    return normalized !== null && this.allowedBuilders.has(normalized);
+  }
+
+  /**
+   * Grants or revokes spawn build exemption for `playerName` in `ishisp:allowed_builders`
+   * (`<= 64` lowercased names) and immediately reconciles online players.
+   *
+   * @param {unknown} playerName
+   * @param {boolean} enabled
+   * @returns {{ ok: boolean, name?: string, enabled?: boolean, reason?: string }}
+   */
+  setAllowedBuilder(playerName, enabled) {
+    const name = normalizeBuilderName(playerName);
+    if (!name) {
+      return { ok: false, reason: "invalid_name" };
+    }
+    const next = Boolean(enabled);
+    if (next) {
+      if (!this.allowedBuilders.has(name) && this.allowedBuilders.size >= MAX_ALLOWED_BUILDERS) {
+        return { ok: false, name, reason: "limit_reached" };
+      }
+      this.allowedBuilders.add(name);
+    } else {
+      this.allowedBuilders.delete(name);
+    }
+    this.saveAllowedBuildersToWorld();
+    this.notifyConfigChanged(`allow:${name}`);
+    return { ok: true, name, enabled: next };
   }
 
   /**
@@ -489,14 +708,17 @@ export function reconcilePlayerAdventureMode(player, stateStore, config, options
     return;
   }
   try {
+    const liveConfig = stateStore?.config ?? config;
     const isPendingTransfer = stateStore.isTransferPending(player);
-    const isExempt = isPlayerExempt(player);
+    const isExempt = isPlayerExempt(player, stateStore);
     const currentMode = player.getGameMode();
     const managedAdventure = readPlayerBoolProperty(player, PROP_MANAGED_ADVENTURE);
-    const insideZone =
+    const adventureEnabled = liveConfig?.adventureMode?.enabled !== false;
+    const rawInsideZone =
       typeof options.insideZone === "boolean"
         ? options.insideZone
-        : evaluateWorldPosition(player.dimension.id, player.location, config).inside;
+        : evaluateWorldPosition(player.dimension.id, player.location, liveConfig).inside;
+    const insideZone = adventureEnabled && rawInsideZone;
 
     const decision = decideAdventureTransition({
       isExempt,

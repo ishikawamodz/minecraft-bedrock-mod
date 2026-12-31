@@ -1226,28 +1226,28 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     const [major, minor] = serverDep.version.split(".").map(Number);
     assert.ok(major > 2 || (major === 2 && minor >= 6), `Expected >= 2.6.0, got ${serverDep.version}`);
 
-    assert.deepEqual(bpManifest.header.version, [1, 1, 6]);
-    assert.deepEqual(bpManifest.modules[0].version, [1, 1, 6]);
+    assert.deepEqual(bpManifest.header.version, [1, 2, 0]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 2, 0]);
 
     const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
     assert.ok(rpDep, "BP must depend on paired RP header UUID");
-    assert.deepEqual(rpDep.version, [1, 1, 6]);
+    assert.deepEqual(rpDep.version, [1, 2, 0]);
 
     assert.equal(rpManifest.format_version, 2);
-    assert.deepEqual(rpManifest.header.version, [1, 1, 6]);
+    assert.deepEqual(rpManifest.header.version, [1, 2, 0]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest.header, false);
     assert.equal("pack_scope" in rpManifest, false);
     const bpDep = rpManifest.dependencies.find((d) => d.uuid === bpManifest.header.uuid);
     assert.ok(bpDep, "RP must declare mutual RP -> BP dependency");
-    assert.deepEqual(bpDep.version, [1, 1, 6]);
+    assert.deepEqual(bpDep.version, [1, 2, 0]);
 
     const commandsSrc = fs.readFileSync(
       path.join(PACK_BP_DIR, "scripts/runtime/commands.js"),
       "utf8",
     );
-    assert.equal((commandsSrc.match(/^\s+cheatsRequired:\s*false,/gm) ?? []).length, 3);
+    assert.equal((commandsSrc.match(/^\s+cheatsRequired:\s*false,/gm) ?? []).length, 8);
     assert.ok(commandsSrc.includes("instanceof Player"));
     assert.ok(commandsSrc.includes("executeLocalUnstuck"));
     assert.ok(commandsSrc.includes("safeReturnToOverworldSpawn"));

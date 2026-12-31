@@ -177,4 +177,66 @@ export const CONFIG = Object.freeze({
     sweepRadius: 64,
     preserveNamedMobs: true,
   }),
+
+  /**
+   * PvP protection inside enabled protected zones (can be toggled live via `/sp:toggle pvp`).
+   */
+  pvp: Object.freeze({
+    enabled: true,
+  }),
+
+  /**
+   * Automatic Adventure Mode enforcement for non-exempt players inside enabled protected zones
+   * (can be toggled live via `/sp:toggle adventure_mode`).
+   */
+  adventureMode: Object.freeze({
+    enabled: true,
+  }),
 });
+
+/**
+ * Returns a fresh mutable deep copy of the default Spawn Protection configuration
+ * for live in-memory overrides persisted in `ishisp:config_v1`.
+ */
+export function createDefaultConfig() {
+  return {
+    dimensions: {
+      "minecraft:overworld": {
+        enabled: CONFIG.dimensions["minecraft:overworld"].enabled,
+        radius: CONFIG.dimensions["minecraft:overworld"].radius,
+        outerBuffer: CONFIG.dimensions["minecraft:overworld"].outerBuffer,
+        centerOverride: null,
+      },
+      "minecraft:nether": {
+        enabled: CONFIG.dimensions["minecraft:nether"].enabled,
+        radius: CONFIG.dimensions["minecraft:nether"].radius,
+        outerBuffer: CONFIG.dimensions["minecraft:nether"].outerBuffer,
+        centerOverride: { ...CONFIG.dimensions["minecraft:nether"].centerOverride },
+      },
+      "minecraft:the_end": {
+        enabled: CONFIG.dimensions["minecraft:the_end"].enabled,
+        radius: CONFIG.dimensions["minecraft:the_end"].radius,
+        outerBuffer: CONFIG.dimensions["minecraft:the_end"].outerBuffer,
+        centerOverride: { ...CONFIG.dimensions["minecraft:the_end"].centerOverride },
+      },
+    },
+    buffs: {
+      ...CONFIG.buffs,
+      effects: CONFIG.buffs.effects.map((e) => ({ ...e })),
+    },
+    hud: { ...CONFIG.hud },
+    joinGuide: { ...CONFIG.joinGuide },
+    visualBorder: {
+      ...CONFIG.visualBorder,
+      primaryRowOffsets: [...CONFIG.visualBorder.primaryRowOffsets],
+      fallbackRowOffsets: [...CONFIG.visualBorder.fallbackRowOffsets],
+    },
+    guidance: { ...CONFIG.guidance },
+    spawn: { ...CONFIG.spawn },
+    unstuck: { ...CONFIG.unstuck },
+    rtp: { ...CONFIG.rtp },
+    hostileMobs: { ...CONFIG.hostileMobs },
+    pvp: { ...CONFIG.pvp },
+    adventureMode: { ...CONFIG.adventureMode },
+  };
+}

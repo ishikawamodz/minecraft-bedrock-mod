@@ -18,7 +18,7 @@
         "texture": "spawn_egg_piglin"
       },
       "scripts": {
-        "scale": "v.ishiga_gone ? 0 : (query.is_baby ? 2.0 : 1.0)",
+        "scale": "query.is_baby ? 2.0 : 1.0",
         "variables": {
           "variable.item_use_normalized": "public",
           "variable.tp_melee_spear_use_attachable_rotation_z": "public",
@@ -30,8 +30,8 @@
           "v.tp_melee_spear_base_arm_rotation_x = -30.0;"
         ],
         "pre_animation": [
-          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
-          "v.ishiga_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 209 * v.ishiga_reach || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10);",
+          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.85, 1);",
+          "v.ishiga_gone = q.distance_from_camera > 8.0 && ((!q.is_on_screen && q.distance_from_camera > 24.0) || q.distance_from_camera > math.max(64.0, 209 * v.ishiga_reach) || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10));",
           "v.use_dedicated_baby_armor = true;",
           "v.tcos0 = (Math.cos(query.modified_distance_moved * 38.17) * query.modified_move_speed / v.gliding_speed_value) * 57.3;",
           "v.attack = Math.sin((1.0 - (1.0 - v.attack_time) * (1.0 - v.attack_time)) * 180.0) * 57.3;",

@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.5.1] - 2026-12-31
+
+### Fixed
+- **`gallium` (BP `1.2.1` / RP `1.2.1`, `gallium-v1.2.1.mcaddon` + standalone `gallium-visuals-v1.2.1.mcpack`):**
+  - **Eliminated Close-Range Invisible Mobs Deadlock:** Removed `v.ishiga_gone ? 0 : (...)` scale-zeroing from `scripts.scale` across all 90 scaled RP entities (restoring vanilla `scale` on 47 entities and removing synthetic `scale` on 43 entities), removed the 0-block Simple/Fancy off-screen bypass (`q.graphics_mode_is_any('simple', 'fancy')`) so `!q.is_on_screen` only fires beyond `24.0` blocks, and enforced a hard `q.distance_from_camera > 8.0 && (...)` close-range visibility floor across all 93 RP entities so mobs beside the player can never lock invisible while their shadow, leash, and HeartBar billboard still render.
+  - **Eliminated Premature Mob Fade-Out:** Raised the `v.ishiga_reach` dynamic FPS clamp floor from `0.4` to `0.85` and wrapped draw distances in `math.max(64.0, <BASE_DIST> * v.ishiga_reach)` across all 93 RP entities so small mobs (`cod`, `bee`, `rabbit`, `frog`, etc.) never vanish around grass/foliage distance on mobile hardware.
+  - **Accurate Server Occlusion Raycasts, Pile Radius & Attachable Context:** Expanded `CLEAR_BLOCK_REGEX` in `occlusionLogic.js` with 35+ partial/farm/redstone/foliage blocks (stairs, slabs, farmland, paths, crops, carpets, snow layers, composters, barrels, rails, repeaters, comparators, ladders, soul sand, mud, pressure plates, buttons, torches, grass/vines, etc.) while keeping full solid blocks opaque, raised `CLOSE` farm pile culling radius from `2.5` to `6.0`, and updated all 29 humanoid armor attachables to evaluate distance via `c.owning_entity -> q.distance_from_camera <= 32.0`.
+- **`spawn-protection` (BP `1.2.0` / RP `1.2.0`, `spawn-protection-v1.2.0.mcaddon`):**
+  - **Fixed Missing Spawn Buffs:** Decoupled spawn buff eligibility (`isBuffEligibleGameMode`: `Survival` & `Adventure`, skipping ONLY `Creative` / `Spectator`) from edit exemption across `worldLoops.js` (`applySpawnBuffs`, `trackPlayerEnterSpawn`, `ensureBuffLoopRunning`, and the 5-tick poll), so Survival Operators and allowed builders now receive Speed II, Regeneration I, and Saturation I normally inside enabled zones.
+  - **Strict Operator & Builder Allowlist Edit Exemption:** Tightened `isPlayerExempt` (`isEditExemptPlayerState`) so ONLY Operators or explicitly allowed players (`ishisp:allowed_builders`) can break, place, or grief-interact inside protected spawn areas, with immediate online Adventure/Survival reconciliation on grant/revoke.
+
+### Added
+- **`spawn-protection` (`1.2.0`):**
+  - **Persisted Live Configuration & Op/Console Commands:** Added mutable `createDefaultConfig()` + world dynamic properties `ishisp:config_v1` and `ishisp:allowed_builders` (`<= 64` lowercased names) with live runtime config reads across `protectionHandlers.js`, `worldLoops.js`, `stateStore.js`, and `commands.js`, plus 5 new Operator/console commands (`CommandPermissionLevel.GameDirectors`, `cheatsRequired: false`, deferred via `system.run`): `/sp:status`, `/sp:toggle <overworld|nether|the_end|buffs|pvp|hostiles|border|adventure_mode> <enabled>`, `/sp:set <dimension> <radius>` (`16..10000`), `/sp:center <dimension> <x> <z>`, and `/sp:allow <player> <enabled>`, immediately reconciling online players, Adventure Mode, buffs, PvP, and borders without relogging.
+
 ## [v1.5.0] - 2026-12-31
 
 ### Added

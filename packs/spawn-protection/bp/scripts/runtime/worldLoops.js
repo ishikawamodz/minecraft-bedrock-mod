@@ -33,7 +33,7 @@ import {
   PROP_RTP_PENDING,
   PROP_SPAWN_PENDING,
   evaluateWorldPosition,
-  isPlayerExempt,
+  isPlayerBuffEligible,
   readPlayerBoolProperty,
   reconcilePlayerAdventureMode,
 } from "./stateStore.js";
@@ -105,7 +105,8 @@ function playerHasAllSpawnBuffs(player, config) {
 }
 
 /**
- * Applies non-destructive rolling spawn buffs to a non-exempt player.
+ * Applies non-destructive rolling spawn buffs to a buff-eligible (`Survival` or `Adventure`,
+ * including Survival Operators and allowed builders; skips ONLY `Creative` and `Spectator`).
  * When `isRefresh` is true (global 400-tick loop), uses `shouldRefreshSpawnBuff`
  * (`<= 420` ticks remaining or missing, preserving stronger amplifiers).
  * On zone entry (`isRefresh: false`), uses `shouldApplyRollingBuff` so stronger
@@ -119,7 +120,7 @@ export function applySpawnBuffs(player, config, options = {}) {
   if (!config?.buffs?.enabled || !player || !player.isValid) {
     return;
   }
-  if (isPlayerExempt(player)) {
+  if (!isPlayerBuffEligible(player)) {
     return;
   }
   const buffDuration = Math.max(20, Math.floor(config.buffs.durationTicks ?? 600));
@@ -289,7 +290,8 @@ function syncNearBorderState(stateStore, playerId, zone, viewDistance) {
  * }} layer
  */
 function emitBorderWallPulse(stateStore, config, layer) {
-  if (stateStore.nearBorderPlayerIds.size === 0) {
+  const liveConfig = stateStore?.config ?? config;
+  if (!liveConfig?.visualBorder?.enabled || stateStore.nearBorderPlayerIds.size === 0) {
     return;
   }
 
@@ -304,7 +306,7 @@ function emitBorderWallPulse(stateStore, config, layer) {
     return;
   }
 
-  const viewDistance = getBorderViewDistance(config);
+  const viewDistance = getBorderViewDistance(liveConfig);
 
   for (let i = 0; i < players.length; i++) {
     const player = players[i];
@@ -314,7 +316,7 @@ function emitBorderWallPulse(stateStore, config, layer) {
     try {
       const dim = player.dimension;
       const loc = player.location;
-      const zone = evaluateWorldPosition(dim.id, loc, config);
+      const zone = evaluateWorldPosition(dim.id, loc, liveConfig);
       if (!zone.enabled || zone.distanceToEdge > viewDistance) {
         stateStore.nearBorderPlayerIds.delete(player.id);
         continue;
@@ -363,15 +365,14 @@ function emitBorderWallPulse(stateStore, config, layer) {
  * @param {any} config
  */
 export function registerWorldLoops(stateStore, config) {
-  const borderViewDistance = getBorderViewDistance(config);
-  const buffIntervalTicks = Math.max(20, Math.floor(config?.buffs?.refreshIntervalTicks ?? 400));
-  const entryCooldownTicks = Math.max(0, Math.floor(config?.buffs?.entryCooldownTicks ?? 400));
+  const getConfig = () => stateStore?.config ?? config;
+  const buffIntervalTicks = Math.max(20, Math.floor(getConfig()?.buffs?.refreshIntervalTicks ?? 400));
 
   /** @type {number | null} */
   let buffIntervalId = null;
 
-  function stopBuffLoopIfEmpty() {
-    if (stateStore.insideSpawnPlayerIds.size === 0 && buffIntervalId !== null) {
+  function stopBuffLoopIfEmpty(force = false) {
+    if ((force || stateStore.insideSpawnPlayerIds.size === 0) && buffIntervalId !== null) {
       try {
         system.clearRun(buffIntervalId);
       } catch {
@@ -382,7 +383,8 @@ export function registerWorldLoops(stateStore, config) {
   }
 
   function ensureBuffLoopRunning() {
-    if (!config?.buffs?.enabled || buffIntervalId !== null) {
+    const liveConfig = getConfig();
+    if (!liveConfig?.buffs?.enabled || buffIntervalId !== null) {
       return;
     }
     if (stateStore.insideSpawnPlayerIds.size === 0) {
@@ -390,6 +392,11 @@ export function registerWorldLoops(stateStore, config) {
     }
 
     buffIntervalId = system.runInterval(() => {
+      const cfg = getConfig();
+      if (!cfg?.buffs?.enabled) {
+        stopBuffLoopIfEmpty(true);
+        return;
+      }
       if (stateStore.insideSpawnPlayerIds.size === 0) {
         stopBuffLoopIfEmpty();
         return;
@@ -422,16 +429,16 @@ export function registerWorldLoops(stateStore, config) {
           if (stateStore.isTransferPending(player)) {
             continue;
           }
-          if (isPlayerExempt(player)) {
+          if (!isPlayerBuffEligible(player)) {
             stateStore.insideSpawnPlayerIds.delete(playerId);
             continue;
           }
-          const zone = evaluateWorldPosition(player.dimension.id, player.location, config);
+          const zone = evaluateWorldPosition(player.dimension.id, player.location, cfg);
           if (!zone.inside) {
             stateStore.insideSpawnPlayerIds.delete(playerId);
             continue;
           }
-          applySpawnBuffs(player, config, { isRefresh: true });
+          applySpawnBuffs(player, cfg, { isRefresh: true });
         } catch {
           // Isolate per-player buff errors
         }
@@ -447,7 +454,7 @@ export function registerWorldLoops(stateStore, config) {
   }
 
   /**
-   * Handles a non-exempt player entering an enabled spawn zone:
+   * Handles a buff-eligible player entering an enabled spawn zone:
    * grants instant 30s buffs (subject to 20s bounce throttle & milk-missing bypass),
    * adds the player to `insideSpawnPlayerIds`, and starts the single global 400-tick
    * buff loop on demand.
@@ -460,22 +467,24 @@ export function registerWorldLoops(stateStore, config) {
       return;
     }
     const playerId = player.id;
-    if (isPlayerExempt(player)) {
+    if (!isPlayerBuffEligible(player)) {
       if (stateStore.insideSpawnPlayerIds.delete(playerId)) {
         stopBuffLoopIfEmpty();
       }
       return;
     }
 
-    if (config?.buffs?.enabled) {
+    const liveConfig = getConfig();
+    if (liveConfig?.buffs?.enabled) {
+      const entryCooldownTicks = Math.max(0, Math.floor(liveConfig.buffs.entryCooldownTicks ?? 400));
       const allowEntryBuffs = shouldGrantEntryBuffs({
         currentTick: nowTick,
         lastEntryBuffTick: stateStore.lastEntryBuffTick.get(playerId) ?? null,
         cooldownTicks: entryCooldownTicks,
-        hasAllSpawnBuffs: playerHasAllSpawnBuffs(player, config),
+        hasAllSpawnBuffs: playerHasAllSpawnBuffs(player, liveConfig),
       });
       if (allowEntryBuffs) {
-        applySpawnBuffs(player, config, { isRefresh: false });
+        applySpawnBuffs(player, liveConfig, { isRefresh: false });
         stateStore.lastEntryBuffTick.set(playerId, nowTick);
       }
     }
@@ -496,12 +505,85 @@ export function registerWorldLoops(stateStore, config) {
     }
   }
 
+  /**
+   * Reconciles all online players immediately when live config or allowed builders change
+   * via `/sp:toggle`, `/sp:set`, `/sp:center`, or `/sp:allow`.
+   */
+  function reconcileAllOnlinePlayers() {
+    const liveConfig = getConfig();
+    if (!liveConfig?.buffs?.enabled) {
+      stopBuffLoopIfEmpty(true);
+    }
+    if (!liveConfig?.visualBorder?.enabled) {
+      stateStore.nearBorderPlayerIds.clear();
+    }
+
+    let players;
+    try {
+      players = world.getAllPlayers();
+    } catch {
+      return;
+    }
+    if (players.length === 0) {
+      return;
+    }
+
+    const nowTick = system.currentTick;
+    const borderViewDistance = getBorderViewDistance(liveConfig);
+
+    for (let i = 0; i < players.length; i++) {
+      const player = players[i];
+      if (!player || !player.isValid) {
+        continue;
+      }
+      try {
+        if (stateStore.isTransferPending(player)) {
+          continue;
+        }
+        const playerId = player.id;
+        const dimId = player.dimension.id;
+        const loc = player.location;
+        const zone = evaluateWorldPosition(dimId, loc, liveConfig);
+
+        if (liveConfig?.visualBorder?.enabled) {
+          syncNearBorderState(stateStore, playerId, zone, borderViewDistance);
+        } else {
+          stateStore.nearBorderPlayerIds.delete(playerId);
+        }
+
+        reconcilePlayerAdventureMode(player, stateStore, liveConfig, { insideZone: zone.inside });
+        stateStore.setZoneState(playerId, dimId, zone.inside);
+
+        if (zone.inside) {
+          stateStore.activeZonePlayerIds.add(playerId);
+          if (liveConfig?.buffs?.enabled) {
+            trackPlayerEnterSpawn(player, nowTick);
+          } else {
+            trackPlayerLeaveSpawn(playerId);
+          }
+        } else {
+          stateStore.activeZonePlayerIds.delete(playerId);
+          trackPlayerLeaveSpawn(playerId);
+        }
+      } catch {
+        // Isolate per-player reconciliation errors
+      }
+    }
+  }
+
+  stateStore.onConfigChanged = reconcileAllOnlinePlayers;
+
   stateStore.onPlayerZoneSync = (player, _dimId, zone, nowTick) => {
     if (!player || !player.isValid) {
       return;
     }
+    const liveConfig = getConfig();
     const playerId = player.id;
-    syncNearBorderState(stateStore, playerId, zone, borderViewDistance);
+    if (liveConfig?.visualBorder?.enabled) {
+      syncNearBorderState(stateStore, playerId, zone, getBorderViewDistance(liveConfig));
+    } else {
+      stateStore.nearBorderPlayerIds.delete(playerId);
+    }
     if (zone.inside) {
       stateStore.activeZonePlayerIds.add(playerId);
       trackPlayerEnterSpawn(player, nowTick);
@@ -513,15 +595,16 @@ export function registerWorldLoops(stateStore, config) {
 
   // 1. Immediate hostile mob spawn removal inside enabled protected zones (zero drops)
   world.afterEvents.entitySpawn.subscribe((event) => {
-    if (!config?.hostileMobs?.enabled) {
+    const liveConfig = getConfig();
+    if (!liveConfig?.hostileMobs?.enabled) {
       return;
     }
     try {
       const entity = event.entity;
-      if (!isRemovableHostileMob(entity, Boolean(config.hostileMobs.preserveNamedMobs))) {
+      if (!isRemovableHostileMob(entity, Boolean(liveConfig.hostileMobs.preserveNamedMobs))) {
         return;
       }
-      const zone = evaluateWorldPosition(entity.dimension.id, entity.location, config);
+      const zone = evaluateWorldPosition(entity.dimension.id, entity.location, liveConfig);
       if (zone.inside) {
         entity.remove();
       }
@@ -539,10 +622,11 @@ export function registerWorldLoops(stateStore, config) {
         return;
       }
 
+      const liveConfig = getConfig();
       ensureActiveLoopsRunning();
 
       if (event.initialSpawn === true) {
-        scheduleJoinGuide(player, stateStore, config);
+        scheduleJoinGuide(player, stateStore, liveConfig);
       }
 
       const rtpPending = readPlayerBoolProperty(player, PROP_RTP_PENDING);
@@ -551,23 +635,27 @@ export function registerWorldLoops(stateStore, config) {
       if (rtpPending || spawnPending) {
         // Hydrate in-memory pending mirror without clearing dynamic properties before recovery
         stateStore.pendingTransfers.set(player.id, { rtp: rtpPending, spawn: spawnPending });
-        safeReturnToOverworldSpawn(player, stateStore, config, {
+        safeReturnToOverworldSpawn(player, stateStore, liveConfig, {
           notifyMessage: `${PREFIX_SHORT} \u00a7eRecovered interrupted teleport safely to Overworld spawn.`,
         });
         return;
       }
 
       const dimId = player.dimension.id;
-      const zone = evaluateWorldPosition(dimId, player.location, config);
+      const zone = evaluateWorldPosition(dimId, player.location, liveConfig);
       stateStore.setZoneState(player.id, dimId, zone.inside);
-      syncNearBorderState(stateStore, player.id, zone, borderViewDistance);
-      reconcilePlayerAdventureMode(player, stateStore, config, { insideZone: zone.inside });
+      if (liveConfig?.visualBorder?.enabled) {
+        syncNearBorderState(stateStore, player.id, zone, getBorderViewDistance(liveConfig));
+      } else {
+        stateStore.nearBorderPlayerIds.delete(player.id);
+      }
+      reconcilePlayerAdventureMode(player, stateStore, liveConfig, { insideZone: zone.inside });
 
       const nowTick = system.currentTick;
       if (zone.inside) {
         stateStore.activeZonePlayerIds.add(player.id);
         trackPlayerEnterSpawn(player, nowTick);
-        updatePlayerActionbar(player, stateStore, config, {
+        updatePlayerActionbar(player, stateStore, liveConfig, {
           dimId,
           inZone: true,
           justEntered: true,
@@ -595,19 +683,24 @@ export function registerWorldLoops(stateStore, config) {
       if (stateStore.isTransferPending(player)) {
         return;
       }
+      const liveConfig = getConfig();
       const prev = stateStore.zoneState.get(player.id);
       const dimId = event.toDimension?.id ?? player.dimension.id;
       const loc = event.toLocation ?? player.location;
-      const zone = evaluateWorldPosition(dimId, loc, config);
+      const zone = evaluateWorldPosition(dimId, loc, liveConfig);
       stateStore.setZoneState(player.id, dimId, zone.inside);
-      syncNearBorderState(stateStore, player.id, zone, borderViewDistance);
-      reconcilePlayerAdventureMode(player, stateStore, config, { insideZone: zone.inside });
+      if (liveConfig?.visualBorder?.enabled) {
+        syncNearBorderState(stateStore, player.id, zone, getBorderViewDistance(liveConfig));
+      } else {
+        stateStore.nearBorderPlayerIds.delete(player.id);
+      }
+      reconcilePlayerAdventureMode(player, stateStore, liveConfig, { insideZone: zone.inside });
 
       const nowTick = system.currentTick;
       if (zone.inside) {
         stateStore.activeZonePlayerIds.add(player.id);
         trackPlayerEnterSpawn(player, nowTick);
-        updatePlayerActionbar(player, stateStore, config, {
+        updatePlayerActionbar(player, stateStore, liveConfig, {
           dimId,
           inZone: true,
           justEntered: true,
@@ -620,7 +713,7 @@ export function registerWorldLoops(stateStore, config) {
         stateStore.activeZonePlayerIds.delete(player.id);
         trackPlayerLeaveSpawn(player.id);
         if (prev && prev.inZone) {
-          updatePlayerActionbar(player, stateStore, config, {
+          updatePlayerActionbar(player, stateStore, liveConfig, {
             dimId,
             inZone: false,
             justEntered: false,
@@ -654,43 +747,30 @@ export function registerWorldLoops(stateStore, config) {
     });
   });
 
-  // Hoisted visual border & hostile sweep configuration
-  const vb = config?.visualBorder;
-  const primaryBorderEnabled = Boolean(vb?.enabled);
-  const primaryInterval = primaryBorderEnabled
-    ? Math.max(4, Math.floor(vb.intervalTicks ?? vb.primaryIntervalTicks ?? 20))
-    : 20;
-  const primaryLayer = primaryBorderEnabled
-    ? {
-        particleId: vb.particleId ?? "ishisp:border_marker",
-        maxParticles: vb.primaryMaxParticles ?? 36,
-        spacing: vb.primarySpacing ?? 3.0,
-        halfSpan: vb.primaryHalfSpan ?? 14,
-        rowOffsets: vb.primaryRowOffsets ?? [0.5, 2.8, 5.1],
-      }
-    : null;
-  const fallbackBorderEnabled = Boolean(primaryBorderEnabled && vb?.dualFallbackEnabled === true);
-  const fallbackInterval = fallbackBorderEnabled
-    ? Math.max(6, Math.floor(vb.fallbackIntervalTicks ?? 14))
-    : 14;
+  // Static loop cadences & particle layer specs (enabled flags are read live from getConfig())
+  const initVb = getConfig()?.visualBorder;
+  const primaryInterval = Math.max(4, Math.floor(initVb?.intervalTicks ?? initVb?.primaryIntervalTicks ?? 20));
+  const primaryLayer = {
+    particleId: initVb?.particleId ?? "ishisp:border_marker",
+    maxParticles: initVb?.primaryMaxParticles ?? 36,
+    spacing: initVb?.primarySpacing ?? 3.0,
+    halfSpan: initVb?.primaryHalfSpan ?? 14,
+    rowOffsets: initVb?.primaryRowOffsets ?? [0.5, 2.8, 5.1],
+  };
+  const fallbackBorderEnabled = Boolean(initVb?.dualFallbackEnabled === true);
+  const fallbackInterval = Math.max(6, Math.floor(initVb?.fallbackIntervalTicks ?? 14));
   const fallbackLayer = fallbackBorderEnabled
     ? {
-        particleId: vb.fallbackParticleId ?? "minecraft:rising_border_dust_particle",
-        maxParticles: vb.fallbackMaxParticles ?? 16,
-        spacing: vb.fallbackSpacing ?? 4.0,
-        halfSpan: vb.fallbackHalfSpan ?? 12,
-        rowOffsets: vb.fallbackRowOffsets ?? [1.0, 3.5],
+        particleId: initVb?.fallbackParticleId ?? "minecraft:rising_border_dust_particle",
+        maxParticles: initVb?.fallbackMaxParticles ?? 16,
+        spacing: initVb?.fallbackSpacing ?? 4.0,
+        halfSpan: initVb?.fallbackHalfSpan ?? 12,
+        rowOffsets: initVb?.fallbackRowOffsets ?? [1.0, 3.5],
       }
     : null;
 
-  const hostileSweepEnabled = Boolean(config?.hostileMobs?.enabled);
-  const sweepInterval = hostileSweepEnabled
-    ? Math.max(10, Math.floor(config.hostileMobs.sweepIntervalTicks ?? 40))
-    : 40;
-  const sweepRadius = hostileSweepEnabled
-    ? Math.max(8, Number(config.hostileMobs.sweepRadius) || 64)
-    : 64;
-  const preserveNamedMobs = Boolean(config?.hostileMobs?.preserveNamedMobs);
+  const initHostile = getConfig()?.hostileMobs;
+  const sweepInterval = Math.max(10, Math.floor(initHostile?.sweepIntervalTicks ?? 40));
 
   /** @type {number | null} */
   let playerPollIntervalId = null;
@@ -716,7 +796,7 @@ export function registerWorldLoops(stateStore, config) {
     stateStore.insideSpawnPlayerIds.clear();
     stateStore.activeZonePlayerIds.clear();
     stateStore.nearBorderPlayerIds.clear();
-    stopBuffLoopIfEmpty();
+    stopBuffLoopIfEmpty(true);
     playerPollIntervalId = clearHandle(playerPollIntervalId);
     primaryBorderIntervalId = clearHandle(primaryBorderIntervalId);
     fallbackBorderIntervalId = clearHandle(fallbackBorderIntervalId);
@@ -738,6 +818,8 @@ export function registerWorldLoops(stateStore, config) {
           return;
         }
 
+        const liveConfig = getConfig();
+        const borderViewDistance = getBorderViewDistance(liveConfig);
         const nowTick = system.currentTick;
 
         for (let i = 0; i < players.length; i++) {
@@ -750,15 +832,19 @@ export function registerWorldLoops(stateStore, config) {
             const playerId = player.id;
             const dimId = player.dimension.id;
             const loc = player.location;
-            const zone = evaluateWorldPosition(dimId, loc, config);
+            const zone = evaluateWorldPosition(dimId, loc, liveConfig);
             const pending = stateStore.isTransferPending(player);
 
             if (pending) {
               continue;
             }
 
-            syncNearBorderState(stateStore, playerId, zone, borderViewDistance);
-            reconcilePlayerAdventureMode(player, stateStore, config, { insideZone: zone.inside });
+            if (liveConfig?.visualBorder?.enabled) {
+              syncNearBorderState(stateStore, playerId, zone, borderViewDistance);
+            } else {
+              stateStore.nearBorderPlayerIds.delete(playerId);
+            }
+            reconcilePlayerAdventureMode(player, stateStore, liveConfig, { insideZone: zone.inside });
 
             const prev = stateStore.zoneState.get(playerId);
             const sameDim = Boolean(prev && prev.dimId === dimId);
@@ -777,10 +863,10 @@ export function registerWorldLoops(stateStore, config) {
               }
             } else if (zone.inside) {
               stateStore.activeZonePlayerIds.add(playerId);
-              // Keep demand-driven membership in sync if a player toggles exemption while inside spawn
-              if (isPlayerExempt(player)) {
+              // Keep demand-driven membership in sync if a player switches GameMode while inside spawn
+              if (!isPlayerBuffEligible(player)) {
                 trackPlayerLeaveSpawn(playerId);
-              } else if (!stateStore.insideSpawnPlayerIds.has(playerId)) {
+              } else if (liveConfig?.buffs?.enabled && !stateStore.insideSpawnPlayerIds.has(playerId)) {
                 trackPlayerEnterSpawn(player, nowTick);
               }
             } else {
@@ -797,7 +883,7 @@ export function registerWorldLoops(stateStore, config) {
 
             stateStore.setZoneState(playerId, dimId, zone.inside);
 
-            updatePlayerActionbar(player, stateStore, config, {
+            updatePlayerActionbar(player, stateStore, liveConfig, {
               dimId,
               inZone: zone.inside,
               justEntered,
@@ -813,23 +899,24 @@ export function registerWorldLoops(stateStore, config) {
       }, PLAYER_TICK_INTERVAL);
     }
 
-    // 6. Calm visual border wall (O(1) early-exit when no player is within viewDistance)
-    if (primaryBorderEnabled && primaryLayer && primaryBorderIntervalId === null) {
+    // 6. Calm visual border wall (O(1) early-exit when disabled or no player is within viewDistance)
+    if (primaryBorderIntervalId === null) {
       primaryBorderIntervalId = system.runInterval(() => {
-        emitBorderWallPulse(stateStore, config, primaryLayer);
+        emitBorderWallPulse(stateStore, getConfig(), primaryLayer);
       }, primaryInterval);
     }
 
     if (fallbackBorderEnabled && fallbackLayer && fallbackBorderIntervalId === null) {
       fallbackBorderIntervalId = system.runInterval(() => {
-        emitBorderWallPulse(stateStore, config, fallbackLayer);
+        emitBorderWallPulse(stateStore, getConfig(), fallbackLayer);
       }, fallbackInterval);
     }
 
     // 7. TPS-safe hostile mob walk-in sweep with zero-miss player clustering
-    if (hostileSweepEnabled && hostileSweepIntervalId === null) {
+    if (hostileSweepIntervalId === null) {
       hostileSweepIntervalId = system.runInterval(() => {
-        if (stateStore.activeZonePlayerIds.size === 0) {
+        const liveConfig = getConfig();
+        if (!liveConfig?.hostileMobs?.enabled || stateStore.activeZonePlayerIds.size === 0) {
           return;
         }
 
@@ -844,6 +931,9 @@ export function registerWorldLoops(stateStore, config) {
           return;
         }
 
+        const sweepRadius = Math.max(8, Number(liveConfig.hostileMobs.sweepRadius) || 64);
+        const preserveNamedMobs = Boolean(liveConfig.hostileMobs.preserveNamedMobs);
+
         const eligiblePlayers = [];
         for (let i = 0; i < players.length; i++) {
           const player = players[i];
@@ -854,7 +944,7 @@ export function registerWorldLoops(stateStore, config) {
             const dim = player.dimension;
             const dimId = dim.id;
             const loc = player.location;
-            const zone = evaluateWorldPosition(dimId, loc, config);
+            const zone = evaluateWorldPosition(dimId, loc, liveConfig);
             if (!zone.enabled || zone.distance > zone.radius + sweepRadius) {
               continue;
             }
@@ -891,7 +981,7 @@ export function registerWorldLoops(stateStore, config) {
               if (!isRemovableHostileMob(mob, preserveNamedMobs)) {
                 continue;
               }
-              if (evaluateWorldPosition(dimId, mob.location, config).inside) {
+              if (evaluateWorldPosition(dimId, mob.location, liveConfig).inside) {
                 try {
                   mob.remove();
                 } catch {
