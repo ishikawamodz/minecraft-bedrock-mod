@@ -3,7 +3,7 @@
  * safe cross-dimension teleportation, and online/offline home import helpers.
  */
 
-import { system, world } from "@minecraft/server";
+import { world } from "@minecraft/server";
 import {
   PREFIX,
   PROP_CONFIG_V1,
@@ -74,9 +74,9 @@ export class EssentialsStateStore {
   constructor() {
     this.config = createDefaultConfig();
     /** @type {Record<string, Record<string, { x: number, y: number, z: number, dimensionId: string }>>} */
-    this.pendingImports = {};
+    this.pendingImports = Object.create(null);
     this.tprState = createTprState();
-    this.tpsTracker = new TpsTracker(100);
+    this.tpsTracker = new TpsTracker();
     /** @type {Map<string, { x: number, y: number, z: number, dimensionId: string }>} */
     this.backLocations = new Map();
     /** @type {Map<string, number>} */
@@ -119,6 +119,8 @@ export class EssentialsStateStore {
 
   /**
    * Persists current pending imports buffer to `ishies:imported_homes_v1`.
+   *
+   * @returns {boolean}
    */
   savePendingImportsToWorld() {
     try {
@@ -127,8 +129,9 @@ export class EssentialsStateStore {
       } else {
         world.setDynamicProperty(PROP_IMPORTED_HOMES_V1, serializePendingImports(this.pendingImports));
       }
+      return true;
     } catch {
-      // Best-effort persistence
+      return false;
     }
   }
 
@@ -413,8 +416,12 @@ export class EssentialsStateStore {
       };
     }
 
+    const previousPending = this.pendingImports;
     this.pendingImports = staged.pendingMap;
-    this.savePendingImportsToWorld();
+    if (!this.savePendingImportsToWorld()) {
+      this.pendingImports = previousPending;
+      return { ok: false, reason: "Failed to persist staged import." };
+    }
     return { ok: true, mode: "staged", playerName: playerKey, homeName, home: cleanLoc };
   }
 

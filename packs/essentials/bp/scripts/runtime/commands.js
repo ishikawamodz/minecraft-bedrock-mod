@@ -32,6 +32,7 @@ import {
   countActiveRequests,
   createRequest,
   denyRequest,
+  getIncomingRequests,
 } from "../logic/tprLogic.js";
 import { formatCoords, safeSendMessage } from "./stateStore.js";
 
@@ -137,7 +138,7 @@ function handleHomeCommand(origin, stateStore, rawAction, rawName) {
         message: `${PREFIX} \u00a77You have no homes set. Use \u00a7a/home set [name]\u00a77.`,
       };
     }
-    const items = homes.map((h) => `\u00a7f${h.name} \u00a77(${Math.floor(h.x)}, ${Math.floor(h.y)}, ${Math.floor(h.z)})`);
+    const items = homes.map((h) => `\u00a7f${h.name} \u00a77[${formatCoords(h)}\u00a77]`);
     return {
       status: CustomCommandStatus.Success,
       message: `${PREFIX} \u00a7bHomes (${homes.length}/${stateStore.config.maxHomes}): ${items.join("\u00a77, ")}`,
@@ -362,11 +363,19 @@ function handleTpAcceptCommand(origin, stateStore, rawRequester) {
 
   let requestedId = null;
   if (typeof rawRequester === "string" && rawRequester.trim().length > 0) {
-    const lookup = resolveOnlinePlayer(rawRequester, world.getAllPlayers(), target.name);
+    const incomingRequesters = getIncomingRequests(
+      stateStore.tprState,
+      target.id,
+      system.currentTick,
+    ).map((r) => ({ id: r.requesterId, name: r.requesterName }));
+    const lookup = resolveOnlinePlayer(rawRequester, incomingRequesters, target.name);
     if (!lookup.ok) {
       return {
         status: CustomCommandStatus.Failure,
-        message: formatLookupFailure(lookup, rawRequester),
+        message:
+          lookup.reason === "not_found"
+            ? `${PREFIX} \u00a7cNo pending teleport request from "${rawRequester}".`
+            : formatLookupFailure(lookup, rawRequester),
       };
     }
     requestedId = lookup.player.id;
@@ -421,11 +430,19 @@ function handleTpDenyCommand(origin, stateStore, rawRequester) {
 
   let requestedId = null;
   if (typeof rawRequester === "string" && rawRequester.trim().length > 0) {
-    const lookup = resolveOnlinePlayer(rawRequester, world.getAllPlayers(), target.name);
+    const incomingRequesters = getIncomingRequests(
+      stateStore.tprState,
+      target.id,
+      system.currentTick,
+    ).map((r) => ({ id: r.requesterId, name: r.requesterName }));
+    const lookup = resolveOnlinePlayer(rawRequester, incomingRequesters, target.name);
     if (!lookup.ok) {
       return {
         status: CustomCommandStatus.Failure,
-        message: formatLookupFailure(lookup, rawRequester),
+        message:
+          lookup.reason === "not_found"
+            ? `${PREFIX} \u00a7cNo pending teleport request from "${rawRequester}".`
+            : formatLookupFailure(lookup, rawRequester),
       };
     }
     requestedId = lookup.player.id;
@@ -580,6 +597,13 @@ function handleDeathCoordsCommand(origin, stateStore) {
   if (!check.ok) return check.result;
   const player = check.player;
 
+  if (!stateStore.config.deathCoordsEnabled) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cDeath coordinates are currently disabled.`,
+    };
+  }
+
   const lastDeath = stateStore.readPlayerLastDeath(player);
   if (!lastDeath) {
     return {
@@ -617,11 +641,19 @@ function handleDeathChestCommand(origin, stateStore, rawEnabled) {
     stateStore.writePlayerPrefs(player, latest);
   });
 
+  let message;
+  if (nextVal) {
+    message = `${PREFIX} \u00a7aPersonal death chests are now \u00a7fENABLED\u00a7a.`;
+    if (!stateStore.config.deathChestEnabled) {
+      message += " \u00a77(Note: server-wide death chests are currently \u00a7cOFF\u00a77.)";
+    }
+  } else {
+    message = `${PREFIX} \u00a7ePersonal death chests are now \u00a7fDISABLED\u00a7e.`;
+  }
+
   return {
     status: CustomCommandStatus.Success,
-    message: nextVal
-      ? `${PREFIX} \u00a7aPersonal death chests are now \u00a7fENABLED\u00a7a.`
-      : `${PREFIX} \u00a7ePersonal death chests are now \u00a7fDISABLED\u00a7e.`,
+    message,
   };
 }
 
@@ -697,9 +729,9 @@ function handleImportHomeCommand(origin, stateStore, playerName, homeName, x, y,
   }
 
   const cleanLoc = sanitizeLocation({
-    x: Number(x),
-    y: Number(y),
-    z: Number(z),
+    x,
+    y,
+    z,
     dimensionId: dimension !== undefined ? String(dimension) : undefined,
   });
   if (!cleanLoc) {
@@ -729,6 +761,13 @@ function handleImportHomeCommand(origin, stateStore, playerName, homeName, x, y,
           `${PREFIX} \u00a7a${verb} \u00a7f${res.playerName}\u00a7a: \u00a7e${res.homeName} \u00a7aat ${formatCoords(res.home)}\u00a7a.`,
         );
       }
+    } else if (!res.ok) {
+      console.warn(`[Essentials] Import failed: ${res.reason}`);
+    } else {
+      const verb = res.mode === "online" ? "Imported directly to" : "Staged for offline player";
+      console.info(
+        `[Essentials] ${verb} ${res.playerName}: ${res.homeName} at ${Math.floor(res.home.x)}, ${Math.floor(res.home.y)}, ${Math.floor(res.home.z)} (${res.home.dimensionId}).`,
+      );
     }
   });
 

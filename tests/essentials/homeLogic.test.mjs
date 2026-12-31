@@ -17,6 +17,8 @@ import {
   mergeImportedHomes,
   normalizeDimensionId,
   normalizeHomeName,
+  normalizePlayerKey,
+  sanitizeLocation,
   serializeHomes,
   serializeLocation,
   serializePendingImports,
@@ -33,6 +35,47 @@ describe("essentials/homeLogic", () => {
     assert.equal(normalizeHomeName("a".repeat(25)), null);
     assert.equal(normalizeHomeName("bad name"), null);
     assert.equal(normalizeHomeName("bad!name"), null);
+  });
+
+  it("rejects reserved prototype keys as home names and player keys and returns null-prototype maps", () => {
+    for (const badKey of ["__proto__", "constructor", "prototype", "CONSTRUCTOR", "  __PROTO__ "]) {
+      assert.equal(normalizeHomeName(badKey), null);
+      assert.equal(normalizePlayerKey(badKey), null);
+      assert.equal(
+        setHome(Object.create(null), badKey, { x: 1, y: 64, z: 1, dimensionId: OVERWORLD_ID }, 5).ok,
+        false,
+      );
+      assert.equal(
+        stageImportedHome(Object.create(null), badKey, "base", { x: 1, y: 64, z: 1, dimensionId: OVERWORLD_ID }).ok,
+        false,
+      );
+      assert.equal(
+        stageImportedHome(Object.create(null), "Steve", badKey, { x: 1, y: 64, z: 1, dimensionId: OVERWORLD_ID }).ok,
+        false,
+      );
+    }
+
+    const res = setHome(Object.create(null), "base", { x: 1, y: 64, z: 1, dimensionId: OVERWORLD_ID }, 5);
+    assert.equal(res.ok, true);
+    assert.equal(Object.getPrototypeOf(res.homes), null);
+    assert.equal(Object.getPrototypeOf(deserializeHomes("not-json")), null);
+    assert.equal(Object.getPrototypeOf(deserializePendingImports("not-json")), null);
+  });
+
+  it("rejects null, undefined, boolean, and empty/whitespace coordinates in sanitizeLocation", () => {
+    assert.equal(sanitizeLocation({ x: null, y: 64, z: 0, dimensionId: OVERWORLD_ID }), null);
+    assert.equal(sanitizeLocation({ x: 0, y: undefined, z: 0, dimensionId: OVERWORLD_ID }), null);
+    assert.equal(sanitizeLocation({ x: "", y: 64, z: 0, dimensionId: OVERWORLD_ID }), null);
+    assert.equal(sanitizeLocation({ x: "   ", y: 64, z: 0, dimensionId: OVERWORLD_ID }), null);
+    assert.equal(sanitizeLocation({ x: false, y: 64, z: 0, dimensionId: OVERWORLD_ID }), null);
+    assert.equal(sanitizeLocation({ x: 0, y: true, z: 0, dimensionId: OVERWORLD_ID }), null);
+    assert.equal(sanitizeLocation({ x: 0, y: 64, z: [], dimensionId: OVERWORLD_ID }), null);
+    assert.deepEqual(sanitizeLocation({ x: "12.5", y: 64, z: "-3.25", dimensionId: OVERWORLD_ID }), {
+      x: 12.5,
+      y: 64,
+      z: -3.25,
+      dimensionId: OVERWORLD_ID,
+    });
   });
 
   it("normalizes dimensions across canonical IDs and shorthands", () => {
@@ -93,7 +136,7 @@ describe("essentials/homeLogic", () => {
 
     const decoded = deserializeHomes(encoded);
     assert.deepEqual(decoded, homes);
-    assert.deepEqual(deserializeHomes("not-json"), {});
+    assert.deepEqual(Object.keys(deserializeHomes("not-json")), []);
   });
 
   it("round-trips single locations for last_death_v1", () => {

@@ -32,10 +32,11 @@ world.afterEvents.worldLoad.subscribe(() => {
 
   stateStore.loadFromWorld();
 
-  // Rolling TPS / MSPT ring buffer (1-tick timestamp sample)
+  // Rolling TPS / MSPT ring buffer (1 Hz / 20-tick interval sample)
+  stateStore.tpsTracker.recordSample(system.currentTick, Date.now());
   system.runInterval(() => {
-    stateStore.tpsTracker.recordTick(Date.now());
-  }, 1);
+    stateStore.tpsTracker.recordSample(system.currentTick, Date.now());
+  }, 20);
 
   // Periodic TPR timeout sweep (O(1) skip when queue is empty)
   system.runInterval(() => {
@@ -104,9 +105,9 @@ world.afterEvents.worldLoad.subscribe(() => {
       stateStore.importHomeForPlayer({
         playerName: String(payload.player ?? ""),
         homeName: String(payload.name ?? ""),
-        x: Number(payload.x),
-        y: Number(payload.y),
-        z: Number(payload.z),
+        x: payload.x,
+        y: payload.y,
+        z: payload.z,
         dimension: payload.dimension !== undefined ? String(payload.dimension) : undefined,
       });
     },

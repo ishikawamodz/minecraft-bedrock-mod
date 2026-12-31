@@ -1,38 +1,44 @@
 /**
- * Ring-buffer TPS and MSPT tracker computing rolling 20-tick and 100-tick
- * server performance metrics (TPS clamped to [0.0, 20.0]).
+ * Compact 1 Hz (20-tick interval) ring-buffer TPS and MSPT tracker computing
+ * rolling 20-tick (1-step) and 100-tick (5-step) server performance metrics
+ * from real `(tick, nowMs)` deltas (TPS clamped to [0.0, 20.0]).
  *
  * Pure ESM module (zero @minecraft/server imports).
  */
 
 export const MAX_TPS = 20.0;
 export const NOMINAL_MSPT = 50.0;
+export const DEFAULT_SAMPLE_STEPS = 5;
 
 /**
- * Rolling tick timestamp ring buffer.
+ * Rolling `(tick, nowMs)` ring buffer (default capacity: 6 samples = 5 x 20-tick steps).
  */
 export class TpsTracker {
   /**
-   * @param {number} [maxIntervals=100]
+   * @param {number} [maxSteps=5]
    */
-  constructor(maxIntervals = 100) {
-    this.capacity = Math.max(21, Math.trunc(maxIntervals) + 1);
+  constructor(maxSteps = DEFAULT_SAMPLE_STEPS) {
+    this.capacity = Math.max(2, Math.trunc(maxSteps) + 1);
     /** @type {number[]} */
-    this.ring = new Array(this.capacity).fill(0);
+    this.tickRing = new Array(this.capacity).fill(0);
+    /** @type {number[]} */
+    this.msRing = new Array(this.capacity).fill(0);
     this.head = 0;
     this.count = 0;
   }
 
   /**
-   * Records a tick timestamp in milliseconds.
+   * Records a `(tick, nowMs)` sample (typically called every 20 ticks).
    *
+   * @param {number} tick
    * @param {number} nowMs
    */
-  recordTick(nowMs) {
-    if (!Number.isFinite(nowMs)) {
+  recordSample(tick, nowMs) {
+    if (!Number.isFinite(tick) || !Number.isFinite(nowMs)) {
       return;
     }
-    this.ring[this.head] = nowMs;
+    this.tickRing[this.head] = tick;
+    this.msRing[this.head] = nowMs;
     this.head = (this.head + 1) % this.capacity;
     if (this.count < this.capacity) {
       this.count += 1;
@@ -40,52 +46,88 @@ export class TpsTracker {
   }
 
   /**
-   * Reads the timestamp `ago` ticks back (`0` = most recent recorded tick).
+   * Compatibility helper: accepts `(tick, nowMs)` or a single `(nowMs)` timestamp
+   * (synthesizing +1 tick when called with one argument).
+   *
+   * @param {number} tickOrMs
+   * @param {number} [maybeNowMs]
+   */
+  recordTick(tickOrMs, maybeNowMs) {
+    if (maybeNowMs !== undefined) {
+      this.recordSample(tickOrMs, maybeNowMs);
+      return;
+    }
+    const nextTick = this.count === 0 ? 0 : this.getTickSample(0) + 1;
+    this.recordSample(nextTick, tickOrMs);
+  }
+
+  /**
+   * Reads the tick value `ago` samples back (`0` = most recent recorded sample).
    *
    * @param {number} ago
    * @returns {number}
    */
-  getSample(ago) {
+  getTickSample(ago) {
     const idx = (this.head - 1 - ago + this.capacity * 2) % this.capacity;
-    return this.ring[idx];
+    return this.tickRing[idx];
   }
 
   /**
-   * Computes rolling TPS and average MSPT over up to `windowIntervals` ticks.
+   * Reads the timestamp (ms) `ago` samples back (`0` = most recent recorded sample).
    *
-   * @param {number} windowIntervals
-   * @returns {{ tps: number, mspt: number, intervals: number }}
+   * @param {number} ago
+   * @returns {number}
    */
-  computeWindow(windowIntervals) {
+  getMsSample(ago) {
+    const idx = (this.head - 1 - ago + this.capacity * 2) % this.capacity;
+    return this.msRing[idx];
+  }
+
+  /**
+   * Computes rolling TPS and average MSPT over up to `windowSteps` intervals
+   * using real `(newestTick - oldestTick)` and `(newestMs - oldestMs)` deltas.
+   *
+   * @param {number} windowSteps
+   * @returns {{ tps: number, mspt: number, steps: number, ticks: number }}
+   */
+  computeWindow(windowSteps) {
     const available = Math.max(0, this.count - 1);
-    const intervals = Math.min(available, Math.max(1, Math.trunc(windowIntervals)));
-    if (intervals <= 0) {
-      return { tps: MAX_TPS, mspt: NOMINAL_MSPT, intervals: 0 };
+    const steps = Math.min(available, Math.max(1, Math.trunc(windowSteps)));
+    if (steps <= 0) {
+      return { tps: MAX_TPS, mspt: NOMINAL_MSPT, steps: 0, ticks: 0 };
     }
 
-    const newest = this.getSample(0);
-    const oldest = this.getSample(intervals);
-    const elapsedMs = newest - oldest;
+    const newestTick = this.getTickSample(0);
+    const oldestTick = this.getTickSample(steps);
+    const newestMs = this.getMsSample(0);
+    const oldestMs = this.getMsSample(steps);
+
+    const deltaTicks = newestTick - oldestTick;
+    const elapsedMs = newestMs - oldestMs;
+
+    if (!Number.isFinite(deltaTicks) || deltaTicks <= 0) {
+      return { tps: MAX_TPS, mspt: NOMINAL_MSPT, steps, ticks: 0 };
+    }
 
     if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) {
-      return { tps: MAX_TPS, mspt: 0.0, intervals };
+      return { tps: MAX_TPS, mspt: 0.0, steps, ticks: deltaTicks };
     }
 
-    const mspt = elapsedMs / intervals;
-    const rawTps = (intervals * 1000) / elapsedMs;
+    const mspt = elapsedMs / deltaTicks;
+    const rawTps = (deltaTicks / elapsedMs) * 1000;
     const tps = Math.max(0.0, Math.min(MAX_TPS, rawTps));
 
-    return { tps, mspt, intervals };
+    return { tps, mspt, steps, ticks: deltaTicks };
   }
 
   /**
-   * Returns rolling 20-tick and 100-tick TPS plus average MSPT (from 20-tick window).
+   * Returns rolling 20-tick (1-step) and 100-tick (5-step) TPS plus average MSPT.
    *
    * @returns {{ tps20: number, tps100: number, mspt: number, samples: number }}
    */
   getMetrics() {
-    const w20 = this.computeWindow(20);
-    const w100 = this.computeWindow(100);
+    const w20 = this.computeWindow(1);
+    const w100 = this.computeWindow(5);
     return {
       tps20: Math.round(w20.tps * 100) / 100,
       tps100: Math.round(w100.tps * 100) / 100,
