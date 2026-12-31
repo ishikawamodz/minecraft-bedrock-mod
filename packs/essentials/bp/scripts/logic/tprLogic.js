@@ -233,6 +233,90 @@ export function getIncomingRequests(state, targetId, nowTick) {
 }
 
 /**
+ * Returns the list of active outgoing requests initiated by `requesterId`.
+ *
+ * @param {ReturnType<typeof createTprState>} state
+ * @param {string} requesterId
+ * @param {number} nowTick
+ */
+export function getOutgoingRequests(state, requesterId, nowTick) {
+  pruneExpiredRequests(state, nowTick);
+  const outgoing = [];
+  for (const incoming of state.byTarget.values()) {
+    const req = incoming.get(requesterId);
+    if (req) {
+      outgoing.push(req);
+    }
+  }
+  outgoing.sort((a, b) => b.createdTick - a.createdTick);
+  return outgoing;
+}
+
+/**
+ * Parses consolidated `/es:tpr` command arguments.
+ * Checks raw trimmed lowercase `arg1` BEFORE `@`/quote stripping so `/tpr @accept`
+ * still targets a player named `accept`.
+ *
+ * @param {unknown} arg1
+ * @param {unknown} [arg2]
+ * @param {unknown} [arg3]
+ * @param {unknown} [arg4]
+ * @returns {
+ *   | { kind: "accept", query: string }
+ *   | { kind: "deny", query: string }
+ *   | { kind: "cancel" }
+ *   | { kind: "toggle" }
+ *   | { kind: "list" }
+ *   | { kind: "set_enabled", enabled: boolean }
+ *   | { kind: "send", query: string }
+ * }
+ */
+export function parseTprCommandArgs(arg1, arg2, arg3, arg4) {
+  const first = typeof arg1 === "string" ? arg1.trim() : "";
+  const lowerFirst = first.toLowerCase();
+  const trailing = [arg2, arg3, arg4]
+    .map((part) => (typeof part === "string" ? part.trim() : ""))
+    .filter((part) => part.length > 0)
+    .join(" ");
+
+  if (lowerFirst === "accept" || lowerFirst === "a" || lowerFirst === "yes" || lowerFirst === "y") {
+    return { kind: "accept", query: trailing };
+  }
+  if (
+    lowerFirst === "deny" ||
+    lowerFirst === "d" ||
+    lowerFirst === "no" ||
+    lowerFirst === "n" ||
+    lowerFirst === "decline"
+  ) {
+    return { kind: "deny", query: trailing };
+  }
+  if (trailing.length === 0) {
+    if (lowerFirst === "cancel" || lowerFirst === "c") {
+      return { kind: "cancel" };
+    }
+    if (lowerFirst === "toggle") {
+      return { kind: "toggle" };
+    }
+    if (lowerFirst === "list" || lowerFirst === "ls") {
+      return { kind: "list" };
+    }
+    if (lowerFirst === "on" || lowerFirst === "enable") {
+      return { kind: "set_enabled", enabled: true };
+    }
+    if (lowerFirst === "off" || lowerFirst === "disable") {
+      return { kind: "set_enabled", enabled: false };
+    }
+  }
+
+  const query = [arg1, arg2, arg3, arg4]
+    .map((part) => (typeof part === "string" ? part.trim() : ""))
+    .filter((part) => part.length > 0)
+    .join(" ");
+  return { kind: "send", query };
+}
+
+/**
  * Counts all active pending TPR requests across all targets.
  *
  * @param {ReturnType<typeof createTprState>} state

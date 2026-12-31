@@ -33,10 +33,26 @@ import {
   createRequest,
   denyRequest,
   getIncomingRequests,
+  getOutgoingRequests,
+  parseTprCommandArgs,
 } from "../logic/tprLogic.js";
-import { formatCoords, safeSendMessage } from "./stateStore.js";
+import { openEssentialsGui } from "./gui.js";
+import { applyPlayerTpsHudMode, formatCoords, safeSendMessage } from "./stateStore.js";
 
-const HOME_ACTIONS = ["set", "tp", "teleport", "del", "delete", "list"];
+const HOME_ACTIONS = [
+  "set",
+  "tp",
+  "go",
+  "teleport",
+  "del",
+  "delete",
+  "remove",
+  "list",
+  "on",
+  "off",
+];
+
+const TPS_MODES = ["toggle", "actionbar", "subtitle", "off"];
 
 /**
  * Verifies that an admin command origin is either the BDS console/server
@@ -110,7 +126,49 @@ function formatLookupFailure(lookup, rawInput) {
   return `${PREFIX} \u00a7cPlayer "${rawInput}" is not online.`;
 }
 
+function handleGuiCommand(origin, stateStore) {
+  const check = requirePlayer(origin, "/es:gui");
+  if (!check.ok) return check.result;
+  const player = check.player;
+
+  system.run(() => {
+    openEssentialsGui(player, stateStore);
+  });
+
+  return {
+    status: CustomCommandStatus.Success,
+    message: `${PREFIX} \u00a77Close chat to open Essentials menu...`,
+  };
+}
+
 function handleHomeCommand(origin, stateStore, rawAction, rawName) {
+  const trimmedAction =
+    rawAction === undefined || rawAction === null ? "" : String(rawAction).trim().toLowerCase();
+  const action = trimmedAction.length === 0 ? "list" : trimmedAction;
+
+  if (!HOME_ACTIONS.includes(action)) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cUnknown home action. Use: set, tp, go, del, remove, list, on, off.`,
+    };
+  }
+
+  if (action === "on" || action === "off") {
+    const auth = requireOperatorOrServer(origin);
+    if (!auth.ok) return auth.result;
+    const enabled = action === "on";
+    system.run(() => {
+      stateStore.config.homesEnabled = enabled;
+      stateStore.saveConfigToWorld();
+    });
+    return {
+      status: CustomCommandStatus.Success,
+      message: enabled
+        ? `${PREFIX} \u00a7aHomes are now \u00a7fENABLED\u00a7a.`
+        : `${PREFIX} \u00a7eHomes are now \u00a7fDISABLED\u00a7e.`,
+    };
+  }
+
   const check = requirePlayer(origin, "/es:home");
   if (!check.ok) return check.result;
   const player = check.player;
@@ -119,14 +177,6 @@ function handleHomeCommand(origin, stateStore, rawAction, rawName) {
     return {
       status: CustomCommandStatus.Failure,
       message: `${PREFIX} \u00a7cHomes are currently disabled.`,
-    };
-  }
-
-  const action = String(rawAction ?? "").trim().toLowerCase();
-  if (!HOME_ACTIONS.includes(action)) {
-    return {
-      status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7cUnknown home action. Use: set, tp, del, list.`,
     };
   }
 
@@ -197,7 +247,7 @@ function handleHomeCommand(origin, stateStore, rawAction, rawName) {
     return { status: CustomCommandStatus.Success };
   }
 
-  if (action === "del" || action === "delete") {
+  if (action === "del" || action === "delete" || action === "remove") {
     const currentHomes = stateStore.readPlayerHomes(player);
     const preview = deleteHome(currentHomes, normalizedName);
     if (!preview.ok) {
@@ -221,7 +271,7 @@ function handleHomeCommand(origin, stateStore, rawAction, rawName) {
     return { status: CustomCommandStatus.Success };
   }
 
-  // tp / teleport
+  // tp / go / teleport
   const remaining = stateStore.getCooldownRemainingSec(
     stateStore.homeCooldownUntilTick,
     player.id,
@@ -274,86 +324,7 @@ function handleHomeCommand(origin, stateStore, rawAction, rawName) {
   return { status: CustomCommandStatus.Success };
 }
 
-function handleTprCommand(origin, stateStore, rawTarget) {
-  const check = requirePlayer(origin, "/es:tpr");
-  if (!check.ok) return check.result;
-  const requester = check.player;
-
-  if (!stateStore.config.tprEnabled) {
-    return {
-      status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7cTeleport requests are currently disabled.`,
-    };
-  }
-
-  const players = world.getAllPlayers();
-  const lookup = resolveOnlinePlayer(rawTarget, players, requester.name);
-  if (!lookup.ok) {
-    return {
-      status: CustomCommandStatus.Failure,
-      message: formatLookupFailure(lookup, String(rawTarget ?? "")),
-    };
-  }
-
-  const target = lookup.player;
-  const targetPrefs = stateStore.readPlayerPrefs(target);
-  if (!targetPrefs.tpToggle) {
-    return {
-      status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7c${target.name} has teleport requests disabled.`,
-    };
-  }
-
-  const nowTick = system.currentTick;
-  const created = createRequest(stateStore.tprState, {
-    requesterId: requester.id,
-    requesterName: requester.name,
-    targetId: target.id,
-    targetName: target.name,
-    nowTick,
-    cooldownSec: stateStore.config.tprCooldownSec,
-    timeoutSec: stateStore.config.tprTimeoutSec,
-    targetAcceptsTpr: true,
-  });
-
-  if (!created.ok) {
-    if (created.reason === "duplicate") {
-      return {
-        status: CustomCommandStatus.Failure,
-        message: `${PREFIX} \u00a7eYou already have an active teleport request to \u00a7f${target.name}\u00a7e.`,
-      };
-    }
-    if (created.reason === "cooldown") {
-      return {
-        status: CustomCommandStatus.Failure,
-        message: `${PREFIX} \u00a7ePlease wait \u00a76${created.remainingSec}s \u00a7ebefore sending another request.`,
-      };
-    }
-    return {
-      status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7cCould not create teleport request.`,
-    };
-  }
-
-  const timeoutSec = stateStore.config.tprTimeoutSec;
-  system.run(() => {
-    safeSendMessage(
-      target,
-      `${PREFIX} \u00a7b${requester.name} \u00a77wants to teleport to you. Use \u00a7a/tpaccept \u00a77or \u00a7c/tpdeny \u00a77(${timeoutSec}s).`,
-    );
-  });
-
-  return {
-    status: CustomCommandStatus.Success,
-    message: `${PREFIX} \u00a7aSent teleport request to \u00a7f${target.name} \u00a77(expires in ${timeoutSec}s).`,
-  };
-}
-
-function handleTpAcceptCommand(origin, stateStore, rawRequester) {
-  const check = requirePlayer(origin, "/es:tpaccept");
-  if (!check.ok) return check.result;
-  const target = check.player;
-
+function handleTprAccept(target, stateStore, rawRequester) {
   if (!stateStore.config.tprEnabled) {
     return {
       status: CustomCommandStatus.Failure,
@@ -416,18 +387,17 @@ function handleTpAcceptCommand(origin, stateStore, rawRequester) {
       safeSendMessage(requester, `${PREFIX} \u00a7cTeleport failed: ${tp.reason}`);
       return;
     }
-    safeSendMessage(target, `${PREFIX} \u00a7aAccepted teleport request from \u00a7f${requester.name}\u00a7a.`);
+    safeSendMessage(
+      target,
+      `${PREFIX} \u00a7aAccepted teleport request from \u00a7f${requester.name}\u00a7a.`,
+    );
     safeSendMessage(requester, `${PREFIX} \u00a7aTeleported to \u00a7f${target.name}\u00a7a.`);
   });
 
   return { status: CustomCommandStatus.Success };
 }
 
-function handleTpDenyCommand(origin, stateStore, rawRequester) {
-  const check = requirePlayer(origin, "/es:tpdeny");
-  if (!check.ok) return check.result;
-  const target = check.player;
-
+function handleTprDeny(target, stateStore, rawRequester) {
   let requestedId = null;
   if (typeof rawRequester === "string" && rawRequester.trim().length > 0) {
     const incomingRequesters = getIncomingRequests(
@@ -478,11 +448,7 @@ function handleTpDenyCommand(origin, stateStore, rawRequester) {
   };
 }
 
-function handleTpCancelCommand(origin, stateStore) {
-  const check = requirePlayer(origin, "/es:tpcancel");
-  if (!check.ok) return check.result;
-  const requester = check.player;
-
+function handleTprCancel(requester, stateStore) {
   const res = cancelRequest(stateStore.tprState, {
     requesterId: requester.id,
     nowTick: system.currentTick,
@@ -511,11 +477,7 @@ function handleTpCancelCommand(origin, stateStore) {
   };
 }
 
-function handleTpToggleCommand(origin, stateStore) {
-  const check = requirePlayer(origin, "/es:tptoggle");
-  if (!check.ok) return check.result;
-  const player = check.player;
-
+function handleTprToggle(player, stateStore) {
   const prefs = stateStore.readPlayerPrefs(player);
   const nextVal = !prefs.tpToggle;
 
@@ -534,7 +496,145 @@ function handleTpToggleCommand(origin, stateStore) {
   };
 }
 
-function handleBackCommand(origin, stateStore) {
+function handleTprList(player, stateStore) {
+  const nowTick = system.currentTick;
+  const incoming = getIncomingRequests(stateStore.tprState, player.id, nowTick);
+  const outgoing = getOutgoingRequests(stateStore.tprState, player.id, nowTick);
+  const inText = incoming.length > 0 ? incoming.map((r) => r.requesterName).join(", ") : "none";
+  const outText = outgoing.length > 0 ? outgoing.map((r) => r.targetName).join(", ") : "none";
+  return {
+    status: CustomCommandStatus.Success,
+    message: `${PREFIX} \u00a7bPending TPR \u00a77| Incoming: \u00a7f${inText} \u00a77| Outgoing: \u00a7f${outText}`,
+  };
+}
+
+function handleTprCommand(origin, stateStore, arg1, arg2, arg3, arg4) {
+  const parsed = parseTprCommandArgs(arg1, arg2, arg3, arg4);
+
+  if (parsed.kind === "set_enabled") {
+    const auth = requireOperatorOrServer(origin);
+    if (!auth.ok) return auth.result;
+    const enabled = parsed.enabled;
+    system.run(() => {
+      stateStore.config.tprEnabled = enabled;
+      stateStore.saveConfigToWorld();
+    });
+    return {
+      status: CustomCommandStatus.Success,
+      message: enabled
+        ? `${PREFIX} \u00a7aTeleport requests are now \u00a7fENABLED\u00a7a.`
+        : `${PREFIX} \u00a7eTeleport requests are now \u00a7fDISABLED\u00a7e.`,
+    };
+  }
+
+  const check = requirePlayer(origin, "/es:tpr");
+  if (!check.ok) return check.result;
+  const player = check.player;
+
+  if (parsed.kind === "accept") {
+    return handleTprAccept(player, stateStore, parsed.query);
+  }
+  if (parsed.kind === "deny") {
+    return handleTprDeny(player, stateStore, parsed.query);
+  }
+  if (parsed.kind === "cancel") {
+    return handleTprCancel(player, stateStore);
+  }
+  if (parsed.kind === "toggle") {
+    return handleTprToggle(player, stateStore);
+  }
+  if (parsed.kind === "list") {
+    return handleTprList(player, stateStore);
+  }
+
+  // parsed.kind === "send"
+  if (!stateStore.config.tprEnabled) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cTeleport requests are currently disabled.`,
+    };
+  }
+
+  const players = world.getAllPlayers();
+  const lookup = resolveOnlinePlayer(parsed.query, players, player.name);
+  if (!lookup.ok) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: formatLookupFailure(lookup, parsed.query),
+    };
+  }
+
+  const target = lookup.player;
+  const targetPrefs = stateStore.readPlayerPrefs(target);
+  if (!targetPrefs.tpToggle) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7c${target.name} has teleport requests disabled.`,
+    };
+  }
+
+  const nowTick = system.currentTick;
+  const created = createRequest(stateStore.tprState, {
+    requesterId: player.id,
+    requesterName: player.name,
+    targetId: target.id,
+    targetName: target.name,
+    nowTick,
+    cooldownSec: stateStore.config.tprCooldownSec,
+    timeoutSec: stateStore.config.tprTimeoutSec,
+    targetAcceptsTpr: true,
+  });
+
+  if (!created.ok) {
+    if (created.reason === "duplicate") {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7eYou already have an active teleport request to \u00a7f${target.name}\u00a7e.`,
+      };
+    }
+    if (created.reason === "cooldown") {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7ePlease wait \u00a76${created.remainingSec}s \u00a7ebefore sending another request.`,
+      };
+    }
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cCould not create teleport request.`,
+    };
+  }
+
+  const timeoutSec = stateStore.config.tprTimeoutSec;
+  system.run(() => {
+    safeSendMessage(
+      target,
+      `${PREFIX} \u00a7b${player.name} \u00a77wants to teleport to you. Type \u00a7a/tpr accept \u00a77or \u00a7c/tpr deny \u00a77(${timeoutSec}s).`,
+    );
+  });
+
+  return {
+    status: CustomCommandStatus.Success,
+    message: `${PREFIX} \u00a7aSent teleport request to \u00a7f${target.name} \u00a77(expires in ${timeoutSec}s).`,
+  };
+}
+
+function handleBackCommand(origin, stateStore, rawEnabled) {
+  if (rawEnabled !== undefined && rawEnabled !== null) {
+    const auth = requireOperatorOrServer(origin);
+    if (!auth.ok) return auth.result;
+    const enabled = Boolean(rawEnabled);
+    system.run(() => {
+      stateStore.config.backEnabled = enabled;
+      stateStore.saveConfigToWorld();
+    });
+    return {
+      status: CustomCommandStatus.Success,
+      message: enabled
+        ? `${PREFIX} \u00a7a/back is now \u00a7fENABLED\u00a7a.`
+        : `${PREFIX} \u00a7e/back is now \u00a7fDISABLED\u00a7e.`,
+    };
+  }
+
   const check = requirePlayer(origin, "/es:back");
   if (!check.ok) return check.result;
   const player = check.player;
@@ -542,7 +642,7 @@ function handleBackCommand(origin, stateStore) {
   if (!stateStore.config.backEnabled) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7c/es:back is currently disabled.`,
+      message: `${PREFIX} \u00a7c/back is currently disabled.`,
     };
   }
 
@@ -592,77 +692,104 @@ function handleBackCommand(origin, stateStore) {
   return { status: CustomCommandStatus.Success };
 }
 
-function handleDeathCoordsCommand(origin, stateStore) {
-  const check = requirePlayer(origin, "/es:deathcoords");
-  if (!check.ok) return check.result;
-  const player = check.player;
+function handleDeathCoordsCommand(origin, stateStore, rawEnabled) {
+  const auth = requireOperatorOrServer(origin);
+  if (!auth.ok) return auth.result;
 
-  if (!stateStore.config.deathCoordsEnabled) {
-    return {
-      status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7cDeath coordinates are currently disabled.`,
-    };
-  }
-
-  const lastDeath = stateStore.readPlayerLastDeath(player);
-  if (!lastDeath) {
-    return {
-      status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a77No saved death location found.`,
-    };
-  }
-
-  return {
-    status: CustomCommandStatus.Success,
-    message: `${PREFIX} \u00a7bLast death: ${formatCoords(lastDeath)}`,
-  };
-}
-
-function handleDeathChestCommand(origin, stateStore, rawEnabled) {
-  const check = requirePlayer(origin, "/es:deathchest");
-  if (!check.ok) return check.result;
-  const player = check.player;
-
-  const prefs = stateStore.readPlayerPrefs(player);
   if (rawEnabled === undefined || rawEnabled === null) {
-    const serverState = stateStore.config.deathChestEnabled ? "\u00a7aON" : "\u00a7cOFF";
-    const personalState = prefs.deathChest ? "\u00a7aON" : "\u00a7cOFF";
+    const state = stateStore.config.deathCoordsEnabled ? "\u00a7aON" : "\u00a7cOFF";
     return {
       status: CustomCommandStatus.Success,
-      message: `${PREFIX} \u00a7bDeath Chest: \u00a77Personal ${personalState} \u00a77| Server ${serverState}`,
+      message: `${PREFIX} \u00a7bDeath Coordinates: ${state}`,
     };
   }
 
   const nextVal = Boolean(rawEnabled);
   system.run(() => {
-    if (!player.isValid) return;
-    const latest = stateStore.readPlayerPrefs(player);
-    latest.deathChest = nextVal;
-    stateStore.writePlayerPrefs(player, latest);
+    stateStore.config.deathCoordsEnabled = nextVal;
+    stateStore.saveConfigToWorld();
   });
-
-  let message;
-  if (nextVal) {
-    message = `${PREFIX} \u00a7aPersonal death chests are now \u00a7fENABLED\u00a7a.`;
-    if (!stateStore.config.deathChestEnabled) {
-      message += " \u00a77(Note: server-wide death chests are currently \u00a7cOFF\u00a77.)";
-    }
-  } else {
-    message = `${PREFIX} \u00a7ePersonal death chests are now \u00a7fDISABLED\u00a7e.`;
-  }
 
   return {
     status: CustomCommandStatus.Success,
-    message,
+    message: nextVal
+      ? `${PREFIX} \u00a7aDeath coordinates are now \u00a7fENABLED\u00a7a.`
+      : `${PREFIX} \u00a7eDeath coordinates are now \u00a7fDISABLED\u00a7e.`,
   };
 }
 
-function handleTpsCommand(stateStore) {
-  const m = stateStore.tpsTracker.getMetrics();
-  const color = m.tps20 >= 18 ? "\u00a7a" : m.tps20 >= 14 ? "\u00a7e" : "\u00a7c";
+function handleDeathChestCommand(origin, stateStore, rawEnabled) {
+  const auth = requireOperatorOrServer(origin);
+  if (!auth.ok) return auth.result;
+
+  if (rawEnabled === undefined || rawEnabled === null) {
+    const state = stateStore.config.deathChestEnabled ? "\u00a7aON" : "\u00a7cOFF";
+    return {
+      status: CustomCommandStatus.Success,
+      message: `${PREFIX} \u00a7bDeath Chest: ${state}`,
+    };
+  }
+
+  const nextVal = Boolean(rawEnabled);
+  system.run(() => {
+    stateStore.config.deathChestEnabled = nextVal;
+    stateStore.saveConfigToWorld();
+  });
+
   return {
     status: CustomCommandStatus.Success,
-    message: `${PREFIX} \u00a7bTPS (20t/100t): ${color}${m.tps20.toFixed(1)}\u00a77/\u00a7f${m.tps100.toFixed(1)} \u00a77| \u00a7bMSPT: \u00a7f${m.mspt.toFixed(1)}ms`,
+    message: nextVal
+      ? `${PREFIX} \u00a7aDeath chests are now \u00a7fENABLED\u00a7a.`
+      : `${PREFIX} \u00a7eDeath chests are now \u00a7fDISABLED\u00a7e.`,
+  };
+}
+
+function handleTpsCommand(origin, stateStore, rawMode) {
+  if (origin?.sourceEntity === undefined || origin?.sourceEntity === null) {
+    const m = stateStore.tpsTracker.getMetrics();
+    const color = m.tps20 >= 18 ? "\u00a7a" : m.tps20 >= 14 ? "\u00a7e" : "\u00a7c";
+    return {
+      status: CustomCommandStatus.Success,
+      message: `${PREFIX} \u00a7bTPS (20t/100t): ${color}${m.tps20.toFixed(1)}\u00a77/\u00a7f${m.tps100.toFixed(1)} \u00a77| \u00a7bMSPT: \u00a7f${m.mspt.toFixed(1)}ms`,
+    };
+  }
+
+  const playerCheck = requirePlayer(origin, "/es:tps");
+  if (!playerCheck.ok) return playerCheck.result;
+  const auth = requireOperatorOrServer(origin);
+  if (!auth.ok) return auth.result;
+
+  const player = playerCheck.player;
+  const modeArg =
+    rawMode === undefined || rawMode === null ? "toggle" : String(rawMode).trim().toLowerCase();
+
+  if (!TPS_MODES.includes(modeArg)) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cInvalid TPS HUD mode. Use: toggle, actionbar, subtitle, off.`,
+    };
+  }
+
+  const currentMode = stateStore.tpsHudModeByPlayer.get(player.id) ?? null;
+  let nextMode;
+  if (modeArg === "toggle") {
+    nextMode = currentMode ? null : "actionbar";
+  } else if (modeArg === "off") {
+    nextMode = null;
+  } else {
+    nextMode = modeArg;
+  }
+
+  system.run(() => {
+    applyPlayerTpsHudMode(stateStore, player, nextMode);
+  });
+
+  const m = stateStore.tpsTracker.getMetrics();
+  const color = m.tps20 >= 18 ? "\u00a7a" : m.tps20 >= 14 ? "\u00a7e" : "\u00a7c";
+  const hudState = nextMode ? `\u00a7a${nextMode.toUpperCase()}` : "\u00a7eOFF";
+  return {
+    status: CustomCommandStatus.Success,
+    message: `${PREFIX} \u00a7bLive TPS HUD: ${hudState} \u00a77| TPS: ${color}${m.tps20.toFixed(1)}\u00a77/\u00a7f${m.tps100.toFixed(1)} \u00a77(${m.mspt.toFixed(1)}ms)`,
   };
 }
 
@@ -785,17 +912,30 @@ export function registerEssentialsCommands(startupEvent, stateStore) {
   const opLevel = CommandPermissionLevel.GameDirectors ?? CommandPermissionLevel.Admin;
 
   registry.registerEnum("es:home_action", HOME_ACTIONS);
+  registry.registerEnum("es:tps_mode", TPS_MODES);
   registry.registerEnum("es:config_key", [...CONFIG_KEYS]);
 
   // Player commands (CommandPermissionLevel.Any)
   registry.registerCommand(
     {
-      name: "es:home",
-      description: "Manage or teleport to personal homes (set, tp, del, list)",
+      name: "es:gui",
+      description: "Open the touch-friendly Essentials menu",
       permissionLevel: CommandPermissionLevel.Any,
       cheatsRequired: false,
-      mandatoryParameters: [{ name: "es:home_action", type: CustomCommandParamType.Enum }],
-      optionalParameters: [{ name: "name", type: CustomCommandParamType.String }],
+    },
+    (origin) => handleGuiCommand(origin, stateStore),
+  );
+
+  registry.registerCommand(
+    {
+      name: "es:home",
+      description: "Manage or teleport to personal homes (list, set, tp/go, del/remove, on/off)",
+      permissionLevel: CommandPermissionLevel.Any,
+      cheatsRequired: false,
+      optionalParameters: [
+        { name: "es:home_action", type: CustomCommandParamType.Enum },
+        { name: "name", type: CustomCommandParamType.String },
+      ],
     },
     (origin, action, name) => handleHomeCommand(origin, stateStore, action, name),
   );
@@ -803,81 +943,48 @@ export function registerEssentialsCommands(startupEvent, stateStore) {
   registry.registerCommand(
     {
       name: "es:tpr",
-      description: "Send a teleport request to an online player",
+      description: "Send or manage teleport requests (<player>|accept|deny|cancel|toggle|list|on|off)",
       permissionLevel: CommandPermissionLevel.Any,
       cheatsRequired: false,
-      mandatoryParameters: [{ name: "target", type: CustomCommandParamType.String }],
+      mandatoryParameters: [{ name: "targetOrAction", type: CustomCommandParamType.String }],
+      optionalParameters: [
+        { name: "arg2", type: CustomCommandParamType.String },
+        { name: "arg3", type: CustomCommandParamType.String },
+        { name: "arg4", type: CustomCommandParamType.String },
+      ],
     },
-    (origin, target) => handleTprCommand(origin, stateStore, target),
-  );
-
-  registry.registerCommand(
-    {
-      name: "es:tpaccept",
-      description: "Accept a pending incoming teleport request",
-      permissionLevel: CommandPermissionLevel.Any,
-      cheatsRequired: false,
-      optionalParameters: [{ name: "requester", type: CustomCommandParamType.String }],
-    },
-    (origin, requester) => handleTpAcceptCommand(origin, stateStore, requester),
-  );
-
-  registry.registerCommand(
-    {
-      name: "es:tpdeny",
-      description: "Deny a pending incoming teleport request",
-      permissionLevel: CommandPermissionLevel.Any,
-      cheatsRequired: false,
-      optionalParameters: [{ name: "requester", type: CustomCommandParamType.String }],
-    },
-    (origin, requester) => handleTpDenyCommand(origin, stateStore, requester),
-  );
-
-  registry.registerCommand(
-    {
-      name: "es:tpcancel",
-      description: "Cancel your active outgoing teleport request",
-      permissionLevel: CommandPermissionLevel.Any,
-      cheatsRequired: false,
-    },
-    (origin) => handleTpCancelCommand(origin, stateStore),
-  );
-
-  registry.registerCommand(
-    {
-      name: "es:tptoggle",
-      description: "Toggle incoming teleport requests on or off",
-      permissionLevel: CommandPermissionLevel.Any,
-      cheatsRequired: false,
-    },
-    (origin) => handleTpToggleCommand(origin, stateStore),
+    (origin, arg1, arg2, arg3, arg4) =>
+      handleTprCommand(origin, stateStore, arg1, arg2, arg3, arg4),
   );
 
   registry.registerCommand(
     {
       name: "es:back",
-      description: "Teleport back to your previous location or last death spot",
+      description: "Teleport back to your previous location or toggle /back (Operators)",
       permissionLevel: CommandPermissionLevel.Any,
       cheatsRequired: false,
+      optionalParameters: [{ name: "enabled", type: CustomCommandParamType.Boolean }],
     },
-    (origin) => handleBackCommand(origin, stateStore),
+    (origin, enabled) => handleBackCommand(origin, stateStore, enabled),
   );
 
+  // Operator commands (CommandPermissionLevel.GameDirectors)
   registry.registerCommand(
     {
       name: "es:deathcoords",
-      description: "Display your last saved death coordinates",
-      permissionLevel: CommandPermissionLevel.Any,
+      description: "Check or toggle world-wide death coordinates (Operators)",
+      permissionLevel: opLevel,
       cheatsRequired: false,
+      optionalParameters: [{ name: "enabled", type: CustomCommandParamType.Boolean }],
     },
-    (origin) => handleDeathCoordsCommand(origin, stateStore),
+    (origin, enabled) => handleDeathCoordsCommand(origin, stateStore, enabled),
   );
 
   registry.registerCommand(
     {
       name: "es:deathchest",
-      description: "Check or toggle your personal death chest preference",
-      permissionLevel: CommandPermissionLevel.Any,
+      description: "Check or toggle world-wide death chests (Operators)",
+      permissionLevel: opLevel,
       cheatsRequired: false,
       optionalParameters: [{ name: "enabled", type: CustomCommandParamType.Boolean }],
     },
@@ -887,14 +994,14 @@ export function registerEssentialsCommands(startupEvent, stateStore) {
   registry.registerCommand(
     {
       name: "es:tps",
-      description: "Show rolling server TPS (20t/100t) and average MSPT",
-      permissionLevel: CommandPermissionLevel.Any,
+      description: "Toggle live 1 Hz TPS/MSPT HUD (toggle, actionbar, subtitle, off) (Operators)",
+      permissionLevel: opLevel,
       cheatsRequired: false,
+      optionalParameters: [{ name: "es:tps_mode", type: CustomCommandParamType.Enum }],
     },
-    () => handleTpsCommand(stateStore),
+    (origin, mode) => handleTpsCommand(origin, stateStore, mode),
   );
 
-  // Operator commands (CommandPermissionLevel.GameDirectors)
   registry.registerCommand(
     {
       name: "es:status",
