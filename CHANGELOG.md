@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **`essentials` (`1.0.0`, `essentials-v1.0.0.mcpack`) - Pack #11:** Standalone pure-BP no-cheats BDS `26.70` & Realm essentials pack (`es:` command namespace, `ishies:` DynamicProperties, `@minecraft/server` `"2.6.0"`):
+  - **Homes & Offline Migration:** `/es:home <set|tp|teleport|del|delete|list> [name]` (validated `^[a-z0-9_-]{1,24}$`, default `"home"`, cross-dimension Overworld/Nether/The End, compact `ishies:homes_v1` codec, configurable `maxHomes` & cooldown), Operator `/es:importhome <playerName> <homeName> <x> <y> <z> [dimension]` (online direct merge + offline staging in `ishies:imported_homes_v1` auto-claimed on `playerSpawn`), and generic `ishies:import_home` ScriptEvent channel.
+  - **Teleport Requests & `/es:back`:** `/es:tpr <target>` (quote/`@`-normalized `resolveOnlinePlayer` with exact -> case-insensitive -> unique prefix -> unique substring precedence), `/es:tpaccept [requester]`, `/es:tpdeny [requester]`, `/es:tpcancel`, persisted `/es:tptoggle` (`ishies:prefs_v1`), timeout expiry sweep, and `/es:back` recording pre-teleport and optional death locations.
+  - **Death Coordinates & Safe Public Death Chests:** Persisted `ishies:last_death_v1` + `/es:deathcoords`, personal `/es:deathchest [enabled]` preference, and 1-tick deferred non-destructive public single/double chest placement (strict replaceable-block whitelist, dimension Y clamping including void deaths, atomic slot transfer with zero item duplication/loss, `keepInventory` and unloaded-chunk guards).
+  - **TPS Monitor & Live Config:** Rolling 20-tick / 100-tick TPS & MSPT ring buffer (`/es:tps`), Operator `/es:status`, and live validated `/es:config <key> <value>` persisted in `ishies:config_v1`.
+
 ## [v1.5.1] - 2026-12-31
 
 ### Fixed
