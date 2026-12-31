@@ -13,7 +13,12 @@
  */
 
 import { GameMode, PlayerPermissionLevel, WeatherType, system, world } from "@minecraft/server";
-import { ActionFormData, FormCancelationReason, ModalFormData } from "@minecraft/server-ui";
+import {
+  ActionFormData,
+  FormCancelationReason,
+  MessageFormData,
+  ModalFormData,
+} from "@minecraft/server-ui";
 import { formatHelpOverview } from "../logic/adminLogic.js";
 import { PACK_VERSION, PREFIX, sanitizeConfig, snapSliderValue } from "../logic/config.js";
 import {
@@ -309,10 +314,10 @@ async function showHomesMenu(player, stateStore) {
 
   for (const s of sharedHomes) {
     form.button(
-      `\u00a7d${s.ownerName}:${s.homeName}\n\u00a78${Math.floor(s.x)}, ${Math.floor(s.y)}, ${Math.floor(s.z)} (${formatDimensionName(s.dimensionId)})`,
+      `\u00a7d${s.alias} \u00a77(by ${s.ownerName})\n\u00a78${Math.floor(s.x)}, ${Math.floor(s.y)}, ${Math.floor(s.z)} (${formatDimensionName(s.dimensionId)})`,
       ICON_SHARED,
     );
-    actions.push({ kind: "tp_shared", ref: `${s.ownerName}:${s.homeName}` });
+    actions.push({ kind: "tp_shared", ref: s.alias });
   }
 
   form.button("\u00a7aSet Home Here\n\u00a78Save current coordinates", ICON_SET);
@@ -431,7 +436,7 @@ async function showHomesMenu(player, stateStore) {
   );
   safeSendMessage(
     player,
-    `${PREFIX} \u00a7aTeleported to shared home \u00a7d${resolved.ownerName}:${resolved.name} \u00a7a(${formatCoords(resolved.home)}\u00a7a).`,
+    `${PREFIX} \u00a7aTeleported to shared home \u00a7d${resolved.alias} \u00a77(by ${resolved.ownerName}) \u00a7a(${formatCoords(resolved.home)}\u00a7a).`,
   );
   playFeedbackSound(player, "teleport");
 }
@@ -791,6 +796,29 @@ async function showDeleteHomeMenu(player, stateStore) {
   if (!targetHome) {
     return;
   }
+
+  playFeedbackSound(player, "click");
+  const confirmForm = new MessageFormData()
+    .title(`\u00a7cDelete "${targetHome.name}"?`)
+    .body(
+      `Are you sure you want to permanently delete home "${targetHome.name}"?\nAny active shares for this home will also be revoked.`,
+    )
+    .button1("\u00a7cCancel")
+    .button2("\u00a7aYes, Delete");
+
+  const confirmRes = await showFormAfterChatClose(player, confirmForm, stateStore);
+  if (!confirmRes || confirmRes.canceled || confirmRes.selection !== 1 || !player.isValid) {
+    if (player.isValid) {
+      playFeedbackSound(player, "click");
+    }
+    return;
+  }
+  if (!stateStore.config.homesEnabled) {
+    safeSendMessage(player, `${PREFIX} \u00a7cHomes are currently disabled.`);
+    playFeedbackSound(player, "error");
+    return;
+  }
+
   const del = stateStore.deleteOwnedHome(player, targetHome.name);
   if (!del.ok) {
     safeSendMessage(player, `${PREFIX} \u00a7cHome "${targetHome.name}" not found.`);
@@ -1192,25 +1220,50 @@ async function showOperatorAdminMenu(player, stateStore) {
       playFeedbackSound(player, "error");
     }
   } else if (res.selection === 2) {
-    player.setGameMode(GameMode.Creative);
-    safeSendMessage(player, `${PREFIX} \u00a7aGame mode set to \u00a7fCreative\u00a7a.`);
-    playFeedbackSound(player, "success");
+    try {
+      player.setGameMode(GameMode.Creative);
+      safeSendMessage(player, `${PREFIX} \u00a7aGame mode set to \u00a7fCreative\u00a7a.`);
+      playFeedbackSound(player, "success");
+    } catch {
+      safeSendMessage(player, `${PREFIX} \u00a7cFailed to change game mode.`);
+      playFeedbackSound(player, "error");
+    }
   } else if (res.selection === 3) {
-    player.setGameMode(GameMode.Survival);
-    safeSendMessage(player, `${PREFIX} \u00a7aGame mode set to \u00a7fSurvival\u00a7a.`);
-    playFeedbackSound(player, "success");
+    try {
+      player.setGameMode(GameMode.Survival);
+      safeSendMessage(player, `${PREFIX} \u00a7aGame mode set to \u00a7fSurvival\u00a7a.`);
+      playFeedbackSound(player, "success");
+    } catch {
+      safeSendMessage(player, `${PREFIX} \u00a7cFailed to change game mode.`);
+      playFeedbackSound(player, "error");
+    }
   } else if (res.selection === 4) {
-    player.setGameMode(GameMode.Spectator);
-    safeSendMessage(player, `${PREFIX} \u00a7aGame mode set to \u00a7fSpectator\u00a7a.`);
-    playFeedbackSound(player, "success");
+    try {
+      player.setGameMode(GameMode.Spectator);
+      safeSendMessage(player, `${PREFIX} \u00a7aGame mode set to \u00a7fSpectator\u00a7a.`);
+      playFeedbackSound(player, "success");
+    } catch {
+      safeSendMessage(player, `${PREFIX} \u00a7cFailed to change game mode.`);
+      playFeedbackSound(player, "error");
+    }
   } else if (res.selection === 5) {
-    world.setTimeOfDay(1000);
-    safeSendMessage(player, `${PREFIX} \u00a7aSet time to \u00a7fDay\u00a7a.`);
-    playFeedbackSound(player, "success");
+    try {
+      world.setTimeOfDay(1000);
+      safeSendMessage(player, `${PREFIX} \u00a7aSet time to \u00a7fDay\u00a7a.`);
+      playFeedbackSound(player, "success");
+    } catch {
+      safeSendMessage(player, `${PREFIX} \u00a7cFailed to set time of day.`);
+      playFeedbackSound(player, "error");
+    }
   } else if (res.selection === 6) {
-    world.getDimension("minecraft:overworld").setWeather(WeatherType.Clear);
-    safeSendMessage(player, `${PREFIX} \u00a7aSet Overworld weather to \u00a7fClear\u00a7a.`);
-    playFeedbackSound(player, "success");
+    try {
+      world.getDimension("minecraft:overworld").setWeather(WeatherType.Clear);
+      safeSendMessage(player, `${PREFIX} \u00a7aSet Overworld weather to \u00a7fClear\u00a7a.`);
+      playFeedbackSound(player, "success");
+    } catch {
+      safeSendMessage(player, `${PREFIX} \u00a7cFailed to set Overworld weather.`);
+      playFeedbackSound(player, "error");
+    }
   }
 }
 

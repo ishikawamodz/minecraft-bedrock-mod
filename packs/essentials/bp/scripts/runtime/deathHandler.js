@@ -269,12 +269,12 @@ function spawnDeathChestDeferred(player, deathLoc, stateStore) {
     dimensionId: deathLoc.dimensionId,
   };
 
-  // Attach a side-mounted waxed Oak wall sign if an adjacent replaceable block is free
+  // Attach a side-mounted (or top standing fallback) waxed Oak sign if a replaceable block is free
   try {
     const isSignSpotFree = (x, y, z) => {
       try {
         const blk = dimension.getBlock({ x, y, z });
-        return Boolean(blk && isReplaceableBlockType(blk.typeId));
+        return Boolean(blk && blk.isValid && isReplaceableBlockType(blk.typeId));
       } catch {
         return false;
       }
@@ -282,11 +282,25 @@ function spawnDeathChestDeferred(player, deathLoc, stateStore) {
     const signSpot = findDeathSignPlacement(placedPositions, deathLoc.dimensionId, isSignSpotFree);
     if (signSpot) {
       const signBlock = dimension.getBlock({ x: signSpot.x, y: signSpot.y, z: signSpot.z });
-      if (signBlock && isReplaceableBlockType(signBlock.typeId)) {
-        const signPerm = BlockPermutation.resolve("minecraft:wall_sign", {
-          facing_direction: signSpot.facingDirection,
-        });
+      if (signBlock && signBlock.isValid && isReplaceableBlockType(signBlock.typeId)) {
+        const wasWater =
+          signBlock.typeId === "minecraft:water" || signBlock.typeId === "minecraft:flowing_water";
+        const signPerm =
+          signSpot.kind === "standing"
+            ? BlockPermutation.resolve("minecraft:standing_sign", {
+                ground_sign_direction: signSpot.groundSignDirection,
+              })
+            : BlockPermutation.resolve("minecraft:wall_sign", {
+                facing_direction: signSpot.facingDirection,
+              });
         signBlock.setPermutation(signPerm);
+        if (wasWater) {
+          try {
+            signBlock.setWaterlogged(true);
+          } catch {
+            // Best-effort waterlogging
+          }
+        }
         const signComp = signBlock.getComponent("minecraft:sign");
         if (signComp) {
           const signText = formatDeathSignText(

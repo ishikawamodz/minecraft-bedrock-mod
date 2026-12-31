@@ -611,6 +611,30 @@ export function createEmptyHomeRecord(ownerName = "") {
 }
 
 /**
+ * Computes a deterministic unused local alias (`homeName`, `homeName1`, `homeName2`, ...)
+ * clipped to the 24-character home name limit against `usedNames`.
+ *
+ * @param {string} baseHomeName
+ * @param {Set<string>} usedNames
+ * @returns {string}
+ */
+export function assignSharedHomeAlias(baseHomeName, usedNames) {
+  const cleanBase = normalizeHomeName(baseHomeName) ?? DEFAULT_HOME_NAME;
+  if (!usedNames.has(cleanBase)) {
+    return cleanBase;
+  }
+  for (let idx = 1; idx < 1000; idx++) {
+    const suffix = String(idx);
+    const prefixMax = Math.max(1, 24 - suffix.length);
+    const candidate = normalizeHomeName(`${cleanBase.slice(0, prefixMax)}${suffix}`);
+    if (candidate && !usedNames.has(candidate)) {
+      return candidate;
+    }
+  }
+  return cleanBase;
+}
+
+/**
  * Clones a v2 home record into null-prototype maps for safe immutable-style updates.
  *
  * @param {ReturnType<typeof createEmptyHomeRecord> | null | undefined} record
@@ -650,6 +674,7 @@ function cloneHomeRecord(record) {
 
   if (Array.isArray(record?.receivedShares)) {
     const seen = new Set();
+    const usedAliases = new Set(Object.keys(out.homes));
     for (const ref of record.receivedShares) {
       const ownerId = typeof ref?.ownerId === "string" ? ref.ownerId.trim() : "";
       const ownerName = typeof ref?.ownerName === "string" ? ref.ownerName.trim().slice(0, 64) : "";
@@ -658,7 +683,13 @@ function cloneHomeRecord(record) {
       const key = `${ownerId}:${homeName}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      out.receivedShares.push({ ownerId, ownerName: ownerName || ownerId, homeName });
+      const rawAlias = normalizeHomeName(ref?.alias);
+      const alias =
+        rawAlias && !usedAliases.has(rawAlias)
+          ? rawAlias
+          : assignSharedHomeAlias(homeName, usedAliases);
+      usedAliases.add(alias);
+      out.receivedShares.push({ ownerId, ownerName: ownerName || ownerId, homeName, alias });
       if (out.receivedShares.length >= MAX_RECEIVED_SHARES) break;
     }
   }
@@ -693,6 +724,7 @@ export function serializeHomeRecord(record) {
     ref.ownerId,
     ref.ownerName,
     ref.homeName,
+    ref.alias,
   ]);
 
   const payload = {
@@ -783,24 +815,33 @@ export function deserializeHomeRecord(rawJson) {
 
     if (Array.isArray(parsed.r)) {
       const seen = new Set();
+      const usedAliases = new Set(Object.keys(out.homes));
       for (const item of parsed.r) {
         let ownerId = "";
         let ownerName = "";
         let homeName = null;
+        let rawAlias = null;
         if (Array.isArray(item) && item.length >= 3) {
           ownerId = typeof item[0] === "string" ? item[0].trim() : "";
           ownerName = typeof item[1] === "string" ? item[1].trim().slice(0, 64) : "";
           homeName = normalizeHomeName(item[2]);
+          rawAlias = item.length >= 4 ? normalizeHomeName(item[3]) : null;
         } else if (item && typeof item === "object") {
           ownerId = typeof item.ownerId === "string" ? item.ownerId.trim() : "";
           ownerName = typeof item.ownerName === "string" ? item.ownerName.trim().slice(0, 64) : "";
           homeName = normalizeHomeName(item.homeName);
+          rawAlias = normalizeHomeName(item.alias);
         }
         if (!ownerId || !homeName) continue;
         const key = `${ownerId}:${homeName}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        out.receivedShares.push({ ownerId, ownerName: ownerName || ownerId, homeName });
+        const alias =
+          rawAlias && !usedAliases.has(rawAlias)
+            ? rawAlias
+            : assignSharedHomeAlias(homeName, usedAliases);
+        usedAliases.add(alias);
+        out.receivedShares.push({ ownerId, ownerName: ownerName || ownerId, homeName, alias });
         if (out.receivedShares.length >= MAX_RECEIVED_SHARES) break;
       }
     }
@@ -925,7 +966,9 @@ export function deleteHomeFromRecord(ownerRecord, rawHomeName) {
 }
 
 /**
- * Adds a received shared-home pointer on the recipient's record.
+ * Adds a received shared-home pointer on the recipient's record with a deterministic
+ * local alias (`homeName`, `homeName1`, `homeName2`, ...) that does not collide with
+ * the recipient's owned homes or existing shared-home aliases.
  *
  * @param {ReturnType<typeof createEmptyHomeRecord>} recipientRecord
  * @param {string} ownerId
@@ -940,18 +983,25 @@ export function addReceivedShare(recipientRecord, ownerId, ownerName, rawHomeNam
     (r) => r.ownerId === ownerId && r.homeName === homeName,
   );
   if (existingIdx >= 0) {
+    const existingAlias = clean.receivedShares[existingIdx].alias;
     clean.receivedShares[existingIdx] = {
       ownerId,
       ownerName: ownerName || clean.receivedShares[existingIdx].ownerName,
       homeName,
+      alias: existingAlias,
     };
-    return { ok: true, alreadyPresent: true, record: clean };
+    return { ok: true, alreadyPresent: true, alias: existingAlias, record: clean };
   }
   if (clean.receivedShares.length >= MAX_RECEIVED_SHARES) {
     return { ok: false, reason: "received_limit", maxReceived: MAX_RECEIVED_SHARES };
   }
-  clean.receivedShares.push({ ownerId, ownerName: ownerName || ownerId, homeName });
-  return { ok: true, alreadyPresent: false, record: clean };
+  const usedNames = new Set(Object.keys(clean.homes));
+  for (const r of clean.receivedShares) {
+    if (r.alias) usedNames.add(r.alias);
+  }
+  const alias = assignSharedHomeAlias(homeName, usedNames);
+  clean.receivedShares.push({ ownerId, ownerName: ownerName || ownerId, homeName, alias });
+  return { ok: true, alreadyPresent: false, alias, record: clean };
 }
 
 /**

@@ -513,8 +513,11 @@ export function decryptCryptoJsAes(base64Ciphertext, passphrase) {
 
 // --- Paradox LZW Decompression & Entry Parsing ---
 
+export const MAX_LZW_DECOMPRESSED_CHARS = 512000;
+
 /**
- * Decompresses Paradox AntiCheat's `LZCompressor` integer-code JSON array.
+ * Decompresses Paradox AntiCheat's `LZCompressor` integer-code JSON array,
+ * enforcing a hard `512_000`-character output cap to guard against LZW bombs.
  *
  * @param {string} compressedJson
  * @returns {string}
@@ -557,6 +560,9 @@ export function decompressParadoxLzw(compressedJson) {
     } else if (k === dictSize) {
       entry = w + w.charAt(0);
     } else {
+      return "";
+    }
+    if (result.length + entry.length > MAX_LZW_DECOMPRESSED_CHARS) {
       return "";
     }
     result += entry;
@@ -727,3 +733,63 @@ export function extractParadoxHomes({ playerId, dbChunks = [], playerTags = [] }
     sources: { db: dbCount, tags: tagCount },
   };
 }
+
+/**
+ * Merges extracted Paradox homes into a player's existing homes without dropping
+ * colliding names: collisions are preserved deterministically under `<name>_px`,
+ * `<name>_px1`, `<name>_px2`, ... (clipped to the 24-char home name limit).
+ *
+ * @param {Record<string, { x: number, y: number, z: number, dimensionId: string }>} existingHomes
+ * @param {Record<string, { x: number, y: number, z: number, dimensionId: string }>} paradoxHomes
+ * @returns {{
+ *   homes: Record<string, { x: number, y: number, z: number, dimensionId: string }>,
+ *   added: string[],
+ *   renamed: Array<{ from: string, to: string }>
+ * }}
+ */
+export function mergeParadoxHomesWithCollision(existingHomes, paradoxHomes) {
+  const nextHomes = Object.assign(
+    Object.create(null),
+    existingHomes && typeof existingHomes === "object" ? existingHomes : null,
+  );
+  const added = [];
+  const renamed = [];
+
+  if (!paradoxHomes || typeof paradoxHomes !== "object") {
+    return { homes: nextHomes, added, renamed };
+  }
+
+  for (const rawName of Object.keys(paradoxHomes).sort()) {
+    const baseName = normalizeHomeName(rawName);
+    const cleanLoc = sanitizeLocation(paradoxHomes[rawName]);
+    if (!baseName || !cleanLoc) {
+      continue;
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(nextHomes, baseName)) {
+      nextHomes[baseName] = cleanLoc;
+      added.push(baseName);
+      continue;
+    }
+
+    let targetName = null;
+    for (let idx = 0; idx < 1000; idx++) {
+      const suffix = idx === 0 ? "_px" : `_px${idx}`;
+      const prefixMax = Math.max(1, 24 - suffix.length);
+      const candidate = normalizeHomeName(`${baseName.slice(0, prefixMax)}${suffix}`);
+      if (candidate && !Object.prototype.hasOwnProperty.call(nextHomes, candidate)) {
+        targetName = candidate;
+        break;
+      }
+    }
+
+    if (targetName) {
+      nextHomes[targetName] = cleanLoc;
+      added.push(targetName);
+      renamed.push({ from: baseName, to: targetName });
+    }
+  }
+
+  return { homes: nextHomes, added, renamed };
+}
+

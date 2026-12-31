@@ -22,10 +22,13 @@ import {
   DIMENSION_ENUM_VALUES,
   GAMEMODE_ENUM_VALUES,
   HELP_TOPIC_ENUM_VALUES,
+  MAX_GIVE_AMOUNT,
+  MAX_GIVE_STACKS,
   TIME_ACTION_ENUM_VALUES,
   TOGGLE_ENUM_VALUES,
   WEATHER_ENUM_VALUES,
   formatCommandHelp,
+  isBlockedGiveItem,
   parseGameModeArg,
   parseGiveAmount,
   parseTimeCommand,
@@ -248,7 +251,14 @@ function handleHelpCommand(origin, rawTopic) {
   };
 }
 
-function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2) {
+function joinTextArgs(...parts) {
+  return parts
+    .map((p) => (typeof p === "string" ? p.trim() : ""))
+    .filter((p) => p.length > 0)
+    .join(" ");
+}
+
+function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2, arg3, arg4) {
   const trimmedAction =
     rawAction === undefined || rawAction === null ? "" : String(rawAction).trim().toLowerCase();
   const action = trimmedAction.length === 0 ? "list" : trimmedAction;
@@ -312,7 +322,7 @@ function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2) {
 
     if (sharedHomes.length > 0) {
       const sharedItems = sharedHomes.map(
-        (s) => `\u00a7d${s.ownerName}:${s.homeName} \u00a77[${formatCoords(s)}\u00a77]`,
+        (s) => `\u00a7d${s.alias} \u00a77(by ${s.ownerName}) [${formatCoords(s)}\u00a77]`,
       );
       lines.push(`\u00a7bShared With You (${sharedHomes.length}): ${sharedItems.join("\u00a77, ")}`);
     }
@@ -325,7 +335,7 @@ function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2) {
 
   // --- Live Home Sharing: accept / deny ---
   if (action === "accept") {
-    const query = typeof arg1 === "string" ? arg1.trim() : "";
+    const query = joinTextArgs(arg1, arg2, arg3, arg4);
     const taken = acceptShareInvite(stateStore.shareInviteState, {
       recipientId: player.id,
       query,
@@ -357,7 +367,7 @@ function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2) {
       }
       safeSendMessage(
         player,
-        `${PREFIX} \u00a7aAccepted shared home \u00a7d${res.ownerName}:${res.homeName}\u00a7a. Use \u00a7f/es:home tp ${res.ownerName}:${res.homeName}\u00a7a.`,
+        `${PREFIX} \u00a7aAccepted shared home \u00a7d${res.alias} \u00a77(by ${res.ownerName})\u00a7a. Use \u00a7f/es:home tp ${res.alias}\u00a7a.`,
       );
       playFeedbackSound(player, "success");
 
@@ -374,7 +384,7 @@ function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2) {
   }
 
   if (action === "deny") {
-    const query = typeof arg1 === "string" ? arg1.trim() : "";
+    const query = joinTextArgs(arg1, arg2, arg3, arg4);
     const taken = denyShareInvite(stateStore.shareInviteState, {
       recipientId: player.id,
       query,
@@ -406,7 +416,7 @@ function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2) {
     };
   }
 
-  // --- Live Home Sharing: share <home> <player> ---
+  // --- Live Home Sharing: share <home> <player...> ---
   if (action === "share") {
     const homeName = normalizeHomeName(arg1);
     if (!homeName) {
@@ -415,7 +425,7 @@ function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2) {
         message: `${PREFIX} \u00a7cInvalid home name. Usage: \u00a7f/es:home share <home> <player>`,
       };
     }
-    const targetQuery = typeof arg2 === "string" ? arg2.trim() : "";
+    const targetQuery = joinTextArgs(arg2, arg3, arg4);
     if (!targetQuery) {
       return {
         status: CustomCommandStatus.Failure,
@@ -480,7 +490,7 @@ function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2) {
     };
   }
 
-  // --- Live Home Sharing: unshare <home> [player|all] (offline-safe) ---
+  // --- Live Home Sharing: unshare <home> [player...|all] (offline-safe) ---
   if (action === "unshare") {
     const homeName = normalizeHomeName(arg1);
     if (!homeName) {
@@ -489,7 +499,7 @@ function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2) {
         message: `${PREFIX} \u00a7cInvalid home name. Usage: \u00a7f/es:home unshare <home> [player]`,
       };
     }
-    const targetQuery = typeof arg2 === "string" ? arg2.trim() : "";
+    const targetQuery = joinTextArgs(arg2, arg3, arg4);
 
     system.run(() => {
       if (!player.isValid) return;
@@ -534,7 +544,7 @@ function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2) {
     return { status: CustomCommandStatus.Success };
   }
 
-  // --- Teleport (owned OR live shared `owner:home`) ---
+  // --- Teleport (owned OR live shared alias / `owner:home`) ---
   if (action === "tp" || action === "go" || action === "teleport") {
     const remaining = stateStore.getCooldownRemainingSec(
       stateStore.homeCooldownUntilTick,
@@ -553,13 +563,13 @@ function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2) {
       if (preview.reason === "invalid_name") {
         return {
           status: CustomCommandStatus.Failure,
-          message: `${PREFIX} \u00a7cInvalid home reference. Use a home name or \u00a7fowner:home\u00a7c.`,
+          message: `${PREFIX} \u00a7cInvalid home reference. Use a home name, alias, or \u00a7fowner:home\u00a7c.`,
         };
       }
       if (preview.reason === "ambiguous") {
         return {
           status: CustomCommandStatus.Failure,
-          message: `${PREFIX} \u00a7eMultiple shared homes match: \u00a7f${preview.matches.join(", ")}\u00a7e. Specify \u00a7fowner:home\u00a7e.`,
+          message: `${PREFIX} \u00a7eMultiple shared homes match: \u00a7f${preview.matches.join(", ")}\u00a7e. Specify alias or \u00a7fowner:home\u00a7e.`,
         };
       }
       return {
@@ -593,7 +603,7 @@ function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2) {
         stateStore.config.homeCooldownSec,
       );
       const label = latest.isShared
-        ? `\u00a7d${latest.ownerName}:${latest.name}`
+        ? `\u00a7d${latest.alias} \u00a77(by ${latest.ownerName})`
         : `\u00a7f${latest.name}`;
       safeSendMessage(
         player,
@@ -1006,6 +1016,12 @@ function handleGiveCommand(origin, rawTargets, itemType, rawAmount) {
       message: `${PREFIX} \u00a7cInvalid item type.`,
     };
   }
+  if (isBlockedGiveItem(itemId)) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cItem "${itemId}" is blocked from /es:give (technical/CBE item).`,
+    };
+  }
 
   const amountRes = parseGiveAmount(rawAmount);
   if (!amountRes.ok) {
@@ -1025,10 +1041,22 @@ function handleGiveCommand(origin, rawTargets, itemType, rawAmount) {
     } catch {
       if (auth.player) {
         safeSendMessage(auth.player, `${PREFIX} \u00a7cItem "${itemId}" cannot be spawned.`);
+        playFeedbackSound(auth.player, "error");
       }
       return;
     }
     const maxStack = Math.max(1, probe.maxAmount ?? 64);
+    const maxAllowed = Math.min(MAX_GIVE_AMOUNT, maxStack * MAX_GIVE_STACKS);
+    if (amount > maxAllowed) {
+      if (auth.player && auth.player.isValid) {
+        safeSendMessage(
+          auth.player,
+          `${PREFIX} \u00a7cAmount ${amount} exceeds cap for ${itemId} (max ${maxAllowed} = ${MAX_GIVE_STACKS} stacks of ${maxStack}).`,
+        );
+        playFeedbackSound(auth.player, "error");
+      }
+      return;
+    }
     const stackSizes = splitItemStacks(amount, maxStack);
     let givenPlayers = 0;
 
@@ -1137,10 +1165,10 @@ function handleTpCommand(origin, stateStore, rawTargets, rawDest) {
 
   if (Array.isArray(rawDest) && rawDest.length > 0) {
     const validDest = rawDest.filter((p) => p instanceof Player && p.isValid);
-    if (validDest.length === 0) {
+    if (validDest.length !== 1) {
       return {
         status: CustomCommandStatus.Failure,
-        message: `${PREFIX} \u00a7cNo matching destination player found.`,
+        message: `${PREFIX} \u00a7cDestination selector must match exactly 1 player.`,
       };
     }
     movers = first;
@@ -1150,6 +1178,12 @@ function handleTpCommand(origin, stateStore, rawTargets, rawDest) {
       return {
         status: CustomCommandStatus.Failure,
         message: `${PREFIX} \u00a7cSpecify both <target> and <destination> when running /es:tp from console.`,
+      };
+    }
+    if (first.length !== 1) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7cDestination selector must match exactly 1 player.`,
       };
     }
     movers = [auth.player];
@@ -1803,9 +1837,12 @@ export function registerEssentialsCommands(startupEvent, stateStore) {
         { name: "es:home_action", type: CustomCommandParamType.Enum },
         { name: "arg1", type: CustomCommandParamType.String },
         { name: "arg2", type: CustomCommandParamType.String },
+        { name: "arg3", type: CustomCommandParamType.String },
+        { name: "arg4", type: CustomCommandParamType.String },
       ],
     },
-    (origin, action, arg1, arg2) => handleHomeCommand(origin, stateStore, action, arg1, arg2),
+    (origin, action, arg1, arg2, arg3, arg4) =>
+      handleHomeCommand(origin, stateStore, action, arg1, arg2, arg3, arg4),
   );
 
   registry.registerCommand(

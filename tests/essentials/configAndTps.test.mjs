@@ -213,6 +213,12 @@ describe("essentials/pack hygiene", () => {
       assert.ok(commandsSrc.includes(`"${cmd}"`), `commands.js must register ${cmd}`);
     }
 
+    const guiSrc = fs.readFileSync(
+      path.join(ESSENTIALS_DIR, "scripts", "runtime", "gui.js"),
+      "utf8",
+    );
+    assert.ok(guiSrc.includes("MessageFormData"), "gui.js must use MessageFormData for delete confirmation");
+
     const langText = fs.readFileSync(path.join(ESSENTIALS_DIR, "texts", "en_US.lang"), "utf8");
     const packNameLine = langText.split("\n").find((line) => line.startsWith("pack.name="));
     assert.ok(packNameLine, "en_US.lang must define pack.name");

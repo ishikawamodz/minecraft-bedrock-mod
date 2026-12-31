@@ -47,7 +47,7 @@ import {
   serializePendingImports,
   stageImportedHome,
 } from "../logic/homeLogic.js";
-import { extractParadoxHomes } from "../logic/paradoxMigration.js";
+import { extractParadoxHomes, mergeParadoxHomesWithCollision } from "../logic/paradoxMigration.js";
 import { TICKS_PER_SECOND, cleanupPlayerTpr, createTprState } from "../logic/tprLogic.js";
 import { TpsTracker } from "../logic/tpsTracker.js";
 
@@ -422,7 +422,8 @@ export class EssentialsStateStore {
   /**
    * Grants a live home share between `ownerId` and `recipientPlayer` on both
    * world-scoped records (`ishies:homes_<ownerId>` and `ishies:homes_<recipient.id>`).
-   * Offline-safe even if the owner disconnected after sending the invite.
+   * Validates recipient limit/alias BEFORE persisting ownerRecord and rolls back
+   * `ownerRecord` if the recipient write fails.
    *
    * @param {import("@minecraft/server").Player} recipientPlayer
    * @param {string} ownerId
@@ -435,9 +436,6 @@ export class EssentialsStateStore {
     if (!granted.ok) {
       return granted;
     }
-    if (!this.writeHomeRecordById(ownerId, granted.record)) {
-      return { ok: false, reason: "write_failed" };
-    }
 
     const recipientRecord = this.readPlayerHomeRecord(recipientPlayer);
     const effectiveOwnerName = granted.record.ownerName || ownerName || ownerId;
@@ -445,12 +443,19 @@ export class EssentialsStateStore {
     if (!added.ok) {
       return added;
     }
+
+    if (!this.writeHomeRecordById(ownerId, granted.record)) {
+      return { ok: false, reason: "write_failed" };
+    }
     if (!this.writePlayerHomeRecord(recipientPlayer, added.record)) {
+      // Atomic rollback so no dangling grant remains on the owner's record
+      this.writeHomeRecordById(ownerId, ownerRecord);
       return { ok: false, reason: "write_failed" };
     }
     return {
       ok: true,
       homeName: granted.homeName,
+      alias: added.alias,
       ownerName: effectiveOwnerName,
       alreadyShared: granted.alreadyShared,
     };
@@ -492,6 +497,7 @@ export class EssentialsStateStore {
    *   ownerId: string,
    *   ownerName: string,
    *   homeName: string,
+   *   alias: string,
    *   x: number,
    *   y: number,
    *   z: number,
@@ -522,15 +528,18 @@ export class EssentialsStateStore {
       if (displayOwner !== ref.ownerName) {
         dirty = true;
       }
+      const alias = ref.alias || resolved.homeName;
       keptPointers.push({
         ownerId: ref.ownerId,
         ownerName: displayOwner,
         homeName: resolved.homeName,
+        alias,
       });
       live.push({
         ownerId: ref.ownerId,
         ownerName: displayOwner,
         homeName: resolved.homeName,
+        alias,
         x: resolved.home.x,
         y: resolved.home.y,
         z: resolved.home.z,
@@ -544,6 +553,7 @@ export class EssentialsStateStore {
     }
 
     live.sort((a, b) => {
+      if (a.alias !== b.alias) return a.alias < b.alias ? -1 : 1;
       const oa = a.ownerName.toLowerCase();
       const ob = b.ownerName.toLowerCase();
       if (oa !== ob) return oa < ob ? -1 : 1;
@@ -553,8 +563,11 @@ export class EssentialsStateStore {
   }
 
   /**
-   * Resolves an owned home OR a live shared home (`owner:home`, or unique shared `home`
-   * fallback when the player has no personal home of that name).
+   * Resolves an owned home OR a live shared home with precedence:
+   *   1. Owned home name
+   *   2. Persisted shared-home local alias (`base`, `base1`, ...)
+   *   3. Explicit `owner:home`
+   *   4. Unique bare `homeName` among live shared homes
    *
    * @param {import("@minecraft/server").Player} player
    * @param {unknown} rawTarget
@@ -572,6 +585,7 @@ export class EssentialsStateStore {
           ok: true,
           isShared: false,
           name: parsed.homeName,
+          alias: parsed.homeName,
           ownerName: player.name,
           home: ownHomes[parsed.homeName],
         };
@@ -579,6 +593,28 @@ export class EssentialsStateStore {
     }
 
     const shared = this.listLiveSharedHomesForPlayer(player);
+
+    // 2. Persisted shared-home alias match (e.g. `base1`)
+    if (!parsed.ownerQuery) {
+      const aliasMatch = shared.find((s) => s.alias === parsed.homeName);
+      if (aliasMatch) {
+        return {
+          ok: true,
+          isShared: true,
+          name: aliasMatch.homeName,
+          alias: aliasMatch.alias,
+          ownerName: aliasMatch.ownerName,
+          home: {
+            x: aliasMatch.x,
+            y: aliasMatch.y,
+            z: aliasMatch.z,
+            dimensionId: aliasMatch.dimensionId,
+          },
+        };
+      }
+    }
+
+    // 3. Explicit `owner:home`
     if (parsed.ownerQuery) {
       const q = parsed.ownerQuery.toLowerCase();
       let matches = shared.filter(
@@ -595,6 +631,7 @@ export class EssentialsStateStore {
           ok: true,
           isShared: true,
           name: m.homeName,
+          alias: m.alias,
           ownerName: m.ownerName,
           home: { x: m.x, y: m.y, z: m.z, dimensionId: m.dimensionId },
         };
@@ -609,7 +646,7 @@ export class EssentialsStateStore {
       return { ok: false, reason: "not_found", name: `${parsed.ownerQuery}:${parsed.homeName}` };
     }
 
-    // Bare name fallback to shared homes
+    // 4. Unique bare `homeName` fallback among live shared homes
     const sharedByName = shared.filter((s) => s.homeName === parsed.homeName);
     if (sharedByName.length === 1) {
       const m = sharedByName[0];
@@ -617,6 +654,7 @@ export class EssentialsStateStore {
         ok: true,
         isShared: true,
         name: m.homeName,
+        alias: m.alias,
         ownerName: m.ownerName,
         home: { x: m.x, y: m.y, z: m.z, dimensionId: m.dimensionId },
       };
@@ -625,7 +663,7 @@ export class EssentialsStateStore {
       return {
         ok: false,
         reason: "ambiguous",
-        matches: sharedByName.map((m) => `${m.ownerName}:${m.homeName}`),
+        matches: sharedByName.map((m) => `${m.alias} (${m.ownerName}:${m.homeName})`),
       };
     }
     return { ok: false, reason: "not_found", name: parsed.homeName };
@@ -669,7 +707,8 @@ export class EssentialsStateStore {
   /**
    * Runs idempotent first-join home migrations for a spawning player:
    *   1. Legacy Essentials v1.0-1.1 `player` property (`ishies:homes_v1`) -> world `ishies:homes_<id>`
-   *   2. One-time automatic Paradox AntiCheat home migration (`homes/<id>/0..N` + legacy tags)
+   *   2. One-time automatic Paradox AntiCheat home migration (`homes/<id>/0..N` + legacy tags,
+   *      preserving colliding names under `_px` / `_px1`)
    *   3. Staged offline `/es:importhome` / `ishies:import_home` claims
    *
    * @param {import("@minecraft/server").Player} player
@@ -704,7 +743,7 @@ export class EssentialsStateStore {
       // Ignore legacy read error
     }
 
-    // 2. First-join automatic Paradox AntiCheat home migration (non-destructive)
+    // 2. First-join automatic Paradox AntiCheat home migration (non-destructive, preserves collisions)
     let paradoxAdded = [];
     if (!record.paradoxMigrated) {
       const dbChunks = this.readParadoxHomeChunks(player.id);
@@ -720,10 +759,7 @@ export class EssentialsStateStore {
         playerTags,
       });
       if (extracted.count > 0) {
-        const merged = mergeImportedHomes(record.homes, extracted.homes, {
-          overwriteExisting: false,
-          enforceMaxHomes: false,
-        });
+        const merged = mergeParadoxHomesWithCollision(record.homes, extracted.homes);
         record.homes = merged.homes;
         paradoxAdded = merged.added;
       }

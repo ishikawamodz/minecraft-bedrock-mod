@@ -234,12 +234,18 @@ export const WALL_SIGN_SIDES = Object.freeze([
 
 /**
  * Finds the first safe replaceable horizontal side adjacent to a placed death chest
- * for mounting a `minecraft:wall_sign` without overwriting solid blocks or the chest itself.
+ * for mounting a `minecraft:wall_sign` (`kind: "wall"`), falling back to a top-mounted
+ * `minecraft:standing_sign` (`kind: "standing"`, `y + 1` above `chestPositions[0]`) if
+ * all horizontal faces are blocked.
  *
  * @param {Array<{ x: number, y: number, z: number }>} chestPositions
  * @param {string} dimensionId
  * @param {(x: number, y: number, z: number) => boolean} isReplaceableAt
- * @returns {{ x: number, y: number, z: number, facingDirection: number } | null}
+ * @returns {
+ *   | { kind: "wall", x: number, y: number, z: number, facingDirection: number }
+ *   | { kind: "standing", x: number, y: number, z: number, groundSignDirection: number }
+ *   | null
+ * }
  */
 export function findDeathSignPlacement(chestPositions, dimensionId, isReplaceableAt) {
   if (!Array.isArray(chestPositions) || chestPositions.length === 0 || typeof isReplaceableAt !== "function") {
@@ -261,8 +267,17 @@ export function findDeathSignPlacement(chestPositions, dimensionId, isReplaceabl
         continue;
       }
       if (isReplaceableAt(sx, sy, sz)) {
-        return { x: sx, y: sy, z: sz, facingDirection: side.facingDirection };
+        return { kind: "wall", x: sx, y: sy, z: sz, facingDirection: side.facingDirection };
       }
+    }
+  }
+
+  // Fallback: standing sign on top of primary chest (`y + 1`) if within maxY and unoccupied
+  const primary = chestPositions[0];
+  if (primary && primary.y + 1 >= minY && primary.y + 1 <= maxY) {
+    const sy = primary.y + 1;
+    if (!occupied.has(`${primary.x},${sy},${primary.z}`) && isReplaceableAt(primary.x, sy, primary.z)) {
+      return { kind: "standing", x: primary.x, y: sy, z: primary.z, groundSignDirection: 0 };
     }
   }
 

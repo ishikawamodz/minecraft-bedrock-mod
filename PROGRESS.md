@@ -67,6 +67,8 @@
 |   |-- durability-viewer/
 |   |   |-- bp/ (@minecraft/server 2.12.0 6-slot equipment durability tracker with dynamic vanilla icon paths)
 |   |   `-- rp/ (PBR compact bottom-right vertical 2-and-4 6-slot durability card HUD)
+|   |-- essentials/
+|   |   `-- bp/ (standalone @minecraft/server 2.6.0 + @minecraft/server-ui 2.0.0 essentials: shared homes, Paradox migration, waxed-sign death chests, Op admin commands & icon-backed GUI)
 |   |-- fast-loading-screen/
 |   |   `-- rp/ (standalone PBR synced loading screens)
 |   |-- gallium/
@@ -91,6 +93,7 @@
 |-- tests/
 |   |-- anti-exploit/
 |   |-- durability-viewer/
+|   |-- essentials/
 |   |-- fast-loading-screen/
 |   |-- gallium/
 |   |-- heartbar/
@@ -117,7 +120,7 @@
 
 ---
 
-## Pack UUID & Version Registry (10 Packs / 16 Manifests)
+## Pack UUID & Version Registry (11 Packs / 17 Manifests)
 
 | Pack | Role | Version | UUID |
 | --- | --- | --- | --- |
@@ -127,6 +130,8 @@
 | `packs/durability-viewer/bp` | BP `script` Module | `1.0.12` (`[1, 0, 12]`) | `4bb416ed-9566-4e29-b0f2-a27ce592d385` |
 | `packs/durability-viewer/rp` | RP Header | `1.0.12` (`[1, 0, 12]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
 | `packs/durability-viewer/rp` | RP `resources` Module | `1.0.12` (`[1, 0, 12]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
+| `packs/essentials/bp` | BP Header | `1.2.0` (`[1, 2, 0]`) | `b0ecfb93-86dd-4d38-8085-6c5b0829a9d1` |
+| `packs/essentials/bp` | BP `script` Module | `1.2.0` (`[1, 2, 0]`) | `ff6e616f-c1e3-46c5-841c-2d3e437bf87b` |
 | `packs/fast-loading-screen/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `4b9fe4ee-4cbd-4515-be3c-e28131d26028` |
 | `packs/fast-loading-screen/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `8fb4ec92-4b57-456f-a34e-6e4b57411267` |
 | `packs/gallium/bp` | BP Header | `1.2.1` (`[1, 2, 1]`) | `42d2f0cd-f1eb-40d8-a441-e41aa4a54d38` |

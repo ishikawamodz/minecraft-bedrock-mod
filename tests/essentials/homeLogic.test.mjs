@@ -340,4 +340,66 @@ describe("essentials/homeLogic", () => {
     cleanupPlayerShareInvites(state, "p2");
     assert.equal(getIncomingShareInvites(state, "p2", 810).length, 0);
   });
+
+  it("assigns deterministic shared-home aliases (base, base1, base2) and deserializes legacy 3-element pointers", () => {
+    let rec = createEmptyHomeRecord("Bob");
+    // Bob already owns a personal home named "base"
+    rec.homes = setHome(rec.homes, "base", { x: 1, y: 64, z: 1, dimensionId: OVERWORLD_ID }, 10).homes;
+
+    // First shared "base" (from Steve) collides with owned "base" -> assigned "base1"
+    const s1 = addReceivedShare(rec, "p_steve", "Steve", "base");
+    assert.equal(s1.ok, true);
+    assert.equal(s1.alias, "base1");
+    rec = s1.record;
+
+    // Second shared "base" (from Alex) collides with owned "base" and alias "base1" -> assigned "base2"
+    const s2 = addReceivedShare(rec, "p_alex", "Alex", "base");
+    assert.equal(s2.ok, true);
+    assert.equal(s2.alias, "base2");
+    rec = s2.record;
+
+    // Uncolliding shared "farm" gets bare "farm"
+    const s3 = addReceivedShare(rec, "p_alex", "Alex", "farm");
+    assert.equal(s3.ok, true);
+    assert.equal(s3.alias, "farm");
+    rec = s3.record;
+
+    // 24-char home name collision clips cleanly within 24 chars
+    const longName = "a".repeat(24);
+    rec.homes = setHome(rec.homes, longName, { x: 2, y: 64, z: 2, dimensionId: OVERWORLD_ID }, 10).homes;
+    const sLong = addReceivedShare(rec, "p_steve", "Steve", longName);
+    assert.equal(sLong.ok, true);
+    assert.equal(sLong.alias.length, 24);
+    assert.equal(sLong.alias, `${"a".repeat(23)}1`);
+    rec = sLong.record;
+
+    // Round-trip 4-element serialization preserves exact aliases
+    const reloaded = deserializeHomeRecord(serializeHomeRecord(rec));
+    assert.deepEqual(
+      reloaded.receivedShares.map((r) => [r.ownerName, r.homeName, r.alias]),
+      [
+        ["Steve", "base", "base1"],
+        ["Alex", "base", "base2"],
+        ["Alex", "farm", "farm"],
+        ["Steve", longName, `${"a".repeat(23)}1`],
+      ],
+    );
+
+    // Backward-compatible 3-element deserialization synthesizes deterministic aliases
+    const legacyJson = JSON.stringify({
+      v: 2,
+      n: "Bob",
+      m: 1,
+      h: { base: [1, 64, 1, 0] },
+      r: [
+        ["p_steve", "Steve", "base"],
+        ["p_alex", "Alex", "base"],
+      ],
+    });
+    const legacyLoaded = deserializeHomeRecord(legacyJson);
+    assert.deepEqual(
+      legacyLoaded.receivedShares.map((r) => r.alias),
+      ["base1", "base2"],
+    );
+  });
 });

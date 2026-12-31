@@ -4,8 +4,10 @@ import {
   HELP_DOCS,
   HELP_TOPIC_ENUM_VALUES,
   MAX_GIVE_AMOUNT,
+  MAX_GIVE_STACKS,
   formatCommandHelp,
   formatHelpOverview,
+  isBlockedGiveItem,
   parseGameModeArg,
   parseGiveAmount,
   parseTimeCommand,
@@ -67,12 +69,48 @@ describe("essentials/adminLogic", () => {
     assert.equal(parseWeatherCommand("snow").ok, false);
   });
 
-  it("validates give amounts and splits stacks cleanly by maxStackSize", () => {
+  it("validates give amounts, stack caps, blocked technical/CBE items, and stack splitting", () => {
+    assert.equal(MAX_GIVE_STACKS, 36);
     assert.deepEqual(parseGiveAmount(undefined), { ok: true, amount: 1 });
     assert.deepEqual(parseGiveAmount(64), { ok: true, amount: 64 });
     assert.deepEqual(parseGiveAmount(MAX_GIVE_AMOUNT), { ok: true, amount: MAX_GIVE_AMOUNT });
     assert.equal(parseGiveAmount(0).ok, false);
     assert.equal(parseGiveAmount(MAX_GIVE_AMOUNT + 1).ok, false);
+
+    // Unstackable cap: Math.min(2304, 1 * 36) === 36
+    assert.equal(Math.min(MAX_GIVE_AMOUNT, 1 * MAX_GIVE_STACKS), 36);
+
+    for (const blocked of [
+      "minecraft:command_block",
+      "minecraft:chain_command_block",
+      "minecraft:repeating_command_block",
+      "minecraft:structure_block",
+      "minecraft:structure_void",
+      "minecraft:jigsaw",
+      "minecraft:barrier",
+      "minecraft:allow",
+      "minecraft:deny",
+      "minecraft:border_block",
+      "minecraft:bedrock",
+      "minecraft:invisible_bedrock",
+      "minecraft:debug_stick",
+      "minecraft:knowledge_book",
+      "minecraft:moving_block",
+      "minecraft:piston_arm_collision",
+      "minecraft:sticky_piston_arm_collision",
+      "minecraft:flowing_water",
+      "minecraft:flowing_lava",
+      "minecraft:light_block",
+      "minecraft:light_block_15",
+      "command_block",
+      "",
+    ]) {
+      assert.equal(isBlockedGiveItem(blocked), true, `Expected ${blocked} to be blocked`);
+    }
+
+    for (const allowed of ["minecraft:diamond", "minecraft:diamond_sword", "minecraft:torch", "cooked_beef"]) {
+      assert.equal(isBlockedGiveItem(allowed), false, `Expected ${allowed} to be allowed`);
+    }
 
     assert.deepEqual(splitItemStacks(130, 64), [64, 64, 2]);
     assert.deepEqual(splitItemStacks(3, 1), [1, 1, 1]);

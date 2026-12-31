@@ -3,9 +3,11 @@ import crypto from "node:crypto";
 import { describe, it } from "node:test";
 import { NETHER_ID, OVERWORLD_ID, THE_END_ID } from "../../packs/essentials/bp/scripts/logic/homeLogic.js";
 import {
+  MAX_LZW_DECOMPRESSED_CHARS,
   decryptCryptoJsAes,
   decompressParadoxLzw,
   extractParadoxHomes,
+  mergeParadoxHomesWithCollision,
   parseParadoxDbChunks,
   parseParadoxHomeEntry,
   sanitizeParadoxHomeName,
@@ -142,5 +144,39 @@ describe("essentials/paradoxMigration", () => {
     assert.deepEqual(res.homes.castle, { x: 100.25, y: 70, z: -50.5, dimensionId: OVERWORLD_ID });
     assert.deepEqual(res.homes.blaze_farm, { x: -12, y: 65, z: 30, dimensionId: NETHER_ID });
     assert.deepEqual(res.homes.end_xp, { x: 250, y: 48, z: -100, dimensionId: THE_END_ID });
+  });
+
+  it("rejects LZW payloads that expand past the 512,000-character safety cap", () => {
+    assert.equal(MAX_LZW_DECOMPRESSED_CHARS, 512000);
+    // Repeated single-char LZW bomb: each code doubles/grows output quadratically
+    const bomb = compressParadoxLzw("A".repeat(MAX_LZW_DECOMPRESSED_CHARS + 100));
+    assert.equal(decompressParadoxLzw(bomb), "");
+  });
+
+  it("preserves colliding Paradox homes under _px / _px1 suffixes within 24-char limit", () => {
+    const existing = {
+      base: { x: 1, y: 64, z: 1, dimensionId: OVERWORLD_ID },
+      base_px: { x: 2, y: 64, z: 2, dimensionId: OVERWORLD_ID },
+      ["x".repeat(24)]: { x: 3, y: 64, z: 3, dimensionId: OVERWORLD_ID },
+    };
+    const paradox = {
+      base: { x: 99, y: 70, z: 99, dimensionId: NETHER_ID },
+      fresh: { x: 50, y: 64, z: 50, dimensionId: OVERWORLD_ID },
+      ["x".repeat(24)]: { x: 88, y: 64, z: 88, dimensionId: THE_END_ID },
+    };
+
+    const merged = mergeParadoxHomesWithCollision(existing, paradox);
+    // Existing homes untouched
+    assert.equal(merged.homes.base.x, 1);
+    assert.equal(merged.homes.base_px.x, 2);
+    // Colliding "base" -> "base_px1" (since "base_px" already existed)
+    assert.equal(merged.homes.base_px1.x, 99);
+    // Non-colliding "fresh" kept as "fresh"
+    assert.equal(merged.homes.fresh.x, 50);
+    // 24-char collision clipped cleanly to 24 chars ending in "_px"
+    const clippedKey = `${"x".repeat(21)}_px`;
+    assert.equal(clippedKey.length, 24);
+    assert.equal(merged.homes[clippedKey].x, 88);
+    assert.equal(merged.renamed.length, 2);
   });
 });

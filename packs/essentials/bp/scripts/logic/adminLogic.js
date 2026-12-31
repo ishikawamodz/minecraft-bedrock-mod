@@ -8,7 +8,48 @@
 import { PACK_VERSION, PREFIX } from "./config.js";
 
 export const MAX_GIVE_AMOUNT = 2304;
+export const MAX_GIVE_STACKS = 36;
 export const MAX_WEATHER_DURATION_TICKS = 1000000;
+
+export const BLOCKED_GIVE_ITEMS = new Set([
+  "minecraft:command_block",
+  "minecraft:chain_command_block",
+  "minecraft:repeating_command_block",
+  "minecraft:structure_block",
+  "minecraft:structure_void",
+  "minecraft:jigsaw",
+  "minecraft:barrier",
+  "minecraft:allow",
+  "minecraft:deny",
+  "minecraft:border_block",
+  "minecraft:bedrock",
+  "minecraft:invisible_bedrock",
+  "minecraft:debug_stick",
+  "minecraft:knowledge_book",
+  "minecraft:moving_block",
+  "minecraft:piston_arm_collision",
+  "minecraft:sticky_piston_arm_collision",
+  "minecraft:flowing_water",
+  "minecraft:flowing_lava",
+]);
+
+/**
+ * Returns true if `itemId` is a technical, CBE, or unobtainable item blocked from `/es:give`.
+ *
+ * @param {unknown} itemId
+ * @returns {boolean}
+ */
+export function isBlockedGiveItem(itemId) {
+  if (typeof itemId !== "string") return true;
+  const normalized = itemId.trim().toLowerCase();
+  if (normalized.length === 0) return true;
+  const fullId = normalized.includes(":") ? normalized : `minecraft:${normalized}`;
+  if (BLOCKED_GIVE_ITEMS.has(fullId)) return true;
+  if (fullId === "minecraft:light_block" || fullId.startsWith("minecraft:light_block_")) {
+    return true;
+  }
+  return false;
+}
 
 export const GAMEMODE_ENUM_VALUES = Object.freeze([
   "survival",

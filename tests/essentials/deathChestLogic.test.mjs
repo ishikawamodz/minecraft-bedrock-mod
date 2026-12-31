@@ -110,23 +110,23 @@ describe("essentials/deathChestLogic", () => {
     }
   });
 
-  it("places side-mounted waxed Oak wall signs on the first open cardinal face with exact facing_direction", () => {
+  it("places side-mounted waxed Oak wall signs on the first open cardinal face with exact facing_direction and falls back to standing_sign on top", () => {
     const chestPos = [{ x: 10, y: 64, z: 20 }];
     // South (+Z) open -> facing_direction 3
     const south = findDeathSignPlacement(chestPos, OVERWORLD_ID, (x, y, z) => x === 10 && y === 64 && z === 21);
-    assert.deepEqual(south, { x: 10, y: 64, z: 21, facingDirection: 3 });
+    assert.deepEqual(south, { kind: "wall", x: 10, y: 64, z: 21, facingDirection: 3 });
 
     // North (-Z) open -> facing_direction 2
     const north = findDeathSignPlacement(chestPos, OVERWORLD_ID, (x, y, z) => x === 10 && y === 64 && z === 19);
-    assert.deepEqual(north, { x: 10, y: 64, z: 19, facingDirection: 2 });
+    assert.deepEqual(north, { kind: "wall", x: 10, y: 64, z: 19, facingDirection: 2 });
 
     // East (+X) open -> facing_direction 5
     const east = findDeathSignPlacement(chestPos, OVERWORLD_ID, (x, y, z) => x === 11 && y === 64 && z === 20);
-    assert.deepEqual(east, { x: 11, y: 64, z: 20, facingDirection: 5 });
+    assert.deepEqual(east, { kind: "wall", x: 11, y: 64, z: 20, facingDirection: 5 });
 
     // West (-X) open -> facing_direction 4
     const west = findDeathSignPlacement(chestPos, OVERWORLD_ID, (x, y, z) => x === 9 && y === 64 && z === 20);
-    assert.deepEqual(west, { x: 9, y: 64, z: 20, facingDirection: 4 });
+    assert.deepEqual(west, { kind: "wall", x: 9, y: 64, z: 20, facingDirection: 4 });
 
     // Double chest: skips second chest block itself and picks open neighbor
     const doubleChest = [
@@ -134,7 +134,15 @@ describe("essentials/deathChestLogic", () => {
       { x: 10, y: 64, z: 21 },
     ];
     const dblSign = findDeathSignPlacement(doubleChest, OVERWORLD_ID, (x, y, z) => y === 64 && z >= 21 && x === 10);
-    assert.deepEqual(dblSign, { x: 10, y: 64, z: 22, facingDirection: 3 });
+    assert.deepEqual(dblSign, { kind: "wall", x: 10, y: 64, z: 22, facingDirection: 3 });
+
+    // All horizontal sides blocked, y + 1 open -> standing_sign fallback
+    const standing = findDeathSignPlacement(chestPos, OVERWORLD_ID, (x, y, z) => x === 10 && y === 65 && z === 20);
+    assert.deepEqual(standing, { kind: "standing", x: 10, y: 65, z: 20, groundSignDirection: 0 });
+
+    // Standing fallback respects maxY ceiling (Nether maxY = 127)
+    const atCeiling = findDeathSignPlacement([{ x: 0, y: 127, z: 0 }], NETHER_ID, (x, y, z) => y === 128);
+    assert.equal(atCeiling, null);
 
     // Fully enclosed -> non-destructive null
     assert.equal(findDeathSignPlacement(chestPos, OVERWORLD_ID, () => false), null);
