@@ -5,6 +5,7 @@
  * Pure ESM module (zero @minecraft/server imports) for deterministic Node testing.
  */
 
+export const PACK_VERSION = "1.1.0";
 export const PREFIX = "\u00a78[\u00a7bEssentials\u00a78]\u00a7r";
 
 export const PROP_CONFIG_V1 = "ishies:config_v1";

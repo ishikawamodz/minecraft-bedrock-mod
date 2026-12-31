@@ -8,7 +8,7 @@
 
 import { PlayerPermissionLevel, system, world } from "@minecraft/server";
 import { ActionFormData, FormCancelationReason, ModalFormData } from "@minecraft/server-ui";
-import { PREFIX, sanitizeConfig, snapSliderValue } from "../logic/config.js";
+import { PACK_VERSION, PREFIX, sanitizeConfig, snapSliderValue } from "../logic/config.js";
 import {
   deleteHome,
   formatDimensionName,
@@ -142,7 +142,7 @@ async function showMainMenu(player, stateStore) {
   const op = isOperator(player);
   const actions = [];
   const form = new ActionFormData()
-    .title("Essentials")
+    .title(`Essentials v${PACK_VERSION}`)
     .body("Choose a category below.");
 
   form.button("Homes");

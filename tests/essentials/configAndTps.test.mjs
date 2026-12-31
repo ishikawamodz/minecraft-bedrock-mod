@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  PACK_VERSION,
   createDefaultConfig,
   createDefaultPrefs,
   deserializeConfig,
@@ -174,5 +175,15 @@ describe("essentials/pack hygiene", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ESSENTIALS_DIR, "manifest.json"), "utf8"));
     const uiDep = manifest.dependencies.find((d) => d.module_name === "@minecraft/server-ui");
     assert.deepEqual(uiDep, { module_name: "@minecraft/server-ui", version: "2.0.0" });
+    assert.equal(PACK_VERSION, "1.1.0");
+    assert.equal(PACK_VERSION, manifest.header.version.join("."));
+
+    const langText = fs.readFileSync(path.join(ESSENTIALS_DIR, "texts", "en_US.lang"), "utf8");
+    const packNameLine = langText.split("\n").find((line) => line.startsWith("pack.name="));
+    assert.ok(packNameLine, "en_US.lang must define pack.name");
+    assert.ok(
+      packNameLine.includes(`v${PACK_VERSION}`),
+      `en_US.lang pack.name must contain v${PACK_VERSION} (got "${packNameLine}")`,
+    );
   });
 });
