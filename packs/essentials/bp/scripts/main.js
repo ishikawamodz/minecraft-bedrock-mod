@@ -7,12 +7,18 @@
  * disconnect cleanup, and the generic `ishies:import_home` ScriptEvent channel.
  */
 
-import { system, world } from "@minecraft/server";
+import { PlayerPermissionLevel, system, world } from "@minecraft/server";
 import { PREFIX } from "./logic/config.js";
 import { pruneExpiredRequests } from "./logic/tprLogic.js";
 import { registerEssentialsCommands } from "./runtime/commands.js";
 import { registerDeathHandler } from "./runtime/deathHandler.js";
-import { EssentialsStateStore, safeSendMessage } from "./runtime/stateStore.js";
+import {
+  EssentialsStateStore,
+  clearTpsHudSlot,
+  formatTpsHudLine,
+  renderTpsHudForPlayer,
+  safeSendMessage,
+} from "./runtime/stateStore.js";
 
 const SCRIPT_EVENT_IMPORT_HOME = "ishies:import_home";
 const MAX_SCRIPT_EVENT_BYTES = 512;
@@ -32,34 +38,57 @@ world.afterEvents.worldLoad.subscribe(() => {
 
   stateStore.loadFromWorld();
 
-  // Rolling TPS / MSPT ring buffer (1 Hz / 20-tick interval sample)
+  // Single 1 Hz (20-tick) scheduler: TPS/MSPT sampling + live TPS HUD + TPR timeout sweep
   stateStore.tpsTracker.recordSample(system.currentTick, Date.now());
   system.runInterval(() => {
-    stateStore.tpsTracker.recordSample(system.currentTick, Date.now());
-  }, 20);
+    const nowTick = system.currentTick;
+    stateStore.tpsTracker.recordSample(nowTick, Date.now());
 
-  // Periodic TPR timeout sweep (O(1) skip when queue is empty)
-  system.runInterval(() => {
-    if (stateStore.tprState.byTarget.size === 0) {
+    const hasTpsHud = stateStore.tpsHudModeByPlayer.size > 0;
+    const expired =
+      stateStore.tprState.byTarget.size > 0
+        ? pruneExpiredRequests(stateStore.tprState, nowTick)
+        : [];
+
+    if (!hasTpsHud && expired.length === 0) {
       return;
     }
-    const expired = pruneExpiredRequests(stateStore.tprState, system.currentTick);
-    if (expired.length === 0) {
-      return;
-    }
+
     let players;
     try {
       players = world.getAllPlayers();
     } catch {
       return;
     }
-    for (const req of expired) {
-      const requester = players.find((p) => p.isValid && p.id === req.requesterId);
-      if (requester) {
-        safeSendMessage(
-          requester,
-          `${PREFIX} \u00a7eYour teleport request to \u00a7f${req.targetName} \u00a7eexpired.`,
-        );
+
+    if (hasTpsHud) {
+      const hudLine = formatTpsHudLine(stateStore.tpsTracker.getMetrics());
+      for (const player of players) {
+        if (!player || !player.isValid) {
+          continue;
+        }
+        const mode = stateStore.tpsHudModeByPlayer.get(player.id);
+        if (!mode) {
+          continue;
+        }
+        if (player.playerPermissionLevel !== PlayerPermissionLevel.Operator) {
+          clearTpsHudSlot(player, mode);
+          stateStore.tpsHudModeByPlayer.delete(player.id);
+          continue;
+        }
+        renderTpsHudForPlayer(player, mode, hudLine);
+      }
+    }
+
+    if (expired.length > 0) {
+      for (const req of expired) {
+        const requester = players.find((p) => p.isValid && p.id === req.requesterId);
+        if (requester) {
+          safeSendMessage(
+            requester,
+            `${PREFIX} \u00a7eYour teleport request to \u00a7f${req.targetName} \u00a7eexpired.`,
+          );
+        }
       }
     }
   }, 20);

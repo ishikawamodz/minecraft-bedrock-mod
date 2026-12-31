@@ -267,15 +267,19 @@ function spawnDeathChestDeferred(player, deathLoc, stateStore) {
     dimensionId: deathLoc.dimensionId,
   };
 
+  const locPart = stateStore.config.deathCoordsEnabled
+    ? ` at ${formatCoords(chestLoc)} \u00a7a`
+    : " ";
+
   if (remainingOnGround > 0) {
     safeSendMessage(
       player,
-      `${PREFIX} \u00a7aDeath chest placed at ${formatCoords(chestLoc)} \u00a7a(\u00a7f${storedStacks} \u00a7astack(s) stored; \u00a7e${remainingOnGround} \u00a7aoverflow stack(s) left on ground).`,
+      `${PREFIX} \u00a7aDeath chest placed${locPart}(\u00a7f${storedStacks} \u00a7astack(s) stored; \u00a7e${remainingOnGround} \u00a7aoverflow stack(s) left on ground).`,
     );
   } else {
     safeSendMessage(
       player,
-      `${PREFIX} \u00a7aDeath chest placed at ${formatCoords(chestLoc)} \u00a7a(\u00a7f${storedStacks} \u00a7astack(s) stored).`,
+      `${PREFIX} \u00a7aDeath chest placed${locPart}(\u00a7f${storedStacks} \u00a7astack(s) stored).`,
     );
   }
 }
@@ -323,14 +327,13 @@ export function registerDeathHandler(stateStore) {
     }
 
     if (stateStore.config.deathChestEnabled) {
-      const prefs = stateStore.readPlayerPrefs(deadEntity);
       let keepInventory = false;
       try {
         keepInventory = world.gameRules.keepInventory === true;
       } catch {
         keepInventory = false;
       }
-      if (prefs.deathChest !== false && !keepInventory) {
+      if (!keepInventory) {
         system.run(() => {
           spawnDeathChestDeferred(deadEntity, deathLoc, stateStore);
         });

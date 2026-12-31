@@ -376,7 +376,7 @@ describe("Manifest verifier", () => {
     }
   });
 
-  it("passes @minecraft/server 2.12.0 while rejecting 2.13.0-beta, 2.14.0-beta, and @minecraft/server-ui", () => {
+  it("passes @minecraft/server 2.12.0 and @minecraft/server-ui 2.0.0 while rejecting -beta and unapproved versions", () => {
     const tmp = makeTempDir();
     try {
       const okPacksDir = path.join(tmp, "ok-packs");
@@ -450,6 +450,7 @@ describe("Manifest verifier", () => {
                 },
               ],
               dependencies: [{ module_name: "@minecraft/server", version: badVer }],
+              metadata: { product_type: "addon" },
             },
             null,
             2,
@@ -467,10 +468,10 @@ describe("Manifest verifier", () => {
         assert.ok(badRes.errors.some((e) => /beta/i.test(e)));
       }
 
-      const uiPacksDir = path.join(tmp, "bad-ui");
+      const okUiPacksDir = path.join(tmp, "ok-ui");
       writeFile(
-        uiPacksDir,
-        "anti-exploit/bp/manifest.json",
+        okUiPacksDir,
+        "essentials/bp/manifest.json",
         JSON.stringify(
           {
             format_version: 2,
@@ -491,31 +492,76 @@ describe("Manifest verifier", () => {
               },
             ],
             dependencies: [
-              { module_name: "@minecraft/server", version: "2.12.0" },
+              { module_name: "@minecraft/server", version: "2.6.0" },
               { module_name: "@minecraft/server-ui", version: "2.0.0" },
             ],
+            metadata: { product_type: "addon" },
           },
           null,
           2,
         ),
       );
-      writeFile(uiPacksDir, "anti-exploit/bp/texts/languages.json", '["en_US"]\n');
+      writeFile(okUiPacksDir, "essentials/bp/texts/languages.json", '["en_US"]\n');
       writeFile(
-        uiPacksDir,
-        "anti-exploit/bp/texts/en_US.lang",
-        "pack.name=Anti-Exploit v1.0.0\npack.description=Test pack\n",
+        okUiPacksDir,
+        "essentials/bp/texts/en_US.lang",
+        "pack.name=Essentials v1.0.0\npack.description=Test pack\n",
       );
       writeFile(
-        uiPacksDir,
-        "anti-exploit/bp/scripts/main.js",
+        okUiPacksDir,
+        "essentials/bp/scripts/main.js",
         'import { ActionFormData } from "@minecraft/server-ui";\nvoid ActionFormData;\n',
       );
-      const uiManifestRes = checkManifests(uiPacksDir);
-      assert.equal(uiManifestRes.ok, false);
-      assert.ok(uiManifestRes.errors.some((e) => /@minecraft\/server-ui/i.test(e)));
-      const uiScriptsRes = checkScripts(uiPacksDir);
-      assert.equal(uiScriptsRes.ok, false);
-      assert.ok(uiScriptsRes.errors.some((e) => /@minecraft\/server-ui/i.test(e)));
+      const okUiManifestRes = checkManifests(okUiPacksDir);
+      assert.equal(okUiManifestRes.ok, true, okUiManifestRes.errors.join("\n"));
+      const okUiScriptsRes = checkScripts(okUiPacksDir);
+      assert.equal(okUiScriptsRes.ok, true, okUiScriptsRes.errors.join("\n"));
+
+      for (const badUiVer of ["2.1.0-beta", "1.3.0"]) {
+        const badUiPacksDir = path.join(tmp, `bad-ui-${badUiVer}`);
+        writeFile(
+          badUiPacksDir,
+          "essentials/bp/manifest.json",
+          JSON.stringify(
+            {
+              format_version: 2,
+              header: {
+                name: "pack.name",
+                description: "pack.description",
+                uuid: crypto.randomUUID(),
+                version: [1, 0, 0],
+                min_engine_version: [1, 21, 120],
+              },
+              modules: [
+                {
+                  type: "script",
+                  language: "javascript",
+                  uuid: crypto.randomUUID(),
+                  entry: "scripts/main.js",
+                  version: [1, 0, 0],
+                },
+              ],
+              dependencies: [
+                { module_name: "@minecraft/server", version: "2.6.0" },
+                { module_name: "@minecraft/server-ui", version: badUiVer },
+              ],
+              metadata: { product_type: "addon" },
+            },
+            null,
+            2,
+          ),
+        );
+        writeFile(badUiPacksDir, "essentials/bp/texts/languages.json", '["en_US"]\n');
+        writeFile(
+          badUiPacksDir,
+          "essentials/bp/texts/en_US.lang",
+          "pack.name=Essentials v1.0.0\npack.description=Test pack\n",
+        );
+        writeFile(badUiPacksDir, "essentials/bp/scripts/main.js", "export const ok = true;\n");
+        const badUiRes = checkManifests(badUiPacksDir);
+        assert.equal(badUiRes.ok, false, `Expected @minecraft/server-ui ${badUiVer} to fail`);
+        assert.ok(badUiRes.errors.some((e) => /@minecraft\/server-ui/i.test(e)));
+      }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

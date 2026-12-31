@@ -20,14 +20,14 @@ export const MAX_DYNAMIC_PROPERTY_BYTES = 32000;
  */
 export const CONFIG_SCHEMA = Object.freeze({
   homesEnabled: Object.freeze({ type: "bool", defaultValue: true }),
-  maxHomes: Object.freeze({ type: "int", defaultValue: 5, min: 1, max: 25 }),
-  homeCooldownSec: Object.freeze({ type: "int", defaultValue: 5, min: 0, max: 300 }),
+  maxHomes: Object.freeze({ type: "int", defaultValue: 10, min: 1, max: 25 }),
+  homeCooldownSec: Object.freeze({ type: "int", defaultValue: 30, min: 0, max: 300 }),
   tprEnabled: Object.freeze({ type: "bool", defaultValue: true }),
-  tprCooldownSec: Object.freeze({ type: "int", defaultValue: 15, min: 0, max: 300 }),
+  tprCooldownSec: Object.freeze({ type: "int", defaultValue: 30, min: 0, max: 300 }),
   tprTimeoutSec: Object.freeze({ type: "int", defaultValue: 60, min: 10, max: 300 }),
   backEnabled: Object.freeze({ type: "bool", defaultValue: true }),
   backOnDeath: Object.freeze({ type: "bool", defaultValue: true }),
-  backCooldownSec: Object.freeze({ type: "int", defaultValue: 5, min: 0, max: 300 }),
+  backCooldownSec: Object.freeze({ type: "int", defaultValue: 60, min: 0, max: 300 }),
   deathCoordsEnabled: Object.freeze({ type: "bool", defaultValue: true }),
   deathChestEnabled: Object.freeze({ type: "bool", defaultValue: true }),
 });
@@ -175,37 +175,61 @@ export function parseConfigValue(key, rawValue) {
 }
 
 /**
+ * Snaps a numeric value to a valid slider step aligned to `min` within `[min, max]`.
+ *
+ * @param {unknown} value
+ * @param {number} min
+ * @param {number} max
+ * @param {number} [step=1]
+ * @returns {number}
+ */
+export function snapSliderValue(value, min, max, step = 1) {
+  const safeStep = typeof step === "number" && Number.isFinite(step) && step > 0 ? step : 1;
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return min;
+  }
+  const clamped = Math.min(max, Math.max(min, value));
+  const steps = Math.round((clamped - min) / safeStep);
+  let snapped = min + steps * safeStep;
+  if (snapped > max) {
+    snapped = min + Math.floor((max - min) / safeStep) * safeStep;
+  }
+  if (snapped < min) {
+    return min;
+  }
+  return snapped;
+}
+
+/**
  * Returns default per-player preferences (`ishies:prefs_v1`).
  *
- * @returns {{ tpToggle: boolean, deathChest: boolean }}
+ * @returns {{ tpToggle: boolean }}
  */
 export function createDefaultPrefs() {
   return {
     tpToggle: true,
-    deathChest: true,
   };
 }
 
 /**
  * Serializes per-player preferences into compact JSON.
  *
- * @param {{ tpToggle?: boolean, deathChest?: boolean }} prefs
+ * @param {{ tpToggle?: boolean }} prefs
  * @returns {string}
  */
 export function serializePrefs(prefs) {
   const safe = createDefaultPrefs();
   if (prefs && typeof prefs === "object") {
     if (typeof prefs.tpToggle === "boolean") safe.tpToggle = prefs.tpToggle;
-    if (typeof prefs.deathChest === "boolean") safe.deathChest = prefs.deathChest;
   }
   return JSON.stringify(safe);
 }
 
 /**
- * Deserializes per-player preferences safely.
+ * Deserializes per-player preferences safely, ignoring legacy fields such as `deathChest`.
  *
  * @param {unknown} rawJson
- * @returns {{ tpToggle: boolean, deathChest: boolean }}
+ * @returns {{ tpToggle: boolean }}
  */
 export function deserializePrefs(rawJson) {
   const safe = createDefaultPrefs();
@@ -216,7 +240,6 @@ export function deserializePrefs(rawJson) {
     const parsed = JSON.parse(rawJson);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       if (typeof parsed.tpToggle === "boolean") safe.tpToggle = parsed.tpToggle;
-      if (typeof parsed.deathChest === "boolean") safe.deathChest = parsed.deathChest;
     }
   } catch {
     // Fallback to defaults

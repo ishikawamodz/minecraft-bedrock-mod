@@ -8,6 +8,8 @@ import {
   createRequest,
   createTprState,
   denyRequest,
+  getOutgoingRequests,
+  parseTprCommandArgs,
   pruneExpiredRequests,
 } from "../../packs/essentials/bp/scripts/logic/tprLogic.js";
 
@@ -53,6 +55,7 @@ describe("essentials/tprLogic", () => {
       timeoutSec: 60,
     });
     assert.equal(r1.ok, true);
+    assert.equal(getOutgoingRequests(state, "p1", 100).length, 1);
 
     // Duplicate active request to same target rejected
     const dup = createRequest(state, {
@@ -152,5 +155,50 @@ describe("essentials/tprLogic", () => {
     });
     cleanupPlayerTpr(state, "p2");
     assert.equal(countActiveRequests(state, 3000), 0);
+  });
+
+  it("parses consolidated /es:tpr subcommands, aliases, @accept literal targets, and unquoted multi-word names", () => {
+    // Accept aliases
+    assert.deepEqual(parseTprCommandArgs("accept"), { kind: "accept", query: "" });
+    assert.deepEqual(parseTprCommandArgs("A"), { kind: "accept", query: "" });
+    assert.deepEqual(parseTprCommandArgs("yes"), { kind: "accept", query: "" });
+    assert.deepEqual(parseTprCommandArgs("y"), { kind: "accept", query: "" });
+    assert.deepEqual(parseTprCommandArgs("accept", "Cool", "Builder"), {
+      kind: "accept",
+      query: "Cool Builder",
+    });
+
+    // Deny aliases
+    assert.deepEqual(parseTprCommandArgs("deny"), { kind: "deny", query: "" });
+    assert.deepEqual(parseTprCommandArgs("d"), { kind: "deny", query: "" });
+    assert.deepEqual(parseTprCommandArgs("no"), { kind: "deny", query: "" });
+    assert.deepEqual(parseTprCommandArgs("n"), { kind: "deny", query: "" });
+    assert.deepEqual(parseTprCommandArgs("decline", "Steve"), { kind: "deny", query: "Steve" });
+
+    // Cancel, toggle, list
+    assert.deepEqual(parseTprCommandArgs("cancel"), { kind: "cancel" });
+    assert.deepEqual(parseTprCommandArgs("c"), { kind: "cancel" });
+    assert.deepEqual(parseTprCommandArgs("toggle"), { kind: "toggle" });
+    assert.deepEqual(parseTprCommandArgs("list"), { kind: "list" });
+    assert.deepEqual(parseTprCommandArgs("ls"), { kind: "list" });
+
+    // Operator on/off toggles
+    assert.deepEqual(parseTprCommandArgs("on"), { kind: "set_enabled", enabled: true });
+    assert.deepEqual(parseTprCommandArgs("enable"), { kind: "set_enabled", enabled: true });
+    assert.deepEqual(parseTprCommandArgs("off"), { kind: "set_enabled", enabled: false });
+    assert.deepEqual(parseTprCommandArgs("disable"), { kind: "set_enabled", enabled: false });
+
+    // Literal @accept targets a player named "accept" instead of invoking the accept subcommand
+    assert.deepEqual(parseTprCommandArgs("@accept"), { kind: "send", query: "@accept" });
+
+    // Unquoted multi-word player name works without quotes on mobile
+    assert.deepEqual(parseTprCommandArgs("Cool", "Builder"), {
+      kind: "send",
+      query: "Cool Builder",
+    });
+    assert.deepEqual(parseTprCommandArgs("The", "Cool", "Red", "Builder"), {
+      kind: "send",
+      query: "The Cool Red Builder",
+    });
   });
 });

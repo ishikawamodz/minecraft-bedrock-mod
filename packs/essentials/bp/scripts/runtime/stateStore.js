@@ -68,6 +68,101 @@ export function formatCoords(loc) {
 }
 
 /**
+ * Formats a compact 1-line color-coded TPS/MSPT HUD string.
+ *
+ * @param {{ tps20: number, tps100: number, mspt: number }} metrics
+ * @returns {string}
+ */
+export function formatTpsHudLine(metrics) {
+  const color = metrics.tps20 >= 18 ? "\u00a7a" : metrics.tps20 >= 14 ? "\u00a7e" : "\u00a7c";
+  return `\u00a7bTPS: ${color}${metrics.tps20.toFixed(1)}\u00a77/\u00a7f${metrics.tps100.toFixed(1)} \u00a77| \u00a7f${metrics.mspt.toFixed(1)}ms`;
+}
+
+/**
+ * Clears a previously used HUD display slot (`actionbar` or `subtitle`) for a player.
+ * Must be called outside read-only custom command context (e.g. inside `system.run`).
+ *
+ * @param {import("@minecraft/server").Player | null | undefined} player
+ * @param {"actionbar" | "subtitle" | null | undefined} prevMode
+ */
+export function clearTpsHudSlot(player, prevMode) {
+  if (!player || !player.isValid || !prevMode) {
+    return;
+  }
+  try {
+    if (prevMode === "actionbar") {
+      player.onScreenDisplay.setActionBar("");
+    } else if (prevMode === "subtitle") {
+      player.onScreenDisplay.setTitle("", {
+        fadeInDuration: 0,
+        stayDuration: 0,
+        fadeOutDuration: 0,
+      });
+    }
+  } catch {
+    // Ignore transient HUD errors on disconnecting players
+  }
+}
+
+/**
+ * Renders the live TPS HUD line to the player's chosen HUD slot.
+ *
+ * @param {import("@minecraft/server").Player | null | undefined} player
+ * @param {"actionbar" | "subtitle"} mode
+ * @param {string} line
+ */
+export function renderTpsHudForPlayer(player, mode, line) {
+  if (!player || !player.isValid) {
+    return;
+  }
+  try {
+    if (mode === "actionbar") {
+      player.onScreenDisplay.setActionBar(line);
+    } else if (mode === "subtitle") {
+      player.onScreenDisplay.setTitle(" ", {
+        subtitle: line,
+        fadeInDuration: 0,
+        stayDuration: 30,
+        fadeOutDuration: 5,
+      });
+    }
+  } catch {
+    // Ignore transient HUD errors on disconnecting players
+  }
+}
+
+/**
+ * Applies a live TPS HUD mode (`"actionbar"`, `"subtitle"`, or `null` for off),
+ * clearing any previous slot cleanly before rendering the new slot.
+ * Must be called inside `system.run(...)` or an async form callback.
+ *
+ * @param {EssentialsStateStore} stateStore
+ * @param {import("@minecraft/server").Player} player
+ * @param {"actionbar" | "subtitle" | null} nextMode
+ * @returns {"actionbar" | "subtitle" | null}
+ */
+export function applyPlayerTpsHudMode(stateStore, player, nextMode) {
+  if (!player || !player.isValid) {
+    return null;
+  }
+  const normalized = nextMode === "actionbar" || nextMode === "subtitle" ? nextMode : null;
+  const prevMode = stateStore.tpsHudModeByPlayer.get(player.id) ?? null;
+
+  if (prevMode && prevMode !== normalized) {
+    clearTpsHudSlot(player, prevMode);
+  }
+
+  if (normalized) {
+    stateStore.tpsHudModeByPlayer.set(player.id, normalized);
+    renderTpsHudForPlayer(player, normalized, formatTpsHudLine(stateStore.tpsTracker.getMetrics()));
+    return normalized;
+  }
+
+  stateStore.tpsHudModeByPlayer.delete(player.id);
+  return null;
+}
+
+/**
  * Centralized runtime state store for Essentials.
  */
 export class EssentialsStateStore {
@@ -83,6 +178,10 @@ export class EssentialsStateStore {
     this.homeCooldownUntilTick = new Map();
     /** @type {Map<string, number>} */
     this.backCooldownUntilTick = new Map();
+    /** @type {Map<string, "actionbar" | "subtitle">} */
+    this.tpsHudModeByPlayer = new Map();
+    /** @type {Set<string>} */
+    this.activeGuiPlayers = new Set();
   }
 
   /**
@@ -469,6 +568,8 @@ export class EssentialsStateStore {
     this.backLocations.delete(playerId);
     this.homeCooldownUntilTick.delete(playerId);
     this.backCooldownUntilTick.delete(playerId);
+    this.tpsHudModeByPlayer.delete(playerId);
+    this.activeGuiPlayers.delete(playerId);
     cleanupPlayerTpr(this.tprState, playerId);
   }
 }

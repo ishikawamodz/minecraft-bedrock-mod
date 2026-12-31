@@ -9,7 +9,7 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
 - **Repository Owner / Git Author:** `ishikawamodz`
 - **Target Game & Server:** Minecraft: Bedrock Edition `26.70` / Bedrock Dedicated Server (BDS) `1.26.70.3` + Android mobile clients.
 - **Graphics Compatibility:** Vibrant Visuals compatible — every Resource Pack under `packs/` MUST declare top-level `"capabilities": ["pbr"]`, omit `"pack_scope"`, and define `header.min_engine_version` numerically `>= [1, 21, 120]` (`"1.21.120"` in `format_version: 3`).
-- **Script API Baseline:** Stable releases only — `@minecraft/server` `"2.0.0"`, `"2.1.0"`, `"2.6.0"`, or `"2.12.0"` (zero `@minecraft/server-ui`).
+- **Script API Baseline:** Stable releases only — `@minecraft/server` `"2.0.0"`, `"2.1.0"`, `"2.6.0"`, or `"2.12.0"`, and `@minecraft/server-ui` `"2.0.0"` (zero `-beta`).
   - **NO beta APIs** (never `-beta` suffixes on any `module_name` dependency across any pack).
   - **NO legacy `"script_eval"` capability** in any `manifest.json`.
   - **NO experimental toggles** required on BDS or client worlds.

@@ -7,6 +7,7 @@ import { assertValidUtf8Text } from "../lib/textHygiene.mjs";
 
 export const ALLOWED_BEDROCK_MODULES = new Set([
   "@minecraft/server",
+  "@minecraft/server-ui",
   "@minecraft/server-admin",
   "@minecraft/server-net",
 ]);
@@ -16,6 +17,10 @@ export const ALLOWED_STABLE_SERVER_VERSIONS = new Set([
   "2.1.0",
   "2.6.0",
   "2.12.0",
+]);
+
+export const ALLOWED_STABLE_SERVER_UI_VERSIONS = new Set([
+  "2.0.0",
 ]);
 
 /**

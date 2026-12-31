@@ -12,6 +12,7 @@ import {
   sanitizeConfig,
   serializeConfig,
   serializePrefs,
+  snapSliderValue,
 } from "../../packs/essentials/bp/scripts/logic/config.js";
 import { TpsTracker } from "../../packs/essentials/bp/scripts/logic/tpsTracker.js";
 
@@ -22,14 +23,14 @@ describe("essentials/config", () => {
   it("creates validated defaults, clamps out-of-range values, and round-trips JSON", () => {
     const def = createDefaultConfig();
     assert.equal(def.homesEnabled, true);
-    assert.equal(def.maxHomes, 5);
-    assert.equal(def.homeCooldownSec, 5);
+    assert.equal(def.maxHomes, 10);
+    assert.equal(def.homeCooldownSec, 30);
     assert.equal(def.tprEnabled, true);
-    assert.equal(def.tprCooldownSec, 15);
+    assert.equal(def.tprCooldownSec, 30);
     assert.equal(def.tprTimeoutSec, 60);
     assert.equal(def.backEnabled, true);
     assert.equal(def.backOnDeath, true);
-    assert.equal(def.backCooldownSec, 5);
+    assert.equal(def.backCooldownSec, 60);
     assert.equal(def.deathCoordsEnabled, true);
     assert.equal(def.deathChestEnabled, true);
 
@@ -48,6 +49,19 @@ describe("essentials/config", () => {
     const roundTrip = deserializeConfig(serializeConfig(clamped));
     assert.deepEqual(roundTrip, clamped);
     assert.deepEqual(deserializeConfig("{bad json"), createDefaultConfig());
+  });
+
+  it("snaps ModalFormData slider default values cleanly to valid steps within [min, max]", () => {
+    assert.equal(snapSliderValue(30, 0, 300, 5), 30);
+    assert.equal(snapSliderValue(32, 0, 300, 5), 30);
+    assert.equal(snapSliderValue(33, 0, 300, 5), 35);
+    assert.equal(snapSliderValue(-10, 0, 300, 5), 0);
+    assert.equal(snapSliderValue(999, 0, 300, 5), 300);
+    assert.equal(snapSliderValue(12, 10, 300, 5), 10);
+    assert.equal(snapSliderValue(13, 10, 300, 5), 15);
+    assert.equal(snapSliderValue(10, 1, 25, 1), 10);
+    assert.equal(snapSliderValue(Number.NaN, 10, 300, 5), 10);
+    assert.equal(snapSliderValue(99, 0, 12, 5), 10);
   });
 
   it("parses and validates /es:config key/value inputs", () => {
@@ -69,10 +83,18 @@ describe("essentials/config", () => {
     assert.equal(parseConfigValue("nonexistent", "true").ok, false);
   });
 
-  it("round-trips per-player preferences safely", () => {
-    assert.deepEqual(createDefaultPrefs(), { tpToggle: true, deathChest: true });
-    const encoded = serializePrefs({ tpToggle: false, deathChest: false });
-    assert.deepEqual(deserializePrefs(encoded), { tpToggle: false, deathChest: false });
+  it("round-trips simplified per-player preferences and ignores legacy deathChest field", () => {
+    assert.deepEqual(createDefaultPrefs(), { tpToggle: true });
+    const encoded = serializePrefs({ tpToggle: false });
+    assert.deepEqual(deserializePrefs(encoded), { tpToggle: false });
+    assert.deepEqual(
+      deserializePrefs(JSON.stringify({ tpToggle: false, deathChest: false })),
+      { tpToggle: false },
+    );
+    assert.deepEqual(
+      deserializePrefs(JSON.stringify({ deathChest: false })),
+      { tpToggle: true },
+    );
     assert.deepEqual(deserializePrefs("corrupt"), createDefaultPrefs());
   });
 });
@@ -119,7 +141,7 @@ describe("essentials/tpsTracker", () => {
 });
 
 describe("essentials/pack hygiene", () => {
-  it("enforces strict 7-bit ASCII LF encoding and zero forbidden tokens across all text files", () => {
+  it("enforces strict 7-bit ASCII LF encoding, zero forbidden tokens, and stable @minecraft/server-ui 2.0.0", () => {
     const textExts = new Set([".js", ".mjs", ".json", ".lang"]);
     const files = [];
 
@@ -134,7 +156,7 @@ describe("essentials/pack hygiene", () => {
       }
     }
     walk(ESSENTIALS_DIR);
-    assert.ok(files.length >= 10);
+    assert.ok(files.length >= 11);
 
     for (const filePath of files) {
       const buf = fs.readFileSync(filePath);
@@ -147,7 +169,10 @@ describe("essentials/pack hygiene", () => {
       const text = buf.toString("utf8");
       assert.equal(text.includes("tdt_"), false, `${rel}: forbidden tdt_ token`);
       assert.equal(text.includes("-beta"), false, `${rel}: forbidden -beta token`);
-      assert.equal(text.includes("@minecraft/server-ui"), false, `${rel}: forbidden server-ui`);
     }
+
+    const manifest = JSON.parse(fs.readFileSync(path.join(ESSENTIALS_DIR, "manifest.json"), "utf8"));
+    const uiDep = manifest.dependencies.find((d) => d.module_name === "@minecraft/server-ui");
+    assert.deepEqual(uiDep, { module_name: "@minecraft/server-ui", version: "2.0.0" });
   });
 });
