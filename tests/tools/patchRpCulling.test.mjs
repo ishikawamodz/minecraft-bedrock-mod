@@ -258,18 +258,26 @@ function createSyntheticThirdPartyRp(baseDir) {
   return { sourceUuid };
 }
 
-test("loadGalliumMetadata reads all 93 cullable entities and 55 attachables dynamically", () => {
+test("loadGalliumMetadata reads all 93 cullable entities, 55 attachables, 29 armor gates, and 14 leaves dynamically", () => {
   const meta = loadGalliumMetadata(DEFAULT_REPO_ROOT);
 
   assert.equal(meta.cullableEntityNames.length, 93);
   assert.equal(meta.baseDistByIdentifier.size, 93);
   assert.equal(meta.attachableIdentifiers.size, 55);
+  assert.equal(meta.humanoidArmorIdentifiers.size, 29);
+  assert.equal(meta.leafBlockTextures.length, 14);
   assert.deepEqual(meta.galliumVersion, [1, 2, 1]);
   assert.equal(meta.galliumVersionString, "1.2.1");
   assert.equal(meta.baseDistByIdentifier.get("minecraft:villager_v2"), 209);
   assert.equal(meta.baseDistByIdentifier.get("minecraft:allay"), 66);
   assert.ok(meta.attachableIdentifiers.has("minecraft:diamond_chestplate"));
+  assert.ok(meta.humanoidArmorIdentifiers.has("minecraft:diamond_chestplate"));
+  assert.ok(!meta.humanoidArmorIdentifiers.has("minecraft:bow"));
   assert.ok(meta.leaseAnimationRaw.length > 0);
+  for (const leaf of meta.leafBlockTextures) {
+    assert.ok(leaf.relPath.startsWith("textures/blocks/") && leaf.relPath.endsWith(".png"));
+    assert.ok(leaf.data.length > 0);
+  }
 
   for (const [id, dist] of meta.baseDistByIdentifier) {
     assert.ok(
@@ -788,6 +796,325 @@ test("patchClientEntity and patchAttachable skip empty or whitespace render_cont
     "controller.render.armor.v2": "!(c.owning_entity -> v.ishiga_gone)",
   });
   assert.ok(!JSON.stringify(attRcs).includes("&& ()"));
+});
+
+test("patchAttachable applies <= 32.0 distance gate to 29 humanoid armor IDs with <= 1 arrow and leaves non-armor uncapped", () => {
+  const { attachableIdentifiers, humanoidArmorIdentifiers } = loadGalliumMetadata(DEFAULT_REPO_ROOT);
+  assert.equal(humanoidArmorIdentifiers.size, 29);
+
+  // Every one of the 29 humanoid armor identifiers gets the <= 32.0 gate
+  for (const armorId of humanoidArmorIdentifiers) {
+    const res = patchAttachable(
+      {
+        format_version: "1.26.30",
+        "minecraft:attachable": {
+          description: {
+            identifier: armorId,
+            render_controllers: [
+              "controller.render.armor.v2",
+              { "controller.render.armor.trim": "q.is_enchanted" },
+            ],
+          },
+        },
+      },
+      `attachables/${armorId.replace("minecraft:", "")}.json`,
+      attachableIdentifiers,
+      humanoidArmorIdentifiers,
+    );
+    assert.equal(res.patched, true);
+    assert.equal(res.armorDistanceGated, true);
+    assert.equal(res.wrappedCount, 2);
+
+    const rcs = res.doc["minecraft:attachable"].description.render_controllers;
+    assert.deepEqual(rcs[0], {
+      "controller.render.armor.v2":
+        "!(c.owning_entity -> v.ishiga_gone) && (q.is_owner_identifier_any('minecraft:player', 'minecraft:armor_stand') || q.distance_from_camera <= 32.0)",
+    });
+    assert.deepEqual(rcs[1], {
+      "controller.render.armor.trim":
+        "!(c.owning_entity -> v.ishiga_gone) && (q.is_owner_identifier_any('minecraft:player', 'minecraft:armor_stand') || q.distance_from_camera <= 32.0) && (q.is_enchanted)",
+    });
+    for (const rc of rcs) {
+      for (const cond of Object.values(rc)) {
+        const arrows = cond.match(/->/g) ?? [];
+        assert.equal(arrows.length, 1, `Expected 1 arrow in "${cond}", got ${arrows.length}`);
+      }
+    }
+  }
+
+  // Non-armor attachable from the 55-set remains uncapped (no <= 32.0 clause)
+  const nonArmorId = [...attachableIdentifiers].find((id) => !humanoidArmorIdentifiers.has(id));
+  assert.ok(nonArmorId, "Expected at least one non-armor attachable in Gallium 55-set");
+  const nonArmorRes = patchAttachable(
+    {
+      format_version: "1.10.0",
+      "minecraft:attachable": {
+        description: {
+          identifier: nonArmorId,
+          render_controllers: [
+            "controller.render.non_armor",
+            { "controller.render.non_armor.glow": "q.is_enchanted" },
+          ],
+        },
+      },
+    },
+    "attachables/non_armor.json",
+    attachableIdentifiers,
+    humanoidArmorIdentifiers,
+  );
+  assert.equal(nonArmorRes.patched, true);
+  assert.equal(nonArmorRes.armorDistanceGated, false);
+  assert.deepEqual(nonArmorRes.doc["minecraft:attachable"].description.render_controllers, [
+    { "controller.render.non_armor": "!(c.owning_entity -> v.ishiga_gone)" },
+    { "controller.render.non_armor.glow": "!(c.owning_entity -> v.ishiga_gone) && (q.is_enchanted)" },
+  ]);
+});
+
+test("SP2 flipbook scaling, PBR particle scaling, --no-particles/--no-flipbooks, and --include-leaves", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "gallium-patch-visuals-"));
+  try {
+    const inputDir = path.join(tmpDir, "third_party_visuals_rp");
+    createSyntheticThirdPartyRp(inputDir);
+
+    // Root flipbook_textures.json (will be shadowed by SP2)
+    writeFileEnsure(
+      path.join(inputDir, "textures", "flipbook_textures.json"),
+      `${JSON.stringify(
+        [
+          {
+            flipbook_texture: "textures/blocks/root_water_still",
+            atlas_tile: "still_water_grey",
+            ticks_per_frame: 1,
+            blend_frames: true,
+          },
+        ],
+        null,
+        2,
+      )}\n`,
+    );
+
+    // SP2 flipbook_textures.json with UTF-8 BOM, JSONC comment, heavy tile + custom PBR tile
+    writeFileEnsure(
+      path.join(inputDir, "subpacks", "SP2", "textures", "flipbook_textures.json"),
+      `\uFEFF// SP2 custom flipbooks\n${JSON.stringify(
+        [
+          {
+            flipbook_texture: "textures/blocks/sp2_pbr_water_still",
+            atlas_tile: "still_water_grey",
+            ticks_per_frame: 2,
+            blend_frames: true,
+          },
+          {
+            flipbook_texture: "textures/blocks/sp2_pbr_neon_block",
+            atlas_tile: "custom_neon_tile",
+            ticks_per_frame: 2,
+            blend_frames: true,
+          },
+        ],
+        null,
+        2,
+      )}\n`,
+    );
+
+    // Root particle (will be shadowed by SP2 override with different relative path)
+    writeFileEnsure(
+      path.join(inputDir, "particles", "root_smoke.json"),
+      `${JSON.stringify(
+        {
+          format_version: "1.10.0",
+          particle_effect: {
+            description: {
+              identifier: "minecraft:basic_smoke_particle",
+              basic_render_parameters: {
+                material: "particles_alpha",
+                texture: "textures/particle/root_pbr_smoke",
+              },
+            },
+            components: {
+              "minecraft:emitter_rate_steady": {
+                spawn_rate: 20,
+                max_particles: 40,
+              },
+            },
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+
+    // SP2 nested particle overriding minecraft:basic_smoke_particle with custom PBR texture
+    writeFileEnsure(
+      path.join(inputDir, "subpacks", "SP2", "particles", "nested", "sp2_smoke.json"),
+      `${JSON.stringify(
+        {
+          format_version: "1.10.0",
+          particle_effect: {
+            description: {
+              identifier: "minecraft:basic_smoke_particle",
+              basic_render_parameters: {
+                material: "particles_alpha",
+                texture: "textures/particle/sp2_pbr_smoke",
+              },
+            },
+            components: {
+              "minecraft:emitter_rate_steady": {
+                spawn_rate: 20,
+                max_particles: 40,
+              },
+            },
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+
+    // Preserved single-cue particle (must NOT be emitted because scaling leaves it unchanged)
+    writeFileEnsure(
+      path.join(inputDir, "particles", "totem_cue.json"),
+      `${JSON.stringify(
+        {
+          format_version: "1.10.0",
+          particle_effect: {
+            description: {
+              identifier: "minecraft:totem_particle",
+              basic_render_parameters: {
+                material: "particles_alpha",
+                texture: "textures/particle/sp2_pbr_totem",
+              },
+            },
+            components: {
+              "minecraft:emitter_rate_instant": {
+                num_particles: 16,
+              },
+            },
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+
+    // 1. Default SP2 run: scales flipbooks + particles, gates armor <= 32.0, omits leaves
+    const defaultOut = path.join(tmpDir, "out", "sp2-default.mcpack");
+    const { summary, reportText } = runPatchRpCulling({
+      inputDir,
+      outPath: defaultOut,
+      subpack: "SP2",
+    });
+
+    const entries = readZipEntries(defaultOut);
+
+    // Verify armor <= 32.0 gate in generated archive
+    const armorDoc = JSON.parse(
+      entries.get("attachables/diamond_chestplate.json").toString("utf8"),
+    );
+    assert.deepEqual(armorDoc["minecraft:attachable"].description.render_controllers[0], {
+      "controller.render.armor.v2":
+        "!(c.owning_entity -> v.ishiga_gone) && (q.is_owner_identifier_any('minecraft:player', 'minecraft:armor_stand') || q.distance_from_camera <= 32.0)",
+    });
+
+    // Verify SP2 flipbooks scaled in-place preserving custom texture paths
+    assert.ok(entries.has("textures/flipbook_textures.json"));
+    const flipbooks = JSON.parse(entries.get("textures/flipbook_textures.json").toString("utf8"));
+    assert.equal(flipbooks.length, 2);
+    assert.equal(flipbooks[0].flipbook_texture, "textures/blocks/sp2_pbr_water_still");
+    assert.equal(flipbooks[0].atlas_tile, "still_water_grey");
+    assert.equal(flipbooks[0].ticks_per_frame, 5);
+    assert.equal(flipbooks[0].blend_frames, false);
+    assert.equal(flipbooks[1].flipbook_texture, "textures/blocks/sp2_pbr_neon_block");
+    assert.equal(flipbooks[1].ticks_per_frame, 5);
+
+    // Verify SP2 particle scaled in-place, shadowing root, preserving custom PBR texture
+    assert.ok(entries.has("particles/nested/sp2_smoke.json"));
+    assert.ok(!entries.has("particles/root_smoke.json"), "SP2 particle must shadow root by ID");
+    assert.ok(!entries.has("particles/totem_cue.json"), "Unchanged preserved particle must be omitted");
+    const scaledParticle = JSON.parse(entries.get("particles/nested/sp2_smoke.json").toString("utf8"));
+    assert.equal(
+      scaledParticle.particle_effect.description.identifier,
+      "minecraft:basic_smoke_particle",
+    );
+    assert.equal(
+      scaledParticle.particle_effect.description.basic_render_parameters.texture,
+      "textures/particle/sp2_pbr_smoke",
+    );
+    assert.equal(
+      scaledParticle.particle_effect.components["minecraft:emitter_rate_steady"].max_particles,
+      10,
+    );
+    assert.equal(
+      scaledParticle.particle_effect.components["minecraft:emitter_rate_steady"].spawn_rate,
+      5,
+    );
+
+    // Verify leaves are NOT included by default
+    for (const entryName of entries.keys()) {
+      assert.ok(
+        !entryName.startsWith("textures/blocks/"),
+        `Leaf texture ${entryName} must not be included without --include-leaves`,
+      );
+    }
+
+    // Verify audit report counts
+    assert.equal(summary.flipbookEntriesScaled, 2);
+    assert.equal(summary.flipbooksSourceLayer, "subpacks/SP2");
+    assert.equal(summary.patchedParticles.length, 1);
+    assert.equal(summary.skippedParticles.length, 1);
+    assert.equal(summary.includedLeaves.length, 0);
+    assert.match(reportText, /Particles scaled:\s+1/);
+    assert.match(reportText, /Flipbooks scaled:\s+2 \(layer=subpacks\/SP2\)/);
+    assert.match(reportText, /Fast leaf textures:\s+0/);
+
+    // 2. CLI run with --no-particles --no-flipbooks --include-leaves
+    const flagsOut = path.join(tmpDir, "out", "sp2-flags.mcpack");
+    const flagsReport = path.join(tmpDir, "out", "sp2-flags.report.txt");
+    const proc = spawnSync(
+      process.execPath,
+      [
+        PATCHER_CLI,
+        "--input",
+        inputDir,
+        "--out",
+        flagsOut,
+        "--subpack",
+        "SP2",
+        "--report",
+        flagsReport,
+        "--no-particles",
+        "--no-flipbooks",
+        "--include-leaves",
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(proc.status, 0, proc.stderr);
+    assert.match(proc.stdout, /0\/2 particles, 0 flipbook\(s\), 14 leaf texture\(s\)/);
+
+    const flagEntries = readZipEntries(flagsOut);
+    assert.ok(!flagEntries.has("textures/flipbook_textures.json"));
+    for (const entryName of flagEntries.keys()) {
+      assert.ok(!entryName.startsWith("particles/"), `--no-particles should omit ${entryName}`);
+    }
+
+    // Verify all 14 Gallium fast opaque leaf PNGs were copied byte-for-byte
+    const galliumMeta = loadGalliumMetadata(DEFAULT_REPO_ROOT);
+    assert.equal(galliumMeta.leafBlockTextures.length, 14);
+    let leafCount = 0;
+    for (const leaf of galliumMeta.leafBlockTextures) {
+      assert.ok(flagEntries.has(leaf.relPath), `Missing leaf texture ${leaf.relPath}`);
+      assert.deepEqual(flagEntries.get(leaf.relPath), leaf.data);
+      leafCount += 1;
+    }
+    assert.equal(leafCount, 14);
+
+    const flagsReportBody = fs.readFileSync(flagsReport, "utf8");
+    assert.match(flagsReportBody, /Scale Particles:\s+no \(--no-particles\)/);
+    assert.match(flagsReportBody, /Scale Flipbooks:\s+no \(--no-flipbooks\)/);
+    assert.match(flagsReportBody, /Include Leaves:\s+yes \(--include-leaves\)/);
+    assert.match(flagsReportBody, /Fast leaf textures:\s+14/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test("tools/patch-rp-culling.mjs and this test file adhere to strict 7-bit ASCII LF hygiene", () => {

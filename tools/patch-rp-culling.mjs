@@ -8,6 +8,8 @@
  *   - texts/en_US.lang
  *   - animations/lease.animation.json (copied from packs/gallium/rp/)
  *   - non-destructively patched entity/*.json and attachables/*.json
+ *   - in-place scaled particles/ JSONs and textures/flipbook_textures.json (unless disabled)
+ *   - optional Gallium fast opaque leaf PNGs under textures/blocks/ (--include-leaves)
  *
  * Preserves 100% of the third-party pack's models, textures, materials, and animations.
  */
@@ -18,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CULLABLE_ENTITY_NAMES } from "../packs/gallium/bp/scripts/core/occlusionLogic.js";
 import { parseJsonc } from "./lib/jsonc.mjs";
+import { reduceVanillaParticle, scaleFlipbookTextures } from "./lib/particleScaler.mjs";
 import { writeZipFile } from "./lib/zip.mjs";
 import { GALLIUM_VISUALS_HEADER_UUID, GALLIUM_VISUALS_MODULE_UUID } from "./package.mjs";
 
@@ -31,6 +34,9 @@ const PRE_ANIM_REACH_LINE =
   "t.ishiga_slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.ishiga_slow > 0.037 ? -0.02 : (t.ishiga_slow < 0.0345 ? 0.002 : 0)), 0.85, 1);";
 
 const MIN_ATTACHABLE_FORMAT_VERSION = [1, 10, 0];
+const ARMOR_DISTANCE_GATE_TOKEN = "q.distance_from_camera <= 32.0";
+const ARMOR_DISTANCE_GATE_CLAUSE =
+  "(q.is_owner_identifier_any('minecraft:player', 'minecraft:armor_stand') || q.distance_from_camera <= 32.0)";
 
 /**
  * Strips a leading UTF-8 BOM if present and parses JSON/JSONC via parseJsonc.
@@ -221,18 +227,34 @@ export function loadGalliumMetadata(repoRoot = DEFAULT_REPO_ROOT) {
     );
   }
 
-  // Collect exact mob-equipable attachable identifiers from packs/gallium/rp/attachables/
+  // Collect exact mob-equipable attachable identifiers and 29 humanoid armor identifiers
+  // (those whose render_controllers contain q.distance_from_camera <= 32.0)
   const attachablesDir = path.join(galliumRpDir, "attachables");
   const attachableFiles = walkJsonFiles(attachablesDir, "attachables");
   const attachableIdentifiers = new Set();
+  const humanoidArmorIdentifiers = new Set();
 
   for (const { absPath } of attachableFiles) {
     const doc = parseJsoncBomSafe(fs.readFileSync(absPath, "utf8"), absPath);
-    const id = doc?.["minecraft:attachable"]?.description?.identifier;
+    const desc = doc?.["minecraft:attachable"]?.description;
+    const id = desc?.identifier;
     if (typeof id !== "string" || id.length === 0) {
       throw new Error(`Missing minecraft:attachable.description.identifier in ${absPath}`);
     }
     attachableIdentifiers.add(id);
+
+    const rcs = Array.isArray(desc?.render_controllers) ? desc.render_controllers : [];
+    const hasArmorDistanceGate = rcs.some((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        return false;
+      }
+      return Object.values(entry).some(
+        (cond) => typeof cond === "string" && cond.includes(ARMOR_DISTANCE_GATE_TOKEN),
+      );
+    });
+    if (hasArmorDistanceGate) {
+      humanoidArmorIdentifiers.add(id);
+    }
   }
   if (attachableIdentifiers.size === 0) {
     throw new Error(`No attachables discovered under ${attachablesDir}`);
@@ -244,13 +266,31 @@ export function loadGalliumMetadata(repoRoot = DEFAULT_REPO_ROOT) {
   }
   const leaseAnimationRaw = fs.readFileSync(leaseAnimationPath);
 
+  // Discover Gallium's fast opaque leaf PNGs under packs/gallium/rp/textures/blocks/
+  const leafBlocksDir = path.join(galliumRpDir, "textures", "blocks");
+  const leafBlockTextures = [];
+  if (fs.existsSync(leafBlocksDir) && fs.statSync(leafBlocksDir).isDirectory()) {
+    const leafEntries = fs
+      .readdirSync(leafBlocksDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".png"))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of leafEntries) {
+      leafBlockTextures.push({
+        relPath: `textures/blocks/${entry.name}`,
+        data: fs.readFileSync(path.join(leafBlocksDir, entry.name)),
+      });
+    }
+  }
+
   return {
     galliumVersion,
     galliumVersionString: galliumVersion.join("."),
     cullableEntityNames: CULLABLE_ENTITY_NAMES,
     baseDistByIdentifier,
     attachableIdentifiers,
+    humanoidArmorIdentifiers,
     leaseAnimationRaw,
+    leafBlockTextures,
     reservedUuids,
   };
 }
@@ -406,21 +446,30 @@ export function patchClientEntity(doc, baseDist, relPath = "entity/unknown.json"
 /**
  * Conservatively patches a third-party attachable JSON object when it matches
  * Gallium's 55-identifier mob-equipable set, is not a *.player.json file, and
- * declares format_version >= 1.10.0.
+ * declares format_version >= 1.10.0. Humanoid armor identifiers in
+ * `humanoidArmorIdentifiers` also receive the <= 32.0 distance gate (exempting
+ * minecraft:player and minecraft:armor_stand) while staying <= 1 arrow per statement.
  *
  * @param {Record<string, any>} doc
  * @param {string} relPath
  * @param {Set<string>} attachableIdentifiers
+ * @param {Set<string>} [humanoidArmorIdentifiers]
  * @returns {{
  *   patched: boolean,
  *   doc: Record<string, any>,
  *   identifier: string | null,
  *   wrappedCount: number,
+ *   armorDistanceGated: boolean,
  *   skipReason: string | null,
  *   warnings: string[],
  * }}
  */
-export function patchAttachable(doc, relPath, attachableIdentifiers) {
+export function patchAttachable(
+  doc,
+  relPath,
+  attachableIdentifiers,
+  humanoidArmorIdentifiers = new Set(),
+) {
   const desc = doc?.["minecraft:attachable"]?.description;
   const identifier = typeof desc?.identifier === "string" ? desc.identifier : null;
 
@@ -430,6 +479,7 @@ export function patchAttachable(doc, relPath, attachableIdentifiers) {
       doc,
       identifier: null,
       wrappedCount: 0,
+      armorDistanceGated: false,
       skipReason: "missing minecraft:attachable.description.identifier",
       warnings: [],
     };
@@ -441,6 +491,7 @@ export function patchAttachable(doc, relPath, attachableIdentifiers) {
       doc,
       identifier,
       wrappedCount: 0,
+      armorDistanceGated: false,
       skipReason: "player-only attachable (*.player.json)",
       warnings: [],
     };
@@ -452,6 +503,7 @@ export function patchAttachable(doc, relPath, attachableIdentifiers) {
       doc,
       identifier,
       wrappedCount: 0,
+      armorDistanceGated: false,
       skipReason: "identifier not in Gallium mob-equipable attachable set",
       warnings: [],
     };
@@ -464,6 +516,7 @@ export function patchAttachable(doc, relPath, attachableIdentifiers) {
       doc,
       identifier,
       wrappedCount: 0,
+      armorDistanceGated: false,
       skipReason: `format_version "${String(doc?.format_version ?? "")}" < 1.10.0`,
       warnings: [],
     };
@@ -475,10 +528,18 @@ export function patchAttachable(doc, relPath, attachableIdentifiers) {
       doc,
       identifier,
       wrappedCount: 0,
+      armorDistanceGated: false,
       skipReason: "no render_controllers array",
       warnings: [],
     };
   }
+
+  const isHumanoidArmor = Boolean(
+    humanoidArmorIdentifiers && humanoidArmorIdentifiers.has(identifier),
+  );
+  const baseGate = isHumanoidArmor
+    ? `!(c.owning_entity -> v.ishiga_gone) && ${ARMOR_DISTANCE_GATE_CLAUSE}`
+    : "!(c.owning_entity -> v.ishiga_gone)";
 
   const out = structuredClone(doc);
   const outDesc = out["minecraft:attachable"].description;
@@ -488,7 +549,7 @@ export function patchAttachable(doc, relPath, attachableIdentifiers) {
   outDesc.render_controllers = outDesc.render_controllers.map((entry, idx) => {
     if (typeof entry === "string") {
       wrappedCount += 1;
-      return { [entry]: "!(c.owning_entity -> v.ishiga_gone)" };
+      return { [entry]: baseGate };
     }
     if (entry && typeof entry === "object" && !Array.isArray(entry)) {
       const nextEntry = {};
@@ -518,7 +579,7 @@ export function patchAttachable(doc, relPath, attachableIdentifiers) {
           );
           continue;
         }
-        nextEntry[rcName] = `!(c.owning_entity -> v.ishiga_gone) && (${cond})`;
+        nextEntry[rcName] = `${baseGate} && (${cond})`;
         wrappedCount += 1;
       }
       return nextEntry;
@@ -533,6 +594,7 @@ export function patchAttachable(doc, relPath, attachableIdentifiers) {
       doc,
       identifier,
       wrappedCount: 0,
+      armorDistanceGated: false,
       skipReason: "0 render_controllers entries were patchable",
       warnings,
     };
@@ -543,20 +605,24 @@ export function patchAttachable(doc, relPath, attachableIdentifiers) {
     doc: out,
     identifier,
     wrappedCount,
+    armorDistanceGated: isHumanoidArmor,
     skipReason: null,
     warnings,
   };
 }
 
 /**
- * Resolves the effective entity and attachable files for an input RP directory,
- * overlaying an optional subpack on top by both relative path and description.identifier.
+ * Resolves the effective entity, attachable, particle, and flipbook files for an input
+ * RP directory, overlaying an optional subpack on top by both relative path and
+ * description.identifier (or subpack-over-root precedence for flipbook_textures.json).
  *
  * @param {string} inputDir
  * @param {string | null} subpack
  * @returns {{
  *   entities: Array<{ relPath: string, absPath: string, doc: any, sourceLayer: string }>,
  *   attachables: Array<{ relPath: string, absPath: string, doc: any, sourceLayer: string }>,
+ *   particles: Array<{ relPath: string, absPath: string, doc: any, sourceLayer: string }>,
+ *   flipbooks: { relPath: string, absPath: string, doc: Array<Record<string, any>>, sourceLayer: string } | null,
  *   warnings: string[],
  * }}
  */
@@ -622,11 +688,15 @@ export function resolveEffectivePackFiles(inputDir, subpack = null) {
 
   const rootEntities = loadLayer(inputDir, "entity", "root");
   const rootAttachables = loadLayer(inputDir, "attachables", "root");
+  const rootParticles = loadLayer(inputDir, "particles", "root");
 
   const subpackDir = subpack ? path.join(inputDir, "subpacks", subpack) : null;
   const subpackEntities = subpackDir ? loadLayer(subpackDir, "entity", `subpacks/${subpack}`) : [];
   const subpackAttachables = subpackDir
     ? loadLayer(subpackDir, "attachables", `subpacks/${subpack}`)
+    : [];
+  const subpackParticles = subpackDir
+    ? loadLayer(subpackDir, "particles", `subpacks/${subpack}`)
     : [];
 
   const entities = mergeCategory(
@@ -653,7 +723,59 @@ export function resolveEffectivePackFiles(inputDir, subpack = null) {
     false,
   );
 
-  return { entities, attachables, warnings };
+  const particles = mergeCategory(
+    rootParticles,
+    subpackParticles,
+    (item) => {
+      const id = item.doc?.particle_effect?.description?.identifier;
+      return typeof id === "string" && id.length > 0 ? id : null;
+    },
+    true,
+  );
+
+  // Resolve textures/flipbook_textures.json: subpack takes precedence over root
+  let flipbooks = null;
+  const flipbookCandidates = [];
+  if (subpackDir) {
+    flipbookCandidates.push({
+      absPath: path.join(subpackDir, "textures", "flipbook_textures.json"),
+      sourceLayer: `subpacks/${subpack}`,
+    });
+  }
+  flipbookCandidates.push({
+    absPath: path.join(inputDir, "textures", "flipbook_textures.json"),
+    sourceLayer: "root",
+  });
+
+  for (const candidate of flipbookCandidates) {
+    if (!fs.existsSync(candidate.absPath) || !fs.statSync(candidate.absPath).isFile()) {
+      continue;
+    }
+    try {
+      const raw = fs.readFileSync(candidate.absPath, "utf8");
+      const doc = parseJsoncBomSafe(raw, candidate.absPath);
+      if (!Array.isArray(doc)) {
+        warnings.push(
+          `textures/flipbook_textures.json (${candidate.sourceLayer}): expected a JSON array; skipped`,
+        );
+      } else {
+        flipbooks = {
+          relPath: "textures/flipbook_textures.json",
+          absPath: candidate.absPath,
+          doc,
+          sourceLayer: candidate.sourceLayer,
+        };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      warnings.push(
+        `textures/flipbook_textures.json (${candidate.sourceLayer}): failed to parse JSONC (${msg}); skipped`,
+      );
+    }
+    break;
+  }
+
+  return { entities, attachables, particles, flipbooks, warnings };
 }
 
 /**
@@ -774,6 +896,9 @@ export function formatAuditReport(summary) {
   lines.push(`Overlay Header ID: ${summary.overlayHeaderUuid}`);
   lines.push(`Overlay Module ID: ${summary.overlayModuleUuid}`);
   lines.push(`Patch Attachables: ${summary.patchAttachables ? "yes" : "no (--no-attachables)"}`);
+  lines.push(`Scale Particles:   ${summary.patchParticles ? "yes" : "no (--no-particles)"}`);
+  lines.push(`Scale Flipbooks:   ${summary.patchFlipbooks ? "yes" : "no (--no-flipbooks)"}`);
+  lines.push(`Include Leaves:    ${summary.includeLeaves ? "yes (--include-leaves)" : "no"}`);
   lines.push("");
   lines.push("Summary Counts");
   lines.push("--------------");
@@ -783,6 +908,19 @@ export function formatAuditReport(summary) {
   lines.push(`Attachables scanned:  ${summary.attachablesScanned}`);
   lines.push(`Attachables patched:  ${summary.patchedAttachables.length}`);
   lines.push(`Attachables skipped:  ${summary.skippedAttachables.length}`);
+  lines.push(`Particles scanned:    ${summary.particlesScanned}`);
+  lines.push(`Particles scaled:     ${summary.patchedParticles.length}`);
+  lines.push(`Particles skipped:    ${summary.skippedParticles.length}`);
+  lines.push(
+    `Flipbooks scaled:     ${summary.flipbookEntriesScaled}${
+      summary.flipbooksEmitted && summary.flipbooksSourceLayer
+        ? ` (layer=${summary.flipbooksSourceLayer})`
+        : !summary.patchFlipbooks
+          ? " (--no-flipbooks)"
+          : " (not found)"
+    }`,
+  );
+  lines.push(`Fast leaf textures:   ${summary.includedLeaves.length}`);
   lines.push(`Warnings:             ${summary.warnings.length}`);
   lines.push(`Total archive entries:${summary.archiveEntryCount}`);
   lines.push(`Archive size (bytes): ${summary.archiveBytes}`);
@@ -808,7 +946,7 @@ export function formatAuditReport(summary) {
   } else {
     for (const item of summary.patchedAttachables) {
       lines.push(
-        `  - ${item.relPath} [${item.identifier}] (layer=${item.sourceLayer}, wrapped_rc=${item.wrappedCount})`,
+        `  - ${item.relPath} [${item.identifier}] (layer=${item.sourceLayer}, wrapped_rc=${item.wrappedCount}, armor_gate=${item.armorDistanceGated ? "yes" : "no"})`,
       );
     }
   }
@@ -819,6 +957,26 @@ export function formatAuditReport(summary) {
     lines.push("-------------------");
     for (const item of summary.skippedAttachables) {
       lines.push(`  - ${item.relPath} [${item.identifier ?? "unknown"}]: ${item.reason}`);
+    }
+  }
+
+  if (summary.patchedParticles.length > 0) {
+    lines.push("");
+    lines.push(`Scaled Particles (${summary.patchedParticles.length})`);
+    lines.push("----------------");
+    for (const item of summary.patchedParticles) {
+      lines.push(
+        `  - ${item.relPath} [${item.identifier ?? "unknown"}] (layer=${item.sourceLayer}, tier=${item.tier}, ratio=${item.ratio}, fields=${item.scaledFieldsCount})`,
+      );
+    }
+  }
+
+  if (summary.includedLeaves.length > 0) {
+    lines.push("");
+    lines.push(`Fast Leaf Textures (${summary.includedLeaves.length})`);
+    lines.push("------------------");
+    for (const leafRelPath of summary.includedLeaves) {
+      lines.push(`  - ${leafRelPath}`);
     }
   }
 
@@ -844,6 +1002,9 @@ export function formatAuditReport(summary) {
  *   subpack?: string | null,
  *   reportPath?: string | null,
  *   noAttachables?: boolean,
+ *   noParticles?: boolean,
+ *   noFlipbooks?: boolean,
+ *   includeLeaves?: boolean,
  *   repoRoot?: string,
  * }} options
  */
@@ -855,6 +1016,9 @@ export function runPatchRpCulling(options) {
     ? path.resolve(options.reportPath)
     : `${outPath}.report.txt`;
   const patchAttachablesFlag = !options.noAttachables;
+  const patchParticlesFlag = !options.noParticles;
+  const patchFlipbooksFlag = !options.noFlipbooks;
+  const includeLeavesFlag = Boolean(options.includeLeaves);
   const repoRoot = options.repoRoot ? path.resolve(options.repoRoot) : DEFAULT_REPO_ROOT;
 
   if (!fs.existsSync(inputDir) || !fs.statSync(inputDir).isDirectory()) {
@@ -939,7 +1103,12 @@ export function runPatchRpCulling(options) {
 
   if (patchAttachablesFlag) {
     for (const item of resolved.attachables) {
-      const result = patchAttachable(item.doc, item.relPath, gallium.attachableIdentifiers);
+      const result = patchAttachable(
+        item.doc,
+        item.relPath,
+        gallium.attachableIdentifiers,
+        gallium.humanoidArmorIdentifiers,
+      );
       warnings.push(...result.warnings);
       if (result.patched) {
         patchedAttachables.push({
@@ -947,6 +1116,7 @@ export function runPatchRpCulling(options) {
           identifier: result.identifier,
           sourceLayer: item.sourceLayer,
           wrappedCount: result.wrappedCount,
+          armorDistanceGated: result.armorDistanceGated,
         });
         archiveEntries.push({
           name: item.relPath,
@@ -959,6 +1129,69 @@ export function runPatchRpCulling(options) {
           reason: result.skipReason ?? "skipped",
         });
       }
+    }
+  }
+
+  const patchedParticles = [];
+  const skippedParticles = [];
+
+  if (patchParticlesFlag) {
+    for (const item of resolved.particles) {
+      const rawId = item.doc?.particle_effect?.description?.identifier;
+      const identifier = typeof rawId === "string" && rawId.length > 0 ? rawId : null;
+      const result = reduceVanillaParticle(item.doc);
+      if (result.changed) {
+        patchedParticles.push({
+          relPath: item.relPath,
+          identifier,
+          sourceLayer: item.sourceLayer,
+          tier: result.tier,
+          ratio: result.ratio,
+          collisionStripped: result.collisionStripped,
+          scaledFieldsCount: result.scaledFields.length,
+        });
+        archiveEntries.push({
+          name: item.relPath,
+          data: Buffer.from(`${JSON.stringify(result.doc, null, 2)}\n`, "utf8"),
+        });
+      } else {
+        skippedParticles.push({
+          relPath: item.relPath,
+          identifier,
+          reason:
+            result.tier === "preserved"
+              ? "preserved single-cue particle"
+              : "no scalable particle fields",
+        });
+      }
+    }
+  }
+
+  let flipbooksEmitted = false;
+  let flipbookEntriesScaled = 0;
+  let flipbooksSourceLayer = null;
+
+  if (patchFlipbooksFlag && resolved.flipbooks) {
+    const scaledFlipbooks = scaleFlipbookTextures(resolved.flipbooks.doc);
+    if (scaledFlipbooks.length > 0) {
+      flipbooksEmitted = true;
+      flipbookEntriesScaled = scaledFlipbooks.length;
+      flipbooksSourceLayer = resolved.flipbooks.sourceLayer;
+      archiveEntries.push({
+        name: "textures/flipbook_textures.json",
+        data: Buffer.from(`${JSON.stringify(scaledFlipbooks, null, 2)}\n`, "utf8"),
+      });
+    }
+  }
+
+  const includedLeaves = [];
+  if (includeLeavesFlag) {
+    for (const leaf of gallium.leafBlockTextures) {
+      includedLeaves.push(leaf.relPath);
+      archiveEntries.push({
+        name: leaf.relPath,
+        data: leaf.data,
+      });
     }
   }
 
@@ -1003,12 +1236,22 @@ export function runPatchRpCulling(options) {
     overlayHeaderUuid: overlayManifest.header.uuid,
     overlayModuleUuid: overlayManifest.modules[0].uuid,
     patchAttachables: patchAttachablesFlag,
+    patchParticles: patchParticlesFlag,
+    patchFlipbooks: patchFlipbooksFlag,
+    includeLeaves: includeLeavesFlag,
     entitiesScanned: resolved.entities.length,
     patchedEntities,
     skippedEntities,
     attachablesScanned: resolved.attachables.length,
     patchedAttachables,
     skippedAttachables,
+    particlesScanned: resolved.particles.length,
+    patchedParticles,
+    skippedParticles,
+    flipbooksEmitted,
+    flipbookEntriesScaled,
+    flipbooksSourceLayer,
+    includedLeaves,
     warnings,
     archiveEntryCount: archiveEntries.length,
     archiveBytes: zipBuffer.length,
@@ -1033,6 +1276,9 @@ export function parseCliArgs(argv) {
     subpack: null,
     reportPath: null,
     noAttachables: false,
+    noParticles: false,
+    noFlipbooks: false,
+    includeLeaves: false,
     help: false,
   };
 
@@ -1042,6 +1288,12 @@ export function parseCliArgs(argv) {
       args.help = true;
     } else if (token === "--no-attachables") {
       args.noAttachables = true;
+    } else if (token === "--no-particles") {
+      args.noParticles = true;
+    } else if (token === "--no-flipbooks") {
+      args.noFlipbooks = true;
+    } else if (token === "--include-leaves") {
+      args.includeLeaves = true;
     } else if (token === "--input" && i + 1 < argv.length) {
       args.inputDir = argv[++i];
     } else if (token.startsWith("--input=")) {
@@ -1075,7 +1327,10 @@ function printUsage() {
       "    --out <path-to-output.mcpack> \\",
       "    [--subpack <folder_name>] \\",
       "    [--report <path-to-report.txt>] \\",
-      "    [--no-attachables]",
+      "    [--no-attachables] \\",
+      "    [--no-particles] \\",
+      "    [--no-flipbooks] \\",
+      "    [--include-leaves]",
     ].join("\n"),
   );
 }
@@ -1100,7 +1355,7 @@ if (isMain) {
       `[patch-rp-culling] Wrote ${summary.outPath} (${summary.archiveEntryCount} entries, ${summary.archiveBytes} bytes)`,
     );
     console.log(
-      `[patch-rp-culling] Patched ${summary.patchedEntities.length}/${summary.entitiesScanned} entities, ${summary.patchedAttachables.length}/${summary.attachablesScanned} attachables, ${summary.warnings.length} warning(s)`,
+      `[patch-rp-culling] Patched ${summary.patchedEntities.length}/${summary.entitiesScanned} entities, ${summary.patchedAttachables.length}/${summary.attachablesScanned} attachables, ${summary.patchedParticles.length}/${summary.particlesScanned} particles, ${summary.flipbookEntriesScaled} flipbook(s), ${summary.includedLeaves.length} leaf texture(s), ${summary.warnings.length} warning(s)`,
     );
     console.log(`[patch-rp-culling] Audit report: ${summary.reportPath}`);
   } catch (err) {
