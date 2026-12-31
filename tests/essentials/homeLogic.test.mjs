@@ -6,19 +6,37 @@ import {
   NETHER_ID,
   OVERWORLD_ID,
   THE_END_ID,
+  acceptShareInvite,
+  addReceivedShare,
   claimPendingImports,
+  cleanupPlayerShareInvites,
   countPendingImports,
+  createEmptyHomeRecord,
+  createShareInvite,
+  createShareInviteState,
   deleteHome,
+  deleteHomeFromRecord,
+  denyShareInvite,
+  deserializeHomeRecord,
   deserializeHomes,
   deserializeLocation,
   deserializePendingImports,
   getHome,
+  getIncomingShareInvites,
+  grantHomeShare,
   listHomes,
+  listSharesForHome,
   mergeImportedHomes,
   normalizeDimensionId,
   normalizeHomeName,
   normalizePlayerKey,
+  parseHomeTargetRef,
+  pruneExpiredShareInvites,
+  removeReceivedShare,
+  resolveLiveSharedHome,
+  revokeHomeShare,
   sanitizeLocation,
+  serializeHomeRecord,
   serializeHomes,
   serializeLocation,
   serializePendingImports,
@@ -181,5 +199,145 @@ describe("essentials/homeLogic", () => {
     assert.equal(merged.homes.base.x, 1);
     assert.equal(merged.homes.mine.x, 2);
     assert.equal(merged.homes.end_xp.dimensionId, THE_END_ID);
+  });
+
+  it("round-trips v2 world-scoped home records and supports live offline-safe home sharing", () => {
+    let owner = createEmptyHomeRecord("Steve");
+    owner.paradoxMigrated = true;
+    owner.homes = setHome(owner.homes, "base", { x: 10, y: 64, z: -20, dimensionId: OVERWORLD_ID }, 10).homes;
+
+    // Grant share to Alex & Bob
+    const g1 = grantHomeShare(owner, "base", "p_alex", "Alex");
+    assert.equal(g1.ok, true);
+    owner = g1.record;
+    const g2 = grantHomeShare(owner, "base", "p_bob", "Bob");
+    assert.equal(g2.ok, true);
+    owner = g2.record;
+    assert.equal(listSharesForHome(owner, "base").length, 2);
+
+    // Recipient record tracks pointer
+    let alex = createEmptyHomeRecord("Alex");
+    const added = addReceivedShare(alex, "p_steve", "Steve", "base");
+    assert.equal(added.ok, true);
+    alex = added.record;
+
+    // Persist & hydrate both records
+    const ownerReloaded = deserializeHomeRecord(serializeHomeRecord(owner));
+    const alexReloaded = deserializeHomeRecord(serializeHomeRecord(alex));
+    assert.equal(ownerReloaded.ownerName, "Steve");
+    assert.equal(ownerReloaded.paradoxMigrated, true);
+    assert.equal(alexReloaded.receivedShares.length, 1);
+
+    // Owner updates coordinates -> live resolution sees new coords even while owner is offline
+    ownerReloaded.homes = setHome(
+      ownerReloaded.homes,
+      "base",
+      { x: 500, y: 80, z: -300, dimensionId: NETHER_ID },
+      10,
+    ).homes;
+    const live = resolveLiveSharedHome("p_alex", ownerReloaded, "base");
+    assert.equal(live.ok, true);
+    assert.deepEqual(live.home, { x: 500, y: 80, z: -300, dimensionId: NETHER_ID });
+
+    // Unshare single offline recipient by prefix
+    const rev = revokeHomeShare(ownerReloaded, "base", "al");
+    assert.equal(rev.ok, true);
+    assert.deepEqual(rev.removed, [{ id: "p_alex", name: "Alex" }]);
+    assert.equal(resolveLiveSharedHome("p_alex", rev.record, "base").reason, "revoked");
+    assert.equal(resolveLiveSharedHome("p_bob", rev.record, "base").ok, true);
+
+    const cleanedAlex = removeReceivedShare(alexReloaded, "p_steve", "base");
+    assert.equal(cleanedAlex.removed, true);
+    assert.equal(cleanedAlex.record.receivedShares.length, 0);
+
+    // Delete owned home returns remaining shared recipients (Bob) for offline cleanup
+    const del = deleteHomeFromRecord(rev.record, "base");
+    assert.equal(del.ok, true);
+    assert.deepEqual(del.revokedRecipients, [{ id: "p_bob", name: "Bob" }]);
+    assert.equal(resolveLiveSharedHome("p_bob", del.record, "base").reason, "deleted");
+
+    // Target ref parsing
+    assert.deepEqual(parseHomeTargetRef("Steve:base"), { ownerQuery: "Steve", homeName: "base" });
+    assert.deepEqual(parseHomeTargetRef("base"), { ownerQuery: null, homeName: "base" });
+    assert.deepEqual(parseHomeTargetRef(""), { ownerQuery: null, homeName: DEFAULT_HOME_NAME });
+    assert.equal(parseHomeTargetRef("Steve:bad!name"), null);
+  });
+
+  it("manages pending home share invites with accept, deny, expiry, and disconnect cleanup", () => {
+    const state = createShareInviteState();
+    const selfRes = createShareInvite(state, {
+      ownerId: "p1",
+      ownerName: "Steve",
+      recipientId: "p1",
+      recipientName: "Steve",
+      homeName: "base",
+      nowTick: 100,
+    });
+    assert.equal(selfRes.ok, false);
+    assert.equal(selfRes.reason, "self");
+
+    const inv1 = createShareInvite(state, {
+      ownerId: "p1",
+      ownerName: "Steve",
+      recipientId: "p2",
+      recipientName: "Alex",
+      homeName: "base",
+      nowTick: 100,
+      timeoutTicks: 200,
+    });
+    assert.equal(inv1.ok, true);
+    assert.equal(getIncomingShareInvites(state, "p2", 150).length, 1);
+
+    // Duplicate blocked
+    const dup = createShareInvite(state, {
+      ownerId: "p1",
+      ownerName: "Steve",
+      recipientId: "p2",
+      recipientName: "Alex",
+      homeName: "base",
+      nowTick: 120,
+    });
+    assert.equal(dup.ok, false);
+    assert.equal(dup.reason, "duplicate");
+
+    // Accept by owner:home
+    const acc = acceptShareInvite(state, { recipientId: "p2", query: "steve:base", nowTick: 150 });
+    assert.equal(acc.ok, true);
+    assert.equal(acc.invite.homeName, "base");
+
+    // Deny & expiry
+    createShareInvite(state, {
+      ownerId: "p1",
+      ownerName: "Steve",
+      recipientId: "p2",
+      recipientName: "Alex",
+      homeName: "farm",
+      nowTick: 500,
+      timeoutTicks: 100,
+    });
+    assert.equal(pruneExpiredShareInvites(state, 599).length, 0);
+    assert.equal(pruneExpiredShareInvites(state, 600).length, 1);
+
+    createShareInvite(state, {
+      ownerId: "p1",
+      ownerName: "Steve",
+      recipientId: "p2",
+      recipientName: "Alex",
+      homeName: "end",
+      nowTick: 700,
+    });
+    const denied = denyShareInvite(state, { recipientId: "p2", query: "Steve", nowTick: 710 });
+    assert.equal(denied.ok, true);
+
+    createShareInvite(state, {
+      ownerId: "p1",
+      ownerName: "Steve",
+      recipientId: "p2",
+      recipientName: "Alex",
+      homeName: "nether",
+      nowTick: 800,
+    });
+    cleanupPlayerShareInvites(state, "p2");
+    assert.equal(getIncomingShareInvites(state, "p2", 810).length, 0);
   });
 });

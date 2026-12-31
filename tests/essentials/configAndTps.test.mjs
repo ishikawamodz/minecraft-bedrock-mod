@@ -9,6 +9,7 @@ import {
   createDefaultPrefs,
   deserializeConfig,
   deserializePrefs,
+  getPlayerHomesKey,
   parseConfigValue,
   sanitizeConfig,
   serializeConfig,
@@ -21,7 +22,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const ESSENTIALS_DIR = path.join(REPO_ROOT, "packs", "essentials", "bp");
 
 describe("essentials/config", () => {
-  it("creates validated defaults, clamps out-of-range values, and round-trips JSON", () => {
+  it("creates validated defaults, clamps out-of-range values, ignores removed back keys, and round-trips JSON", () => {
     const def = createDefaultConfig();
     assert.equal(def.homesEnabled, true);
     assert.equal(def.maxHomes, 10);
@@ -29,23 +30,28 @@ describe("essentials/config", () => {
     assert.equal(def.tprEnabled, true);
     assert.equal(def.tprCooldownSec, 30);
     assert.equal(def.tprTimeoutSec, 60);
-    assert.equal(def.backEnabled, true);
-    assert.equal(def.backOnDeath, true);
-    assert.equal(def.backCooldownSec, 60);
     assert.equal(def.deathCoordsEnabled, true);
     assert.equal(def.deathChestEnabled, true);
+    assert.equal("backEnabled" in def, false);
+    assert.equal("backOnDeath" in def, false);
+    assert.equal("backCooldownSec" in def, false);
+    assert.equal(getPlayerHomesKey("-4294967295"), "ishies:homes_-4294967295");
 
     const clamped = sanitizeConfig({
       maxHomes: 999,
       tprTimeoutSec: 1,
       homeCooldownSec: -10,
       homesEnabled: false,
+      backEnabled: true,
+      backOnDeath: true,
+      backCooldownSec: 60,
       unknownKey: "ignored",
     });
     assert.equal(clamped.maxHomes, 25);
     assert.equal(clamped.tprTimeoutSec, 10);
     assert.equal(clamped.homeCooldownSec, 0);
     assert.equal(clamped.homesEnabled, false);
+    assert.equal("backEnabled" in clamped, false);
 
     const roundTrip = deserializeConfig(serializeConfig(clamped));
     assert.deepEqual(roundTrip, clamped);
@@ -175,8 +181,37 @@ describe("essentials/pack hygiene", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ESSENTIALS_DIR, "manifest.json"), "utf8"));
     const uiDep = manifest.dependencies.find((d) => d.module_name === "@minecraft/server-ui");
     assert.deepEqual(uiDep, { module_name: "@minecraft/server-ui", version: "2.0.0" });
-    assert.equal(PACK_VERSION, "1.1.0");
+    assert.equal(PACK_VERSION, "1.2.0");
     assert.equal(PACK_VERSION, manifest.header.version.join("."));
+
+    const commandsSrc = fs.readFileSync(
+      path.join(ESSENTIALS_DIR, "scripts", "runtime", "commands.js"),
+      "utf8",
+    );
+    assert.equal(commandsSrc.includes('"es:back"'), false, "es:back must be removed in v1.2.0");
+    for (const cmd of [
+      "es:gui",
+      "es:help",
+      "es:home",
+      "es:tpr",
+      "es:give",
+      "es:gamemode",
+      "es:tp",
+      "es:tppos",
+      "es:time",
+      "es:weather",
+      "es:heal",
+      "es:feed",
+      "es:clear",
+      "es:deathcoords",
+      "es:deathchest",
+      "es:tps",
+      "es:status",
+      "es:config",
+      "es:importhome",
+    ]) {
+      assert.ok(commandsSrc.includes(`"${cmd}"`), `commands.js must register ${cmd}`);
+    }
 
     const langText = fs.readFileSync(path.join(ESSENTIALS_DIR, "texts", "en_US.lang"), "utf8");
     const packNameLine = langText.split("\n").find((line) => line.startsWith("pack.name="));

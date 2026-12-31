@@ -5,16 +5,28 @@
  * Pure ESM module (zero @minecraft/server imports) for deterministic Node testing.
  */
 
-export const PACK_VERSION = "1.1.0";
+export const PACK_VERSION = "1.2.0";
 export const PREFIX = "\u00a78[\u00a7bEssentials\u00a78]\u00a7r";
 
 export const PROP_CONFIG_V1 = "ishies:config_v1";
 export const PROP_HOMES_V1 = "ishies:homes_v1";
+export const PROP_HOMES_PREFIX = "ishies:homes_";
 export const PROP_LAST_DEATH_V1 = "ishies:last_death_v1";
 export const PROP_PREFS_V1 = "ishies:prefs_v1";
 export const PROP_IMPORTED_HOMES_V1 = "ishies:imported_homes_v1";
 
 export const MAX_DYNAMIC_PROPERTY_BYTES = 32000;
+
+/**
+ * Builds the world-scoped per-owner DynamicProperty key for a player's homes
+ * (`ishies:homes_<playerId>`).
+ *
+ * @param {string} playerId
+ * @returns {string}
+ */
+export function getPlayerHomesKey(playerId) {
+  return `${PROP_HOMES_PREFIX}${String(playerId ?? "").trim()}`;
+}
 
 /**
  * Validated configuration schema with types, defaults, and numeric bounds.
@@ -26,9 +38,6 @@ export const CONFIG_SCHEMA = Object.freeze({
   tprEnabled: Object.freeze({ type: "bool", defaultValue: true }),
   tprCooldownSec: Object.freeze({ type: "int", defaultValue: 30, min: 0, max: 300 }),
   tprTimeoutSec: Object.freeze({ type: "int", defaultValue: 60, min: 10, max: 300 }),
-  backEnabled: Object.freeze({ type: "bool", defaultValue: true }),
-  backOnDeath: Object.freeze({ type: "bool", defaultValue: true }),
-  backCooldownSec: Object.freeze({ type: "int", defaultValue: 60, min: 0, max: 300 }),
   deathCoordsEnabled: Object.freeze({ type: "bool", defaultValue: true }),
   deathChestEnabled: Object.freeze({ type: "bool", defaultValue: true }),
 });
@@ -45,9 +54,6 @@ export const CONFIG_KEYS = Object.freeze(Object.keys(CONFIG_SCHEMA));
  *   tprEnabled: boolean,
  *   tprCooldownSec: number,
  *   tprTimeoutSec: number,
- *   backEnabled: boolean,
- *   backOnDeath: boolean,
- *   backCooldownSec: number,
  *   deathCoordsEnabled: boolean,
  *   deathChestEnabled: boolean
  * }}

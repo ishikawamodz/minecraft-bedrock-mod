@@ -292,6 +292,9 @@ export function parseTprCommandArgs(arg1, arg2, arg3, arg4) {
     return { kind: "deny", query: trailing };
   }
   if (trailing.length === 0) {
+    if (lowerFirst === "help" || lowerFirst === "?") {
+      return { kind: "help" };
+    }
     if (lowerFirst === "cancel" || lowerFirst === "c") {
       return { kind: "cancel" };
     }

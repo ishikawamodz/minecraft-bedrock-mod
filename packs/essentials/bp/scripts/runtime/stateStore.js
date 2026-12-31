@@ -1,6 +1,7 @@
 /**
- * Essentials runtime state store: DynamicProperty persistence, per-player caches,
- * safe cross-dimension teleportation, and online/offline home import helpers.
+ * Essentials runtime state store: world-scoped per-owner home persistence
+ * (`ishies:homes_<playerId>`), automatic first-join Paradox AntiCheat migration,
+ * live offline-safe home sharing, safe cross-dimension teleportation, and audio feedback.
  */
 
 import { world } from "@minecraft/server";
@@ -15,27 +16,48 @@ import {
   createDefaultPrefs,
   deserializeConfig,
   deserializePrefs,
+  getPlayerHomesKey,
   serializeConfig,
   serializePrefs,
 } from "../logic/config.js";
 import {
+  addReceivedShare,
   claimPendingImports,
+  cleanupPlayerShareInvites,
   countPendingImports,
+  createEmptyHomeRecord,
+  createShareInviteState,
+  deleteHomeFromRecord,
+  deserializeHomeRecord,
   deserializeHomes,
   deserializeLocation,
   deserializePendingImports,
   formatDimensionName,
+  grantHomeShare,
   mergeImportedHomes,
   normalizeHomeName,
   normalizePlayerKey,
+  parseHomeTargetRef,
+  removeReceivedShare,
+  resolveLiveSharedHome,
+  revokeHomeShare,
   sanitizeLocation,
-  serializeHomes,
+  serializeHomeRecord,
   serializeLocation,
   serializePendingImports,
   stageImportedHome,
 } from "../logic/homeLogic.js";
+import { extractParadoxHomes } from "../logic/paradoxMigration.js";
 import { TICKS_PER_SECOND, cleanupPlayerTpr, createTprState } from "../logic/tprLogic.js";
 import { TpsTracker } from "../logic/tpsTracker.js";
+
+const SOUND_PRESETS = Object.freeze({
+  click: Object.freeze({ id: "random.click", volume: 0.35, pitch: 1.15 }),
+  success: Object.freeze({ id: "random.orb", volume: 0.45, pitch: 1.2 }),
+  teleport: Object.freeze({ id: "mob.endermen.portal", volume: 0.45, pitch: 1.1 }),
+  error: Object.freeze({ id: "note.bass", volume: 0.4, pitch: 0.75 }),
+  notify: Object.freeze({ id: "note.pling", volume: 0.4, pitch: 1.25 }),
+});
 
 /**
  * Safely sends a chat message to a player if they are still valid.
@@ -51,6 +73,27 @@ export function safeSendMessage(player, message) {
     player.sendMessage(message);
   } catch {
     // Ignore transient message failures on disconnecting players
+  }
+}
+
+/**
+ * Plays a subtle vanilla audio cue to a player without ever throwing.
+ *
+ * @param {import("@minecraft/server").Player | null | undefined} player
+ * @param {"click" | "success" | "teleport" | "error" | "notify"} kind
+ */
+export function playFeedbackSound(player, kind) {
+  if (!player || !player.isValid) {
+    return;
+  }
+  const preset = SOUND_PRESETS[kind];
+  if (!preset) {
+    return;
+  }
+  try {
+    player.playSound(preset.id, { volume: preset.volume, pitch: preset.pitch });
+  } catch {
+    // Ignore transient sound failures
   }
 }
 
@@ -172,13 +215,10 @@ export class EssentialsStateStore {
     /** @type {Record<string, Record<string, { x: number, y: number, z: number, dimensionId: string }>>} */
     this.pendingImports = Object.create(null);
     this.tprState = createTprState();
+    this.shareInviteState = createShareInviteState();
     this.tpsTracker = new TpsTracker();
-    /** @type {Map<string, { x: number, y: number, z: number, dimensionId: string }>} */
-    this.backLocations = new Map();
     /** @type {Map<string, number>} */
     this.homeCooldownUntilTick = new Map();
-    /** @type {Map<string, number>} */
-    this.backCooldownUntilTick = new Map();
     /** @type {Map<string, "actionbar" | "subtitle">} */
     this.tpsHudModeByPlayer = new Map();
     /** @type {Set<string>} */
@@ -236,23 +276,109 @@ export class EssentialsStateStore {
   }
 
   /**
-   * Reads a player's persisted homes (`ishies:homes_v1`).
+   * Reads a world-scoped per-owner home record (`ishies:homes_<playerId>`).
+   * Works safely whether the owner is online or offline.
    *
-   * @param {import("@minecraft/server").Player} player
+   * @param {string} playerId
+   * @param {string} [fallbackName=""]
    */
-  readPlayerHomes(player) {
-    if (!player || !player.isValid) {
-      return {};
+  readHomeRecordById(playerId, fallbackName = "") {
+    if (typeof playerId !== "string" || playerId.trim().length === 0) {
+      return createEmptyHomeRecord(fallbackName);
     }
     try {
-      return deserializeHomes(player.getDynamicProperty(PROP_HOMES_V1));
+      const raw = world.getDynamicProperty(getPlayerHomesKey(playerId));
+      const record = deserializeHomeRecord(raw);
+      if (!record.ownerName && fallbackName) {
+        record.ownerName = fallbackName;
+      }
+      return record;
     } catch {
-      return {};
+      return createEmptyHomeRecord(fallbackName);
     }
   }
 
   /**
-   * Writes a player's persisted homes (`ishies:homes_v1`).
+   * Writes a world-scoped per-owner home record (`ishies:homes_<playerId>`).
+   * Works safely whether the owner is online or offline.
+   *
+   * @param {string} playerId
+   * @param {ReturnType<typeof createEmptyHomeRecord>} record
+   * @returns {boolean}
+   */
+  writeHomeRecordById(playerId, record) {
+    if (typeof playerId !== "string" || playerId.trim().length === 0) {
+      return false;
+    }
+    try {
+      world.setDynamicProperty(getPlayerHomesKey(playerId), serializeHomeRecord(record));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Reads a player's world-scoped home record, falling back to legacy `ishies:homes_v1`
+   * if not yet migrated.
+   *
+   * @param {import("@minecraft/server").Player} player
+   */
+  readPlayerHomeRecord(player) {
+    if (!player || !player.isValid) {
+      return createEmptyHomeRecord();
+    }
+    const record = this.readHomeRecordById(player.id, player.name);
+    if (Object.keys(record.homes).length === 0) {
+      try {
+        const legacyRaw = player.getDynamicProperty(PROP_HOMES_V1);
+        if (typeof legacyRaw === "string" && legacyRaw.trim().length > 0) {
+          const legacyHomes = deserializeHomes(legacyRaw);
+          const merged = mergeImportedHomes(record.homes, legacyHomes, {
+            overwriteExisting: false,
+            enforceMaxHomes: false,
+          });
+          record.homes = merged.homes;
+        }
+      } catch {
+        // Ignore legacy read failures
+      }
+    }
+    if (player.name) {
+      record.ownerName = player.name;
+    }
+    return record;
+  }
+
+  /**
+   * Writes a player's full world-scoped home record (`ishies:homes_<player.id>`).
+   *
+   * @param {import("@minecraft/server").Player} player
+   * @param {ReturnType<typeof createEmptyHomeRecord>} record
+   * @returns {boolean}
+   */
+  writePlayerHomeRecord(player, record) {
+    if (!player || !player.isValid) {
+      return false;
+    }
+    const next = {
+      ...record,
+      ownerName: player.name || record.ownerName || "",
+    };
+    return this.writeHomeRecordById(player.id, next);
+  }
+
+  /**
+   * Reads a player's owned homes map from `ishies:homes_<player.id>`.
+   *
+   * @param {import("@minecraft/server").Player} player
+   */
+  readPlayerHomes(player) {
+    return this.readPlayerHomeRecord(player).homes;
+  }
+
+  /**
+   * Writes a player's owned homes map while preserving share metadata and migration flag.
    *
    * @param {import("@minecraft/server").Player} player
    * @param {Record<string, { x: number, y: number, z: number, dimensionId: string }>} homes
@@ -262,12 +388,368 @@ export class EssentialsStateStore {
     if (!player || !player.isValid) {
       return false;
     }
-    try {
-      player.setDynamicProperty(PROP_HOMES_V1, serializeHomes(homes));
-      return true;
-    } catch {
-      return false;
+    const record = this.readPlayerHomeRecord(player);
+    record.homes = homes;
+    return this.writePlayerHomeRecord(player, record);
+  }
+
+  /**
+   * Deletes an owned home and immediately revokes all live shares (cleaning up
+   * every recipient's world-scoped `r` pointer, even while offline).
+   *
+   * @param {import("@minecraft/server").Player} player
+   * @param {string} homeName
+   */
+  deleteOwnedHome(player, homeName) {
+    const record = this.readPlayerHomeRecord(player);
+    const del = deleteHomeFromRecord(record, homeName);
+    if (!del.ok) {
+      return del;
     }
+    if (!this.writePlayerHomeRecord(player, del.record)) {
+      return { ok: false, reason: "write_failed", name: del.name, revokedRecipients: [] };
+    }
+    for (const recipient of del.revokedRecipients) {
+      const recRecord = this.readHomeRecordById(recipient.id, recipient.name);
+      const cleaned = removeReceivedShare(recRecord, player.id, del.name);
+      if (cleaned.removed) {
+        this.writeHomeRecordById(recipient.id, cleaned.record);
+      }
+    }
+    return del;
+  }
+
+  /**
+   * Grants a live home share between `ownerId` and `recipientPlayer` on both
+   * world-scoped records (`ishies:homes_<ownerId>` and `ishies:homes_<recipient.id>`).
+   * Offline-safe even if the owner disconnected after sending the invite.
+   *
+   * @param {import("@minecraft/server").Player} recipientPlayer
+   * @param {string} ownerId
+   * @param {string} ownerName
+   * @param {string} homeName
+   */
+  acceptHomeShare(recipientPlayer, ownerId, ownerName, homeName) {
+    const ownerRecord = this.readHomeRecordById(ownerId, ownerName);
+    const granted = grantHomeShare(ownerRecord, homeName, recipientPlayer.id, recipientPlayer.name);
+    if (!granted.ok) {
+      return granted;
+    }
+    if (!this.writeHomeRecordById(ownerId, granted.record)) {
+      return { ok: false, reason: "write_failed" };
+    }
+
+    const recipientRecord = this.readPlayerHomeRecord(recipientPlayer);
+    const effectiveOwnerName = granted.record.ownerName || ownerName || ownerId;
+    const added = addReceivedShare(recipientRecord, ownerId, effectiveOwnerName, granted.homeName);
+    if (!added.ok) {
+      return added;
+    }
+    if (!this.writePlayerHomeRecord(recipientPlayer, added.record)) {
+      return { ok: false, reason: "write_failed" };
+    }
+    return {
+      ok: true,
+      homeName: granted.homeName,
+      ownerName: effectiveOwnerName,
+      alreadyShared: granted.alreadyShared,
+    };
+  }
+
+  /**
+   * Revokes a live home share for one or all recipients (offline-safe).
+   *
+   * @param {import("@minecraft/server").Player} ownerPlayer
+   * @param {string} homeName
+   * @param {string | null | undefined} [recipientQuery]
+   */
+  unshareHome(ownerPlayer, homeName, recipientQuery = null) {
+    const ownerRecord = this.readPlayerHomeRecord(ownerPlayer);
+    const revoked = revokeHomeShare(ownerRecord, homeName, recipientQuery);
+    if (!revoked.ok) {
+      return revoked;
+    }
+    if (!this.writePlayerHomeRecord(ownerPlayer, revoked.record)) {
+      return { ok: false, reason: "write_failed", removed: [] };
+    }
+    for (const target of revoked.removed) {
+      const recRecord = this.readHomeRecordById(target.id, target.name);
+      const cleaned = removeReceivedShare(recRecord, ownerPlayer.id, revoked.homeName);
+      if (cleaned.removed) {
+        this.writeHomeRecordById(target.id, cleaned.record);
+      }
+    }
+    return revoked;
+  }
+
+  /**
+   * Resolves all currently valid live shared homes accessible to `player` by
+   * verifying each pointer against the owner's world-scoped record (`ishies:homes_<ownerId>`).
+   * Automatically prunes stale/revoked/deleted pointers.
+   *
+   * @param {import("@minecraft/server").Player} player
+   * @returns {Array<{
+   *   ownerId: string,
+   *   ownerName: string,
+   *   homeName: string,
+   *   x: number,
+   *   y: number,
+   *   z: number,
+   *   dimensionId: string
+   * }>}
+   */
+  listLiveSharedHomesForPlayer(player) {
+    if (!player || !player.isValid) {
+      return [];
+    }
+    const record = this.readPlayerHomeRecord(player);
+    if (record.receivedShares.length === 0) {
+      return [];
+    }
+
+    const live = [];
+    const keptPointers = [];
+    let dirty = false;
+
+    for (const ref of record.receivedShares) {
+      const ownerRecord = this.readHomeRecordById(ref.ownerId, ref.ownerName);
+      const resolved = resolveLiveSharedHome(player.id, ownerRecord, ref.homeName);
+      if (!resolved.ok) {
+        dirty = true;
+        continue;
+      }
+      const displayOwner = resolved.ownerName || ref.ownerName || ref.ownerId;
+      if (displayOwner !== ref.ownerName) {
+        dirty = true;
+      }
+      keptPointers.push({
+        ownerId: ref.ownerId,
+        ownerName: displayOwner,
+        homeName: resolved.homeName,
+      });
+      live.push({
+        ownerId: ref.ownerId,
+        ownerName: displayOwner,
+        homeName: resolved.homeName,
+        x: resolved.home.x,
+        y: resolved.home.y,
+        z: resolved.home.z,
+        dimensionId: resolved.home.dimensionId,
+      });
+    }
+
+    if (dirty) {
+      record.receivedShares = keptPointers;
+      this.writePlayerHomeRecord(player, record);
+    }
+
+    live.sort((a, b) => {
+      const oa = a.ownerName.toLowerCase();
+      const ob = b.ownerName.toLowerCase();
+      if (oa !== ob) return oa < ob ? -1 : 1;
+      return a.homeName < b.homeName ? -1 : a.homeName > b.homeName ? 1 : 0;
+    });
+    return live;
+  }
+
+  /**
+   * Resolves an owned home OR a live shared home (`owner:home`, or unique shared `home`
+   * fallback when the player has no personal home of that name).
+   *
+   * @param {import("@minecraft/server").Player} player
+   * @param {unknown} rawTarget
+   */
+  resolveAccessibleHome(player, rawTarget) {
+    const parsed = parseHomeTargetRef(rawTarget);
+    if (!parsed) {
+      return { ok: false, reason: "invalid_name" };
+    }
+
+    if (!parsed.ownerQuery) {
+      const ownHomes = this.readPlayerHomes(player);
+      if (Object.prototype.hasOwnProperty.call(ownHomes, parsed.homeName)) {
+        return {
+          ok: true,
+          isShared: false,
+          name: parsed.homeName,
+          ownerName: player.name,
+          home: ownHomes[parsed.homeName],
+        };
+      }
+    }
+
+    const shared = this.listLiveSharedHomesForPlayer(player);
+    if (parsed.ownerQuery) {
+      const q = parsed.ownerQuery.toLowerCase();
+      let matches = shared.filter(
+        (s) => s.homeName === parsed.homeName && s.ownerName.toLowerCase() === q,
+      );
+      if (matches.length === 0) {
+        matches = shared.filter(
+          (s) => s.homeName === parsed.homeName && s.ownerName.toLowerCase().startsWith(q),
+        );
+      }
+      if (matches.length === 1) {
+        const m = matches[0];
+        return {
+          ok: true,
+          isShared: true,
+          name: m.homeName,
+          ownerName: m.ownerName,
+          home: { x: m.x, y: m.y, z: m.z, dimensionId: m.dimensionId },
+        };
+      }
+      if (matches.length > 1) {
+        return {
+          ok: false,
+          reason: "ambiguous",
+          matches: matches.map((m) => `${m.ownerName}:${m.homeName}`),
+        };
+      }
+      return { ok: false, reason: "not_found", name: `${parsed.ownerQuery}:${parsed.homeName}` };
+    }
+
+    // Bare name fallback to shared homes
+    const sharedByName = shared.filter((s) => s.homeName === parsed.homeName);
+    if (sharedByName.length === 1) {
+      const m = sharedByName[0];
+      return {
+        ok: true,
+        isShared: true,
+        name: m.homeName,
+        ownerName: m.ownerName,
+        home: { x: m.x, y: m.y, z: m.z, dimensionId: m.dimensionId },
+      };
+    }
+    if (sharedByName.length > 1) {
+      return {
+        ok: false,
+        reason: "ambiguous",
+        matches: sharedByName.map((m) => `${m.ownerName}:${m.homeName}`),
+      };
+    }
+    return { ok: false, reason: "not_found", name: parsed.homeName };
+  }
+
+  /**
+   * Reads Paradox AntiCheat `OptimizedDatabase("homes")` chunks for `playerId`
+   * (`homes/<playerId>/0..N`).
+   *
+   * @param {string} playerId
+   * @returns {string[]}
+   */
+  readParadoxHomeChunks(playerId) {
+    const chunks = [];
+    const base = `homes/${playerId}`;
+    for (let i = 0; i < 16; i++) {
+      let chunk;
+      try {
+        chunk = world.getDynamicProperty(`${base}/${i}`);
+      } catch {
+        break;
+      }
+      if (typeof chunk !== "string") {
+        break;
+      }
+      chunks.push(chunk);
+    }
+    if (chunks.length === 0) {
+      try {
+        const single = world.getDynamicProperty(base);
+        if (typeof single === "string" && single.length > 0) {
+          chunks.push(single);
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    return chunks;
+  }
+
+  /**
+   * Runs idempotent first-join home migrations for a spawning player:
+   *   1. Legacy Essentials v1.0-1.1 `player` property (`ishies:homes_v1`) -> world `ishies:homes_<id>`
+   *   2. One-time automatic Paradox AntiCheat home migration (`homes/<id>/0..N` + legacy tags)
+   *   3. Staged offline `/es:importhome` / `ishies:import_home` claims
+   *
+   * @param {import("@minecraft/server").Player} player
+   */
+  migratePlayerHomesOnJoin(player) {
+    if (!player || !player.isValid) {
+      return;
+    }
+
+    const record = this.readHomeRecordById(player.id, player.name);
+    let dirty = false;
+    if (player.name && record.ownerName !== player.name) {
+      record.ownerName = player.name;
+      dirty = true;
+    }
+
+    // 1. Migrate legacy player-scoped `ishies:homes_v1` -> world-scoped `ishies:homes_<playerId>`
+    let clearLegacyProp = false;
+    try {
+      const legacyRaw = player.getDynamicProperty(PROP_HOMES_V1);
+      if (typeof legacyRaw === "string" && legacyRaw.trim().length > 0) {
+        const legacyHomes = deserializeHomes(legacyRaw);
+        const merged = mergeImportedHomes(record.homes, legacyHomes, {
+          overwriteExisting: false,
+          enforceMaxHomes: false,
+        });
+        record.homes = merged.homes;
+        dirty = true;
+        clearLegacyProp = true;
+      }
+    } catch {
+      // Ignore legacy read error
+    }
+
+    // 2. First-join automatic Paradox AntiCheat home migration (non-destructive)
+    let paradoxAdded = [];
+    if (!record.paradoxMigrated) {
+      const dbChunks = this.readParadoxHomeChunks(player.id);
+      let playerTags = [];
+      try {
+        playerTags = player.getTags();
+      } catch {
+        playerTags = [];
+      }
+      const extracted = extractParadoxHomes({
+        playerId: player.id,
+        dbChunks,
+        playerTags,
+      });
+      if (extracted.count > 0) {
+        const merged = mergeImportedHomes(record.homes, extracted.homes, {
+          overwriteExisting: false,
+          enforceMaxHomes: false,
+        });
+        record.homes = merged.homes;
+        paradoxAdded = merged.added;
+      }
+      record.paradoxMigrated = true;
+      dirty = true;
+    }
+
+    if (dirty && this.writePlayerHomeRecord(player, record)) {
+      if (clearLegacyProp) {
+        try {
+          player.setDynamicProperty(PROP_HOMES_V1, undefined);
+        } catch {
+          // Best-effort legacy cleanup
+        }
+      }
+      if (paradoxAdded.length > 0) {
+        safeSendMessage(
+          player,
+          `${PREFIX} \u00a7aAuto-migrated \u00a7f${paradoxAdded.length} \u00a7ahome(s) from Paradox AntiCheat: \u00a7e${paradoxAdded.join(", ")}\u00a7a.`,
+        );
+        playFeedbackSound(player, "success");
+      }
+    }
+
+    // 3. Claim any staged offline imported homes
+    this.claimPendingImportsForPlayer(player);
   }
 
   /**
@@ -290,7 +772,7 @@ export class EssentialsStateStore {
    * Writes a player's persisted preferences (`ishies:prefs_v1`).
    *
    * @param {import("@minecraft/server").Player} player
-   * @param {{ tpToggle: boolean, deathChest: boolean }} prefs
+   * @param {{ tpToggle: boolean }} prefs
    */
   writePlayerPrefs(player, prefs) {
     if (!player || !player.isValid) {
@@ -373,19 +855,6 @@ export class EssentialsStateStore {
   }
 
   /**
-   * Records a `/es:back` target location for a player.
-   *
-   * @param {string} playerId
-   * @param {{ x: number, y: number, z: number, dimensionId: string }} loc
-   */
-  setBackLocation(playerId, loc) {
-    const clean = sanitizeLocation(loc);
-    if (clean) {
-      this.backLocations.set(playerId, clean);
-    }
-  }
-
-  /**
    * Captures a player's current location safely.
    *
    * @param {import("@minecraft/server").Player} player
@@ -409,14 +878,12 @@ export class EssentialsStateStore {
 
   /**
    * Safely teleports a player (including cross-dimension) without throwing unhandled errors.
-   * Records previous location for `/es:back` before teleporting when `recordBack` is true.
    *
    * @param {import("@minecraft/server").Player} player
    * @param {{ x: number, y: number, z: number, dimensionId: string }} targetLocation
-   * @param {{ recordBack?: boolean }} [options]
    * @returns {{ ok: true } | { ok: false, reason: string }}
    */
-  safeTeleport(player, targetLocation, options = {}) {
+  safeTeleport(player, targetLocation) {
     if (!player || !player.isValid) {
       return { ok: false, reason: "Player is no longer online." };
     }
@@ -435,16 +902,11 @@ export class EssentialsStateStore {
       return { ok: false, reason: `Dimension "${cleanTarget.dimensionId}" is unavailable.` };
     }
 
-    const previous = options.recordBack ? this.capturePlayerLocation(player) : null;
-
     try {
       player.teleport(
         { x: cleanTarget.x, y: cleanTarget.y, z: cleanTarget.z },
         { dimension, checkForBlocks: false },
       );
-      if (previous) {
-        this.setBackLocation(player.id, previous);
-      }
       return { ok: true };
     } catch {
       return { ok: false, reason: "Teleport failed (target chunk or dimension rejected move)." };
@@ -452,8 +914,8 @@ export class EssentialsStateStore {
   }
 
   /**
-   * Imports a single home for a player (directly if online, or staged in
-   * `ishies:imported_homes_v1` for automatic claim on next spawn).
+   * Imports a single home for a player (directly into `ishies:homes_<id>` if online,
+   * or staged in `ishies:imported_homes_v1` for automatic claim on next spawn).
    *
    * @param {{ playerName: string, homeName: string, x: number, y: number, z: number, dimension?: string }} entry
    */
@@ -496,7 +958,7 @@ export class EssentialsStateStore {
         { overwriteExisting: true, enforceMaxHomes: false },
       );
       if (!this.writePlayerHomes(onlineMatch, merged.homes)) {
-        return { ok: false, reason: "Failed to persist imported home on player." };
+        return { ok: false, reason: "Failed to persist imported home." };
       }
       safeSendMessage(
         onlineMatch,
@@ -566,11 +1028,10 @@ export class EssentialsStateStore {
     if (!playerId) {
       return;
     }
-    this.backLocations.delete(playerId);
     this.homeCooldownUntilTick.delete(playerId);
-    this.backCooldownUntilTick.delete(playerId);
     this.tpsHudModeByPlayer.delete(playerId);
     this.activeGuiPlayers.delete(playerId);
     cleanupPlayerTpr(this.tprState, playerId);
+    cleanupPlayerShareInvites(this.shareInviteState, playerId);
   }
 }
