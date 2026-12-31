@@ -10,6 +10,8 @@ import { MAX_DYNAMIC_PROPERTY_BYTES } from "./config.js";
 export const DEFAULT_HOME_NAME = "home";
 export const HOME_NAME_REGEX = /^[a-z0-9_-]{1,24}$/;
 
+const RESERVED_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 export const OVERWORLD_ID = "minecraft:overworld";
 export const NETHER_ID = "minecraft:nether";
 export const THE_END_ID = "minecraft:the_end";
@@ -71,7 +73,7 @@ export function normalizeHomeName(rawName) {
   if (trimmed.length === 0) {
     return DEFAULT_HOME_NAME;
   }
-  if (!HOME_NAME_REGEX.test(trimmed)) {
+  if (RESERVED_OBJECT_KEYS.has(trimmed) || !HOME_NAME_REGEX.test(trimmed)) {
     return null;
   }
   return trimmed;
@@ -98,7 +100,7 @@ export function normalizePlayerKey(rawPlayerName) {
     text = text.slice(1).trim();
   }
   const lower = text.toLowerCase();
-  if (lower.length === 0 || lower.length > 64) {
+  if (lower.length === 0 || lower.length > 64 || RESERVED_OBJECT_KEYS.has(lower)) {
     return null;
   }
   return lower;
@@ -116,6 +118,29 @@ function roundCoord(n) {
 }
 
 /**
+ * Strictly parses a finite numeric coordinate, rejecting null, undefined,
+ * booleans, empty/whitespace strings, and non-numeric objects.
+ *
+ * @param {unknown} val
+ * @returns {number}
+ */
+function parseStrictCoord(val) {
+  if (val === null || val === undefined || typeof val === "boolean") {
+    return Number.NaN;
+  }
+  if (typeof val === "string") {
+    if (val.trim().length === 0) {
+      return Number.NaN;
+    }
+    return Number(val);
+  }
+  if (typeof val === "number") {
+    return val;
+  }
+  return Number.NaN;
+}
+
+/**
  * Validates and normalizes a home/location record.
  *
  * @param {{ x?: unknown, y?: unknown, z?: unknown, dimensionId?: unknown, dimension?: unknown }} raw
@@ -125,9 +150,9 @@ export function sanitizeLocation(raw) {
   if (!raw || typeof raw !== "object") {
     return null;
   }
-  const x = Number(raw.x);
-  const y = Number(raw.y);
-  const z = Number(raw.z);
+  const x = parseStrictCoord(raw.x);
+  const y = parseStrictCoord(raw.y);
+  const z = parseStrictCoord(raw.z);
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
     return null;
   }
@@ -164,7 +189,10 @@ export function setHome(homes, rawName, location, maxHomes) {
     return { ok: false, reason: "invalid_location" };
   }
 
-  const nextHomes = { ...(homes && typeof homes === "object" ? homes : {}) };
+  const nextHomes = Object.assign(
+    Object.create(null),
+    homes && typeof homes === "object" ? homes : null,
+  );
   const exists = Object.prototype.hasOwnProperty.call(nextHomes, name);
   const limit = Number.isFinite(maxHomes) ? Math.max(1, Math.trunc(maxHomes)) : 5;
 
@@ -213,7 +241,7 @@ export function deleteHome(homes, rawName) {
   if (!homes || typeof homes !== "object" || !Object.prototype.hasOwnProperty.call(homes, name)) {
     return { ok: false, reason: "not_found", name };
   }
-  const nextHomes = { ...homes };
+  const nextHomes = Object.assign(Object.create(null), homes);
   delete nextHomes[name];
   return { ok: true, name, homes: nextHomes };
 }
@@ -253,7 +281,10 @@ export function mergeImportedHomes(existingHomes, importedEntries, options = {})
   const enforceMaxHomes = options.enforceMaxHomes === true;
   const maxHomes = Number.isFinite(options.maxHomes) ? Math.max(1, Math.trunc(options.maxHomes)) : 25;
 
-  const nextHomes = { ...(existingHomes && typeof existingHomes === "object" ? existingHomes : {}) };
+  const nextHomes = Object.assign(
+    Object.create(null),
+    existingHomes && typeof existingHomes === "object" ? existingHomes : null,
+  );
   const added = [];
   const overwritten = [];
   const skipped = [];
@@ -300,7 +331,7 @@ export function mergeImportedHomes(existingHomes, importedEntries, options = {})
  * @returns {string}
  */
 export function serializeHomes(homes) {
-  const packed = {};
+  const packed = Object.create(null);
   if (homes && typeof homes === "object") {
     for (const key of Object.keys(homes).sort()) {
       const name = normalizeHomeName(key);
@@ -323,7 +354,7 @@ export function serializeHomes(homes) {
  * @returns {Record<string, { x: number, y: number, z: number, dimensionId: string }>}
  */
 export function deserializeHomes(rawJson) {
-  const out = {};
+  const out = Object.create(null);
   if (typeof rawJson !== "string" || rawJson.trim().length === 0) {
     return out;
   }
@@ -348,7 +379,7 @@ export function deserializeHomes(rawJson) {
       }
     }
   } catch {
-    return {};
+    return Object.create(null);
   }
   return out;
 }
@@ -396,14 +427,14 @@ export function deserializeLocation(rawJson) {
  * @returns {string}
  */
 export function serializePendingImports(pendingMap) {
-  const packed = {};
+  const packed = Object.create(null);
   if (pendingMap && typeof pendingMap === "object") {
     for (const rawPlayer of Object.keys(pendingMap).sort()) {
       const pKey = normalizePlayerKey(rawPlayer);
       if (!pKey) continue;
       const homes = pendingMap[rawPlayer];
       if (!homes || typeof homes !== "object") continue;
-      const pHomes = {};
+      const pHomes = Object.create(null);
       for (const rawHome of Object.keys(homes).sort()) {
         const hName = normalizeHomeName(rawHome);
         const loc = sanitizeLocation(homes[rawHome]);
@@ -429,7 +460,7 @@ export function serializePendingImports(pendingMap) {
  * @returns {Record<string, Record<string, { x: number, y: number, z: number, dimensionId: string }>>}
  */
 export function deserializePendingImports(rawJson) {
-  const out = {};
+  const out = Object.create(null);
   if (typeof rawJson !== "string" || rawJson.trim().length === 0) {
     return out;
   }
@@ -444,7 +475,7 @@ export function deserializePendingImports(rawJson) {
     for (const [rawPlayer, homes] of Object.entries(source)) {
       const pKey = normalizePlayerKey(rawPlayer);
       if (!pKey || !homes || typeof homes !== "object" || Array.isArray(homes)) continue;
-      const pHomes = {};
+      const pHomes = Object.create(null);
       for (const [rawHome, entry] of Object.entries(homes)) {
         const hName = normalizeHomeName(rawHome);
         if (!hName) continue;
@@ -462,7 +493,7 @@ export function deserializePendingImports(rawJson) {
       }
     }
   } catch {
-    return {};
+    return Object.create(null);
   }
   return out;
 }
@@ -489,14 +520,14 @@ export function stageImportedHome(pendingMap, rawPlayerName, rawHomeName, locati
     return { ok: false, reason: "invalid_location" };
   }
 
-  const next = {};
+  const next = Object.create(null);
   if (pendingMap && typeof pendingMap === "object") {
     for (const [k, v] of Object.entries(pendingMap)) {
-      next[k] = { ...v };
+      next[k] = Object.assign(Object.create(null), v);
     }
   }
   if (!next[playerKey]) {
-    next[playerKey] = {};
+    next[playerKey] = Object.create(null);
   }
   next[playerKey][homeName] = cleanLoc;
 
@@ -519,10 +550,13 @@ export function stageImportedHome(pendingMap, rawPlayerName, rawHomeName, locati
 export function claimPendingImports(pendingMap, rawPlayerName) {
   const playerKey = normalizePlayerKey(rawPlayerName);
   if (!playerKey || !pendingMap || !Object.prototype.hasOwnProperty.call(pendingMap, playerKey)) {
-    return { claimed: null, pendingMap: pendingMap ?? {} };
+    return {
+      claimed: null,
+      pendingMap: pendingMap ? Object.assign(Object.create(null), pendingMap) : Object.create(null),
+    };
   }
-  const next = { ...pendingMap };
-  const claimed = { ...next[playerKey] };
+  const next = Object.assign(Object.create(null), pendingMap);
+  const claimed = Object.assign(Object.create(null), next[playerKey]);
   delete next[playerKey];
   return { claimed, pendingMap: next };
 }

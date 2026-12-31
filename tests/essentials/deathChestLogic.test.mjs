@@ -78,4 +78,33 @@ describe("essentials/deathChestLogic", () => {
     assert.equal(blocked.ok, false);
     assert.deepEqual(blocked.positions, []);
   });
+
+  it("skips candidate spots blocked by an adjacent-chest predicate", () => {
+    const existingChests = new Set(["11,64,-6"]);
+    const isSafeSpot = (x, y, z) => {
+      if (existingChests.has(`${x},${y},${z}`)) {
+        return false;
+      }
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (existingChests.has(`${x + dx},${y},${z + dz}`)) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    // Origin (10,64,-6) is horizontally adjacent to existing chest at (11,64,-6), so it must be skipped
+    const single = findChestPlacement({ x: 10, y: 64, z: -6 }, OVERWORLD_ID, 1, isSafeSpot);
+    assert.equal(single.ok, true);
+    assert.equal(single.positions.length, 1);
+    assert.notDeepEqual(single.positions[0], { x: 10, y: 64, z: -6 });
+    assert.equal(isSafeSpot(single.positions[0].x, single.positions[0].y, single.positions[0].z), true);
+
+    const dbl = findChestPlacement({ x: 10, y: 64, z: -6 }, OVERWORLD_ID, 2, isSafeSpot);
+    assert.equal(dbl.ok, true);
+    assert.equal(dbl.positions.length, 2);
+    for (const pos of dbl.positions) {
+      assert.equal(isSafeSpot(pos.x, pos.y, pos.z), true);
+    }
+  });
 });

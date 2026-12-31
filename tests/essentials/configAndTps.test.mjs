@@ -78,42 +78,43 @@ describe("essentials/config", () => {
 });
 
 describe("essentials/tpsTracker", () => {
-  it("computes rolling 20-tick and 100-tick TPS and MSPT accurately", () => {
-    const tracker = new TpsTracker(100);
+  it("computes rolling 20-tick and 100-tick TPS and MSPT accurately from 20-tick (tick, nowMs) samples", () => {
+    const tracker = new TpsTracker();
+    assert.equal(tracker.capacity, 6);
     assert.deepEqual(tracker.getMetrics(), { tps20: 20, tps100: 20, mspt: 50, samples: 0 });
 
-    // 100 ticks at 50ms -> 20.0 TPS, 50.0ms MSPT
-    let t = 1000;
-    tracker.recordTick(t);
-    for (let i = 0; i < 100; i++) {
-      t += 50;
-      tracker.recordTick(t);
+    // 5 intervals of 20 ticks at 1000ms each -> 20.0 TPS, 50.0ms MSPT
+    let tick = 0;
+    let nowMs = 1000;
+    tracker.recordSample(tick, nowMs);
+    for (let i = 0; i < 5; i++) {
+      tick += 20;
+      nowMs += 1000;
+      tracker.recordSample(tick, nowMs);
     }
     const steady = tracker.getMetrics();
     assert.equal(steady.tps20, 20);
     assert.equal(steady.tps100, 20);
     assert.equal(steady.mspt, 50);
-    assert.equal(steady.samples, 100);
+    assert.equal(steady.samples, 5);
 
-    // 20 slow ticks at 100ms -> tps20 = 10.0, mspt = 100.0, tps100 between 10 and 20
-    for (let i = 0; i < 20; i++) {
-      t += 100;
-      tracker.recordTick(t);
-    }
+    // 1 slow 20-tick interval taking 2000ms -> tps20 = 10.0, mspt = 100.0, tps100 = 100 / 6s = 16.67
+    tick += 20;
+    nowMs += 2000;
+    tracker.recordSample(tick, nowMs);
     const lagged = tracker.getMetrics();
     assert.equal(lagged.tps20, 10);
     assert.equal(lagged.mspt, 100);
-    assert.ok(lagged.tps100 > 10 && lagged.tps100 < 20);
+    assert.equal(lagged.tps100, 16.67);
 
-    // Fast catch-up ticks (25ms) clamp TPS at 20.0
-    const fastTracker = new TpsTracker(100);
-    let ft = 0;
-    for (let i = 0; i <= 25; i++) {
-      fastTracker.recordTick(ft);
-      ft += 25;
-    }
+    // Fast catch-up interval (20 ticks in 500ms -> 40 raw TPS) clamps TPS at 20.0 with 25ms MSPT
+    const fastTracker = new TpsTracker();
+    fastTracker.recordSample(0, 0);
+    fastTracker.recordSample(20, 500);
     assert.equal(fastTracker.getMetrics().tps20, 20);
+    assert.equal(fastTracker.getMetrics().tps100, 20);
     assert.equal(fastTracker.getMetrics().mspt, 25);
+    assert.equal(fastTracker.getMetrics().samples, 1);
   });
 });
 

@@ -15,13 +15,21 @@ import { sanitizeLocation } from "../logic/homeLogic.js";
 import { formatCoords, safeSendMessage } from "./stateStore.js";
 
 const ITEM_CAPTURE_RADIUS = 3.5;
+const ADJACENT_CHEST_TYPES = new Set(["minecraft:chest", "minecraft:trapped_chest"]);
+const HORIZONTAL_OFFSETS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
 
 /**
  * Attempts to capture dropped items at `deathLoc` and transfer them atomically
  * into 1 or 2 adjacent public `minecraft:chest` blocks.
  *
  * Guarantees zero item duplication and zero silent deletion: each item entity is
- * removed ONLY after its full `ItemStack` is placed into a dedicated chest slot.
+ * removed ONLY after its full `ItemStack` is placed into a dedicated empty chest slot,
+ * and rolled back if `remove()` throws.
  *
  * @param {import("@minecraft/server").Player} player
  * @param {{ x: number, y: number, z: number, dimensionId: string }} deathLoc
@@ -92,12 +100,18 @@ function spawnDeathChestDeferred(player, deathLoc, stateStore) {
   const isReplaceableAt = (x, y, z) => {
     try {
       const block = dimension.getBlock({ x, y, z });
-      if (!block) {
+      if (!block || !isReplaceableBlockType(block.typeId)) {
         return false;
       }
-      return isReplaceableBlockType(block.typeId);
+      for (const [dx, dz] of HORIZONTAL_OFFSETS) {
+        const neighbor = dimension.getBlock({ x: x + dx, y, z: z + dz });
+        if (!neighbor || ADJACENT_CHEST_TYPES.has(neighbor.typeId)) {
+          return false;
+        }
+      }
+      return true;
     } catch {
-      // Unloaded chunk or out-of-bounds: never place
+      // Unloaded chunk or out-of-bounds: fail-closed
       return false;
     }
   };
@@ -111,10 +125,8 @@ function spawnDeathChestDeferred(player, deathLoc, stateStore) {
     return;
   }
 
-  /** @type {Array<import("@minecraft/server").Container>} */
-  const containers = [];
+  // Place ALL chest blocks first before reading any minecraft:inventory component
   const placedPositions = [];
-
   for (const pos of placement.positions) {
     try {
       const block = dimension.getBlock(pos);
@@ -122,17 +134,61 @@ function spawnDeathChestDeferred(player, deathLoc, stateStore) {
         continue;
       }
       block.setType("minecraft:chest");
-      const inv = block.getComponent("minecraft:inventory");
-      if (inv && inv.container) {
-        containers.push(inv.container);
-        placedPositions.push(pos);
-      }
+      placedPositions.push(pos);
     } catch {
       // Abort this block position if chunk unloaded mid-placement
     }
   }
 
+  const revertPlacedChests = () => {
+    for (const pos of placedPositions) {
+      try {
+        dimension.getBlock(pos)?.setType("minecraft:air");
+      } catch {
+        // Best-effort cleanup
+      }
+    }
+  };
+
+  if (placedPositions.length === 0) {
+    safeSendMessage(
+      player,
+      `${PREFIX} \u00a7eCould not place a death chest safely; your items remain on the ground.`,
+    );
+    return;
+  }
+
+  /** @type {Array<import("@minecraft/server").Container>} */
+  const containers = [];
+  let c0 = null;
+  try {
+    c0 = dimension.getBlock(placedPositions[0])?.getComponent("minecraft:inventory")?.container ?? null;
+  } catch {
+    c0 = null;
+  }
+
+  if (c0 && c0.size >= 54) {
+    // Merged double chest: use c0 only to avoid container aliasing
+    containers.push(c0);
+  } else {
+    if (c0) {
+      containers.push(c0);
+    }
+    if (placedPositions.length > 1) {
+      try {
+        const c1 =
+          dimension.getBlock(placedPositions[1])?.getComponent("minecraft:inventory")?.container ?? null;
+        if (c1) {
+          containers.push(c1);
+        }
+      } catch {
+        // Ignore unavailable second container
+      }
+    }
+  }
+
   if (containers.length === 0) {
+    revertPlacedChests();
     safeSendMessage(
       player,
       `${PREFIX} \u00a7eCould not place a death chest safely; your items remain on the ground.`,
@@ -145,26 +201,61 @@ function spawnDeathChestDeferred(player, deathLoc, stateStore) {
   let slotIdx = 0;
 
   for (const entry of captured) {
-    while (containerIdx < containers.length && slotIdx >= containers[containerIdx].size) {
-      containerIdx += 1;
-      slotIdx = 0;
-    }
-    if (containerIdx >= containers.length) {
-      break;
-    }
-
     if (!entry.entity.isValid) {
       continue;
     }
 
+    // Advance past exhausted containers and any already-occupied slots
+    while (containerIdx < containers.length) {
+      const container = containers[containerIdx];
+      if (slotIdx >= container.size) {
+        containerIdx += 1;
+        slotIdx = 0;
+        continue;
+      }
+      let existing;
+      try {
+        existing = container.getItem(slotIdx);
+      } catch {
+        containerIdx += 1;
+        slotIdx = 0;
+        continue;
+      }
+      if (existing !== undefined) {
+        slotIdx += 1;
+        continue;
+      }
+      break;
+    }
+
+    if (containerIdx >= containers.length) {
+      break;
+    }
+
+    const targetContainer = containers[containerIdx];
+    const targetSlot = slotIdx;
+    let itemSet = false;
     try {
-      containers[containerIdx].setItem(slotIdx, entry.itemStack);
-      slotIdx += 1;
+      targetContainer.setItem(targetSlot, entry.itemStack);
+      itemSet = true;
       entry.entity.remove();
+      slotIdx += 1;
       storedStacks += 1;
     } catch {
-      // Leave item safely on the ground if transfer fails
+      if (itemSet) {
+        try {
+          targetContainer.setItem(targetSlot, undefined);
+        } catch {
+          // Best-effort rollback
+        }
+      }
+      // Leave item safely on the ground if transfer or removal fails
     }
+  }
+
+  if (storedStacks === 0) {
+    revertPlacedChests();
+    return;
   }
 
   const remainingOnGround = captured.length - storedStacks;
