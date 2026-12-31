@@ -20,7 +20,7 @@
 ## Directory Layout
 
 - `packs/` — All 10 first-party add-on packages (`anti-exploit`, `durability-viewer`, `fast-loading-screen`, `gallium`, `heartbar`, `java-saturation`, `no-grief-creeper`, `spawn-protection`, `torch-offhand`, `world-border`).
-- `tools/` — Pure Node.js (`>=20`) verification gate (`verify.mjs`), JSONC parser, strict UTF-8 / control-byte validator (`textHygiene.mjs`), balanced 3-tier vanilla particle & zero-blend flipbook scaler (`particleScaler.mjs`), manifest/script/cross-reference checkers, deterministic versioned ZIP packager (`package.mjs`), and changelog-injecting release generator (`release-notes.mjs`).
+- `tools/` — Pure Node.js (`>=20`) verification gate (`verify.mjs`), JSONC parser, strict UTF-8 / control-byte validator (`textHygiene.mjs`), balanced 3-tier vanilla particle & zero-blend flipbook scaler (`particleScaler.mjs`), generic local third-party RP culling overlay patcher (`patch-rp-culling.mjs`), manifest/script/cross-reference checkers, deterministic versioned ZIP packager (`package.mjs`), and changelog-injecting release generator (`release-notes.mjs`).
 - `tests/` — Recursive `node:test` suites organized per pack (`tests/anti-exploit/`, `tests/durability-viewer/`, `tests/fast-loading-screen/`, `tests/gallium/`, `tests/heartbar/`, `tests/java-saturation/`, `tests/no-grief-creeper/`, `tests/spawn-protection/`, `tests/torch-offhand/`, `tests/world-border/`, `tests/tools/`).
 - `CHANGELOG.md` — Permanent release changelog (Keep a Changelog format), auto-extracted into `dist/RELEASE_NOTES.md` (`## What's Changed`).
 - `dist/` — Generated versioned `.mcpack`, `.mcaddon`, `SHA256SUMS.txt`, and `RELEASE_NOTES.md` artifacts (gitignored; cleaned automatically on rebuild).
@@ -35,6 +35,21 @@ npm test                                 # Run recursive node:test unit & verifi
 npm run package                          # Build 11 versioned dist/*-v*.mcaddon & dist/*-v*.mcpack archives and verify ZIP integrity
 npm run release:prepare -- --tag v1.5.1  # Generate dist/SHA256SUMS.txt and dist/RELEASE_NOTES.md (with CHANGELOG.md injection)
 ```
+
+### Local Third-Party RP Culling Overlay (Gallium)
+
+To enable Gallium `1.2.1` occlusion/pile/crowd culling alongside an unpacked third-party mob-animation Resource Pack (such as Actions & Stuff or Fresh Animations) without overwriting its models, textures, materials, or animations, generate a personal overlay `.mcpack` locally:
+
+```bash
+node tools/patch-rp-culling.mjs \
+  --input /path/to/unpacked-third-party-rp \
+  --out /path/to/gallium-overlay.mcpack \
+  [--subpack <folder_name>] \
+  [--report /path/to/report.txt] \
+  [--no-attachables]
+```
+
+Stack the generated overlay **above** the third-party Resource Pack (and above Gallium RP) so only the patched `entity/*.json`, `attachables/*.json`, and `animations/lease.animation.json` take precedence while all third-party assets underneath remain intact. A plain-text audit report is written to `<out>.report.txt` by default.
 
 ## Releases & Downloads
 
