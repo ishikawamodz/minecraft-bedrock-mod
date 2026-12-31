@@ -75,6 +75,7 @@ const PACK_POLICIES = new Map([
       allowVanillaClientEntities: false,
     }),
   ],
+  ["essentials", DEFAULT_PACK_POLICY],
   [
     "fast-loading-screen",
     Object.freeze({
