@@ -1,14 +1,16 @@
 /**
  * Player death handler: records last death coordinates (`ishies:last_death_v1`),
- * updates `/es:back` when `backOnDeath` is enabled, whispers death coordinates,
- * and spawns a safe public single/double death chest (1-tick deferred) when enabled.
+ * whispers death coordinates, and spawns a safe public single/double death chest
+ * with a side-mounted waxed Oak wall sign (1-tick deferred) when enabled.
  */
 
-import { system, world } from "@minecraft/server";
+import { BlockPermutation, system, world } from "@minecraft/server";
 import { PREFIX } from "../logic/config.js";
 import {
   chooseChestLayout,
   findChestPlacement,
+  findDeathSignPlacement,
+  formatDeathSignText,
   isReplaceableBlockType,
 } from "../logic/deathChestLogic.js";
 import { sanitizeLocation } from "../logic/homeLogic.js";
@@ -267,6 +269,55 @@ function spawnDeathChestDeferred(player, deathLoc, stateStore) {
     dimensionId: deathLoc.dimensionId,
   };
 
+  // Attach a side-mounted (or top standing fallback) waxed Oak sign if a replaceable block is free
+  try {
+    const isSignSpotFree = (x, y, z) => {
+      try {
+        const blk = dimension.getBlock({ x, y, z });
+        return Boolean(blk && blk.isValid && isReplaceableBlockType(blk.typeId));
+      } catch {
+        return false;
+      }
+    };
+    const signSpot = findDeathSignPlacement(placedPositions, deathLoc.dimensionId, isSignSpotFree);
+    if (signSpot) {
+      const signBlock = dimension.getBlock({ x: signSpot.x, y: signSpot.y, z: signSpot.z });
+      if (signBlock && signBlock.isValid && isReplaceableBlockType(signBlock.typeId)) {
+        const wasWater =
+          signBlock.typeId === "minecraft:water" || signBlock.typeId === "minecraft:flowing_water";
+        const signPerm =
+          signSpot.kind === "standing"
+            ? BlockPermutation.resolve("minecraft:standing_sign", {
+                ground_sign_direction: signSpot.groundSignDirection,
+              })
+            : BlockPermutation.resolve("minecraft:wall_sign", {
+                facing_direction: signSpot.facingDirection,
+              });
+        signBlock.setPermutation(signPerm);
+        if (wasWater) {
+          try {
+            signBlock.setWaterlogged(true);
+          } catch {
+            // Best-effort waterlogging
+          }
+        }
+        const signComp = signBlock.getComponent("minecraft:sign");
+        if (signComp) {
+          const signText = formatDeathSignText(
+            player.name,
+            chestLoc,
+            storedStacks,
+            stateStore.config.deathCoordsEnabled,
+          );
+          signComp.setText(signText);
+          signComp.setWaxed(true);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: chest and items remain safely stored even if sign placement fails
+  }
+
   const locPart = stateStore.config.deathCoordsEnabled
     ? ` at ${formatCoords(chestLoc)} \u00a7a`
     : " ";
@@ -314,10 +365,6 @@ export function registerDeathHandler(stateStore) {
 
     // Persist last death coordinates immediately
     stateStore.writePlayerLastDeath(deadEntity, deathLoc);
-
-    if (stateStore.config.backOnDeath) {
-      stateStore.setBackLocation(deadEntity.id, deathLoc);
-    }
 
     if (stateStore.config.deathCoordsEnabled) {
       safeSendMessage(

@@ -175,7 +175,9 @@ describe("essentials/tprLogic", () => {
     assert.deepEqual(parseTprCommandArgs("n"), { kind: "deny", query: "" });
     assert.deepEqual(parseTprCommandArgs("decline", "Steve"), { kind: "deny", query: "Steve" });
 
-    // Cancel, toggle, list
+    // Cancel, toggle, list, help
+    assert.deepEqual(parseTprCommandArgs("help"), { kind: "help" });
+    assert.deepEqual(parseTprCommandArgs("?"), { kind: "help" });
     assert.deepEqual(parseTprCommandArgs("cancel"), { kind: "cancel" });
     assert.deepEqual(parseTprCommandArgs("c"), { kind: "cancel" });
     assert.deepEqual(parseTprCommandArgs("toggle"), { kind: "toggle" });

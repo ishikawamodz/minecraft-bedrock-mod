@@ -579,3 +579,716 @@ export function countPendingImports(pendingMap) {
   }
   return total;
 }
+
+// ============================================================================
+// World-scoped per-owner home records (`ishies:homes_<playerId>`) & live sharing
+// ============================================================================
+
+export const SHARE_INVITE_TIMEOUT_TICKS = 60 * 20;
+export const MAX_SHARES_PER_HOME = 20;
+export const MAX_RECEIVED_SHARES = 50;
+
+/**
+ * Creates a fresh mutable v2 world-scoped home record for a player.
+ *
+ * @param {string} [ownerName=""]
+ * @returns {{
+ *   ownerName: string,
+ *   paradoxMigrated: boolean,
+ *   homes: Record<string, { x: number, y: number, z: number, dimensionId: string }>,
+ *   shares: Record<string, Array<{ id: string, name: string }>>,
+ *   receivedShares: Array<{ ownerId: string, ownerName: string, homeName: string }>
+ * }}
+ */
+export function createEmptyHomeRecord(ownerName = "") {
+  return {
+    ownerName: typeof ownerName === "string" ? ownerName.trim().slice(0, 64) : "",
+    paradoxMigrated: false,
+    homes: Object.create(null),
+    shares: Object.create(null),
+    receivedShares: [],
+  };
+}
+
+/**
+ * Computes a deterministic unused local alias (`homeName`, `homeName1`, `homeName2`, ...)
+ * clipped to the 24-character home name limit against `usedNames`.
+ *
+ * @param {string} baseHomeName
+ * @param {Set<string>} usedNames
+ * @returns {string}
+ */
+export function assignSharedHomeAlias(baseHomeName, usedNames) {
+  const cleanBase = normalizeHomeName(baseHomeName) ?? DEFAULT_HOME_NAME;
+  if (!usedNames.has(cleanBase)) {
+    return cleanBase;
+  }
+  for (let idx = 1; idx < 1000; idx++) {
+    const suffix = String(idx);
+    const prefixMax = Math.max(1, 24 - suffix.length);
+    const candidate = normalizeHomeName(`${cleanBase.slice(0, prefixMax)}${suffix}`);
+    if (candidate && !usedNames.has(candidate)) {
+      return candidate;
+    }
+  }
+  return cleanBase;
+}
+
+/**
+ * Clones a v2 home record into null-prototype maps for safe immutable-style updates.
+ *
+ * @param {ReturnType<typeof createEmptyHomeRecord> | null | undefined} record
+ */
+function cloneHomeRecord(record) {
+  const out = createEmptyHomeRecord(record?.ownerName ?? "");
+  out.paradoxMigrated = record?.paradoxMigrated === true;
+
+  if (record?.homes && typeof record.homes === "object") {
+    for (const [k, v] of Object.entries(record.homes)) {
+      const name = normalizeHomeName(k);
+      const loc = sanitizeLocation(v);
+      if (name && loc) out.homes[name] = loc;
+    }
+  }
+
+  if (record?.shares && typeof record.shares === "object") {
+    for (const [rawHome, list] of Object.entries(record.shares)) {
+      const homeName = normalizeHomeName(rawHome);
+      if (!homeName || !Object.prototype.hasOwnProperty.call(out.homes, homeName)) continue;
+      if (!Array.isArray(list)) continue;
+      const seen = new Set();
+      const cleaned = [];
+      for (const item of list) {
+        const id = typeof item?.id === "string" ? item.id.trim() : "";
+        const name = typeof item?.name === "string" ? item.name.trim().slice(0, 64) : "";
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        cleaned.push({ id, name: name || id });
+        if (cleaned.length >= MAX_SHARES_PER_HOME) break;
+      }
+      if (cleaned.length > 0) {
+        out.shares[homeName] = cleaned;
+      }
+    }
+  }
+
+  if (Array.isArray(record?.receivedShares)) {
+    const seen = new Set();
+    const usedAliases = new Set(Object.keys(out.homes));
+    for (const ref of record.receivedShares) {
+      const ownerId = typeof ref?.ownerId === "string" ? ref.ownerId.trim() : "";
+      const ownerName = typeof ref?.ownerName === "string" ? ref.ownerName.trim().slice(0, 64) : "";
+      const homeName = normalizeHomeName(ref?.homeName);
+      if (!ownerId || !homeName) continue;
+      const key = `${ownerId}:${homeName}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const rawAlias = normalizeHomeName(ref?.alias);
+      const alias =
+        rawAlias && !usedAliases.has(rawAlias)
+          ? rawAlias
+          : assignSharedHomeAlias(homeName, usedAliases);
+      usedAliases.add(alias);
+      out.receivedShares.push({ ownerId, ownerName: ownerName || ownerId, homeName, alias });
+      if (out.receivedShares.length >= MAX_RECEIVED_SHARES) break;
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Serializes a v2 world-scoped per-owner home record into compact JSON
+ * (`{ v: 2, n, m, h, s, r }`), well under the 32,767-byte DynamicProperty cap.
+ *
+ * @param {ReturnType<typeof createEmptyHomeRecord>} record
+ * @returns {string}
+ */
+export function serializeHomeRecord(record) {
+  const clean = cloneHomeRecord(record);
+  const packedHomes = Object.create(null);
+  for (const name of Object.keys(clean.homes).sort()) {
+    const loc = clean.homes[name];
+    packedHomes[name] = [loc.x, loc.y, loc.z, DIM_TO_CODE[loc.dimensionId] ?? 0];
+  }
+
+  const packedShares = Object.create(null);
+  for (const homeName of Object.keys(clean.shares).sort()) {
+    const list = clean.shares[homeName];
+    if (list.length > 0) {
+      packedShares[homeName] = list.map((entry) => [entry.id, entry.name]);
+    }
+  }
+
+  const packedReceived = clean.receivedShares.map((ref) => [
+    ref.ownerId,
+    ref.ownerName,
+    ref.homeName,
+    ref.alias,
+  ]);
+
+  const payload = {
+    v: 2,
+    n: clean.ownerName,
+    m: clean.paradoxMigrated ? 1 : 0,
+    h: packedHomes,
+  };
+  if (Object.keys(packedShares).length > 0) {
+    payload.s = packedShares;
+  }
+  if (packedReceived.length > 0) {
+    payload.r = packedReceived;
+  }
+
+  const encoded = JSON.stringify(payload);
+  if (encoded.length > MAX_DYNAMIC_PROPERTY_BYTES) {
+    throw new Error("Serialized home record exceeds DynamicProperty size cap.");
+  }
+  return encoded;
+}
+
+/**
+ * Deserializes a v2 (or legacy v1) world-scoped home record safely.
+ *
+ * @param {unknown} rawJson
+ * @returns {ReturnType<typeof createEmptyHomeRecord>}
+ */
+export function deserializeHomeRecord(rawJson) {
+  const out = createEmptyHomeRecord();
+  if (typeof rawJson !== "string" || rawJson.trim().length === 0) {
+    return out;
+  }
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return out;
+    }
+
+    if (typeof parsed.n === "string") {
+      out.ownerName = parsed.n.trim().slice(0, 64);
+    }
+    out.paradoxMigrated = parsed.m === 1 || parsed.m === true;
+
+    const homeSource = parsed.h && typeof parsed.h === "object" ? parsed.h : parsed.v ? null : parsed;
+    if (homeSource && typeof homeSource === "object" && !Array.isArray(homeSource)) {
+      for (const [rawName, entry] of Object.entries(homeSource)) {
+        const name = normalizeHomeName(rawName);
+        if (!name) continue;
+        if (Array.isArray(entry) && entry.length >= 4) {
+          const dim = CODE_TO_DIM[entry[3]] ?? normalizeDimensionId(entry[3]);
+          const loc = sanitizeLocation({ x: entry[0], y: entry[1], z: entry[2], dimensionId: dim });
+          if (loc) out.homes[name] = loc;
+        } else if (entry && typeof entry === "object") {
+          const loc = sanitizeLocation(entry);
+          if (loc) out.homes[name] = loc;
+        }
+      }
+    }
+
+    if (parsed.s && typeof parsed.s === "object" && !Array.isArray(parsed.s)) {
+      for (const [rawHome, list] of Object.entries(parsed.s)) {
+        const homeName = normalizeHomeName(rawHome);
+        if (!homeName || !Object.prototype.hasOwnProperty.call(out.homes, homeName)) continue;
+        if (!Array.isArray(list)) continue;
+        const seen = new Set();
+        const entries = [];
+        for (const item of list) {
+          let id = "";
+          let name = "";
+          if (Array.isArray(item) && item.length >= 1) {
+            id = typeof item[0] === "string" ? item[0].trim() : "";
+            name = typeof item[1] === "string" ? item[1].trim().slice(0, 64) : "";
+          } else if (item && typeof item === "object") {
+            id = typeof item.id === "string" ? item.id.trim() : "";
+            name = typeof item.name === "string" ? item.name.trim().slice(0, 64) : "";
+          }
+          if (!id || seen.has(id)) continue;
+          seen.add(id);
+          entries.push({ id, name: name || id });
+          if (entries.length >= MAX_SHARES_PER_HOME) break;
+        }
+        if (entries.length > 0) {
+          out.shares[homeName] = entries;
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.r)) {
+      const seen = new Set();
+      const usedAliases = new Set(Object.keys(out.homes));
+      for (const item of parsed.r) {
+        let ownerId = "";
+        let ownerName = "";
+        let homeName = null;
+        let rawAlias = null;
+        if (Array.isArray(item) && item.length >= 3) {
+          ownerId = typeof item[0] === "string" ? item[0].trim() : "";
+          ownerName = typeof item[1] === "string" ? item[1].trim().slice(0, 64) : "";
+          homeName = normalizeHomeName(item[2]);
+          rawAlias = item.length >= 4 ? normalizeHomeName(item[3]) : null;
+        } else if (item && typeof item === "object") {
+          ownerId = typeof item.ownerId === "string" ? item.ownerId.trim() : "";
+          ownerName = typeof item.ownerName === "string" ? item.ownerName.trim().slice(0, 64) : "";
+          homeName = normalizeHomeName(item.homeName);
+          rawAlias = normalizeHomeName(item.alias);
+        }
+        if (!ownerId || !homeName) continue;
+        const key = `${ownerId}:${homeName}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const alias =
+          rawAlias && !usedAliases.has(rawAlias)
+            ? rawAlias
+            : assignSharedHomeAlias(homeName, usedAliases);
+        usedAliases.add(alias);
+        out.receivedShares.push({ ownerId, ownerName: ownerName || ownerId, homeName, alias });
+        if (out.receivedShares.length >= MAX_RECEIVED_SHARES) break;
+      }
+    }
+  } catch {
+    return createEmptyHomeRecord();
+  }
+  return out;
+}
+
+/**
+ * Grants live access to `homeName` on `ownerRecord` for a recipient.
+ *
+ * @param {ReturnType<typeof createEmptyHomeRecord>} ownerRecord
+ * @param {string} rawHomeName
+ * @param {string} recipientId
+ * @param {string} recipientName
+ */
+export function grantHomeShare(ownerRecord, rawHomeName, recipientId, recipientName) {
+  const homeName = normalizeHomeName(rawHomeName);
+  if (!homeName) return { ok: false, reason: "invalid_name" };
+  const clean = cloneHomeRecord(ownerRecord);
+  if (!Object.prototype.hasOwnProperty.call(clean.homes, homeName)) {
+    return { ok: false, reason: "not_found", homeName };
+  }
+  const id = typeof recipientId === "string" ? recipientId.trim() : "";
+  const name = typeof recipientName === "string" ? recipientName.trim().slice(0, 64) : "";
+  if (!id) return { ok: false, reason: "invalid_recipient" };
+
+  const current = clean.shares[homeName] ?? [];
+  const existingIdx = current.findIndex((e) => e.id === id);
+  if (existingIdx >= 0) {
+    current[existingIdx] = { id, name: name || current[existingIdx].name };
+    clean.shares[homeName] = current;
+    return { ok: true, alreadyShared: true, homeName, record: clean };
+  }
+  if (current.length >= MAX_SHARES_PER_HOME) {
+    return { ok: false, reason: "share_limit", maxShares: MAX_SHARES_PER_HOME };
+  }
+  current.push({ id, name: name || id });
+  clean.shares[homeName] = current;
+  return { ok: true, alreadyShared: false, homeName, record: clean };
+}
+
+/**
+ * Revokes live access to `homeName` for either a specific recipient (matched by ID,
+ * exact name, case-insensitive name, or unique prefix; works offline!) or ALL recipients
+ * when `recipientQuery` is empty, `"*"`, or `"all"`.
+ *
+ * @param {ReturnType<typeof createEmptyHomeRecord>} ownerRecord
+ * @param {string} rawHomeName
+ * @param {string | null | undefined} [recipientQuery]
+ */
+export function revokeHomeShare(ownerRecord, rawHomeName, recipientQuery = null) {
+  const homeName = normalizeHomeName(rawHomeName);
+  if (!homeName) return { ok: false, reason: "invalid_name", removed: [] };
+  const clean = cloneHomeRecord(ownerRecord);
+  if (!Object.prototype.hasOwnProperty.call(clean.homes, homeName)) {
+    return { ok: false, reason: "not_found", homeName, removed: [] };
+  }
+
+  const current = clean.shares[homeName] ?? [];
+  if (current.length === 0) {
+    return { ok: false, reason: "no_shares", homeName, removed: [] };
+  }
+
+  const rawQ = typeof recipientQuery === "string" ? recipientQuery.trim() : "";
+  const lowerQ = rawQ.toLowerCase();
+  if (rawQ.length === 0 || lowerQ === "*" || lowerQ === "all") {
+    const removed = [...current];
+    delete clean.shares[homeName];
+    return { ok: true, homeName, removed, record: clean };
+  }
+
+  const stripped = rawQ.startsWith("@") ? rawQ.slice(1).trim() : rawQ;
+  const strippedLower = stripped.toLowerCase();
+
+  let matched = current.filter((e) => e.id === stripped || e.name.toLowerCase() === strippedLower);
+  if (matched.length === 0) {
+    matched = current.filter((e) => e.name.toLowerCase().startsWith(strippedLower));
+  }
+  if (matched.length === 0) {
+    return { ok: false, reason: "recipient_not_found", homeName, removed: [] };
+  }
+  if (matched.length > 1) {
+    return {
+      ok: false,
+      reason: "ambiguous",
+      homeName,
+      matches: matched.map((e) => e.name).sort(),
+      removed: [],
+    };
+  }
+
+  const target = matched[0];
+  const remaining = current.filter((e) => e.id !== target.id);
+  if (remaining.length > 0) {
+    clean.shares[homeName] = remaining;
+  } else {
+    delete clean.shares[homeName];
+  }
+  return { ok: true, homeName, removed: [target], record: clean };
+}
+
+/**
+ * Deletes an owned home and returns any previously shared recipients so their
+ * received-share pointers can be cleaned up immediately (even offline).
+ *
+ * @param {ReturnType<typeof createEmptyHomeRecord>} ownerRecord
+ * @param {string} rawHomeName
+ */
+export function deleteHomeFromRecord(ownerRecord, rawHomeName) {
+  const homeName = normalizeHomeName(rawHomeName);
+  if (!homeName) return { ok: false, reason: "invalid_name", revokedRecipients: [] };
+  const clean = cloneHomeRecord(ownerRecord);
+  if (!Object.prototype.hasOwnProperty.call(clean.homes, homeName)) {
+    return { ok: false, reason: "not_found", name: homeName, revokedRecipients: [] };
+  }
+  const revokedRecipients = clean.shares[homeName] ? [...clean.shares[homeName]] : [];
+  delete clean.homes[homeName];
+  delete clean.shares[homeName];
+  return { ok: true, name: homeName, record: clean, revokedRecipients };
+}
+
+/**
+ * Adds a received shared-home pointer on the recipient's record with a deterministic
+ * local alias (`homeName`, `homeName1`, `homeName2`, ...) that does not collide with
+ * the recipient's owned homes or existing shared-home aliases.
+ *
+ * @param {ReturnType<typeof createEmptyHomeRecord>} recipientRecord
+ * @param {string} ownerId
+ * @param {string} ownerName
+ * @param {string} rawHomeName
+ */
+export function addReceivedShare(recipientRecord, ownerId, ownerName, rawHomeName) {
+  const homeName = normalizeHomeName(rawHomeName);
+  if (!homeName || !ownerId) return { ok: false, reason: "invalid" };
+  const clean = cloneHomeRecord(recipientRecord);
+  const existingIdx = clean.receivedShares.findIndex(
+    (r) => r.ownerId === ownerId && r.homeName === homeName,
+  );
+  if (existingIdx >= 0) {
+    const existingAlias = clean.receivedShares[existingIdx].alias;
+    clean.receivedShares[existingIdx] = {
+      ownerId,
+      ownerName: ownerName || clean.receivedShares[existingIdx].ownerName,
+      homeName,
+      alias: existingAlias,
+    };
+    return { ok: true, alreadyPresent: true, alias: existingAlias, record: clean };
+  }
+  if (clean.receivedShares.length >= MAX_RECEIVED_SHARES) {
+    return { ok: false, reason: "received_limit", maxReceived: MAX_RECEIVED_SHARES };
+  }
+  const usedNames = new Set(Object.keys(clean.homes));
+  for (const r of clean.receivedShares) {
+    if (r.alias) usedNames.add(r.alias);
+  }
+  const alias = assignSharedHomeAlias(homeName, usedNames);
+  clean.receivedShares.push({ ownerId, ownerName: ownerName || ownerId, homeName, alias });
+  return { ok: true, alreadyPresent: false, alias, record: clean };
+}
+
+/**
+ * Removes a received shared-home pointer from the recipient's record.
+ *
+ * @param {ReturnType<typeof createEmptyHomeRecord>} recipientRecord
+ * @param {string} ownerId
+ * @param {string} rawHomeName
+ */
+export function removeReceivedShare(recipientRecord, ownerId, rawHomeName) {
+  const homeName = normalizeHomeName(rawHomeName);
+  const clean = cloneHomeRecord(recipientRecord);
+  if (!homeName || !ownerId) return { removed: false, record: clean };
+  const before = clean.receivedShares.length;
+  clean.receivedShares = clean.receivedShares.filter(
+    (r) => !(r.ownerId === ownerId && r.homeName === homeName),
+  );
+  return { removed: clean.receivedShares.length < before, record: clean };
+}
+
+/**
+ * Lists recipients currently granted access to `homeName`.
+ *
+ * @param {ReturnType<typeof createEmptyHomeRecord>} ownerRecord
+ * @param {string} rawHomeName
+ * @returns {Array<{ id: string, name: string }>}
+ */
+export function listSharesForHome(ownerRecord, rawHomeName) {
+  const homeName = normalizeHomeName(rawHomeName);
+  if (!homeName || !ownerRecord?.shares) return [];
+  const list = ownerRecord.shares[homeName];
+  return Array.isArray(list) ? list.map((e) => ({ id: e.id, name: e.name })) : [];
+}
+
+/**
+ * Parses a home target reference: either `"owner:home"` for an explicit shared home
+ * or `"home"` for a personal home (with unique shared-home fallback).
+ *
+ * @param {unknown} rawTarget
+ * @returns {{ ownerQuery: string | null, homeName: string } | null}
+ */
+export function parseHomeTargetRef(rawTarget) {
+  if (rawTarget === undefined || rawTarget === null) {
+    return { ownerQuery: null, homeName: DEFAULT_HOME_NAME };
+  }
+  const text = String(rawTarget).trim();
+  if (text.length === 0) {
+    return { ownerQuery: null, homeName: DEFAULT_HOME_NAME };
+  }
+  const colonIdx = text.indexOf(":");
+  if (colonIdx > 0) {
+    const ownerQuery = text.slice(0, colonIdx).trim();
+    const homeName = normalizeHomeName(text.slice(colonIdx + 1));
+    if (!ownerQuery || !homeName) return null;
+    return { ownerQuery, homeName };
+  }
+  const homeName = normalizeHomeName(text);
+  if (!homeName) return null;
+  return { ownerQuery: null, homeName };
+}
+
+/**
+ * Verifies live authorization against an owner's world-scoped record and returns
+ * the owner's current live home coordinates (offline-safe).
+ *
+ * @param {string} recipientId
+ * @param {ReturnType<typeof createEmptyHomeRecord> | null | undefined} ownerRecord
+ * @param {string} rawHomeName
+ */
+export function resolveLiveSharedHome(recipientId, ownerRecord, rawHomeName) {
+  const homeName = normalizeHomeName(rawHomeName);
+  if (!homeName || !ownerRecord || typeof ownerRecord !== "object") {
+    return { ok: false, reason: "not_found" };
+  }
+  const home = ownerRecord.homes && Object.prototype.hasOwnProperty.call(ownerRecord.homes, homeName)
+    ? ownerRecord.homes[homeName]
+    : null;
+  if (!home) {
+    return { ok: false, reason: "deleted" };
+  }
+  const sharedList = ownerRecord.shares?.[homeName];
+  const authorized = Array.isArray(sharedList) && sharedList.some((e) => e.id === recipientId);
+  if (!authorized) {
+    return { ok: false, reason: "revoked" };
+  }
+  return {
+    ok: true,
+    homeName,
+    home,
+    ownerName: ownerRecord.ownerName || "",
+  };
+}
+
+// ============================================================================
+// Pending home share invite state machine (in-memory, timed expiry)
+// ============================================================================
+
+/**
+ * Creates a mutable container for pending home share invites keyed by recipientId.
+ *
+ * @returns {{
+ *   byRecipient: Map<string, Map<string, {
+ *     key: string,
+ *     ownerId: string,
+ *     ownerName: string,
+ *     recipientId: string,
+ *     recipientName: string,
+ *     homeName: string,
+ *     createdTick: number,
+ *     expiresTick: number
+ *   }>>
+ * }}
+ */
+export function createShareInviteState() {
+  return {
+    byRecipient: new Map(),
+  };
+}
+
+/**
+ * Prunes expired home share invites at `nowTick`.
+ *
+ * @param {ReturnType<typeof createShareInviteState>} state
+ * @param {number} nowTick
+ */
+export function pruneExpiredShareInvites(state, nowTick) {
+  const expired = [];
+  for (const [recipientId, incoming] of state.byRecipient.entries()) {
+    for (const [key, inv] of incoming.entries()) {
+      if (nowTick >= inv.expiresTick) {
+        incoming.delete(key);
+        expired.push(inv);
+      }
+    }
+    if (incoming.size === 0) {
+      state.byRecipient.delete(recipientId);
+    }
+  }
+  return expired;
+}
+
+/**
+ * Creates a pending home share invite from `ownerId` to `recipientId` for `homeName`.
+ *
+ * @param {ReturnType<typeof createShareInviteState>} state
+ * @param {{
+ *   ownerId: string,
+ *   ownerName: string,
+ *   recipientId: string,
+ *   recipientName: string,
+ *   homeName: string,
+ *   nowTick: number,
+ *   timeoutTicks?: number
+ * }} params
+ */
+export function createShareInvite(state, params) {
+  const {
+    ownerId,
+    ownerName,
+    recipientId,
+    recipientName,
+    homeName,
+    nowTick,
+    timeoutTicks = SHARE_INVITE_TIMEOUT_TICKS,
+  } = params;
+
+  if (!ownerId || !recipientId || !homeName) {
+    return { ok: false, reason: "invalid" };
+  }
+  if (ownerId === recipientId) {
+    return { ok: false, reason: "self" };
+  }
+
+  pruneExpiredShareInvites(state, nowTick);
+
+  const key = `${ownerId}:${homeName}`;
+  let incoming = state.byRecipient.get(recipientId);
+  if (incoming && incoming.has(key)) {
+    return { ok: false, reason: "duplicate" };
+  }
+  if (!incoming) {
+    incoming = new Map();
+    state.byRecipient.set(recipientId, incoming);
+  }
+
+  const invite = {
+    key,
+    ownerId,
+    ownerName,
+    recipientId,
+    recipientName,
+    homeName,
+    createdTick: nowTick,
+    expiresTick: nowTick + Math.max(20, Math.trunc(timeoutTicks)),
+  };
+  incoming.set(key, invite);
+  return { ok: true, invite };
+}
+
+/**
+ * Lists active incoming home share invites for `recipientId` (most recent first).
+ *
+ * @param {ReturnType<typeof createShareInviteState>} state
+ * @param {string} recipientId
+ * @param {number} nowTick
+ */
+export function getIncomingShareInvites(state, recipientId, nowTick) {
+  pruneExpiredShareInvites(state, nowTick);
+  const incoming = state.byRecipient.get(recipientId);
+  if (!incoming || incoming.size === 0) return [];
+  return [...incoming.values()].sort((a, b) => b.createdTick - a.createdTick);
+}
+
+/**
+ * Takes (accepts or denies) a pending home share invite for `recipientId`.
+ * Matches optional `query` against `"owner:home"`, `ownerName`, or `homeName`;
+ * if omitted, selects the most recent invite.
+ *
+ * @param {ReturnType<typeof createShareInviteState>} state
+ * @param {{ recipientId: string, query?: string | null, nowTick: number }} params
+ */
+function takeShareInvite(state, { recipientId, query = null, nowTick }) {
+  pruneExpiredShareInvites(state, nowTick);
+  const incoming = state.byRecipient.get(recipientId);
+  if (!incoming || incoming.size === 0) {
+    return { ok: false, reason: "none" };
+  }
+
+  const all = [...incoming.values()].sort((a, b) => b.createdTick - a.createdTick);
+  let selected = null;
+  const trimmed = typeof query === "string" ? query.trim().toLowerCase() : "";
+
+  if (trimmed.length === 0) {
+    selected = all[0];
+  } else {
+    const cleanQ = trimmed.startsWith("@") ? trimmed.slice(1).trim() : trimmed;
+    const matches = all.filter((inv) => {
+      const ownerLower = inv.ownerName.toLowerCase();
+      const homeLower = inv.homeName.toLowerCase();
+      return (
+        `${ownerLower}:${homeLower}` === cleanQ ||
+        ownerLower === cleanQ ||
+        homeLower === cleanQ ||
+        ownerLower.startsWith(cleanQ)
+      );
+    });
+    if (matches.length === 0) {
+      return { ok: false, reason: "not_found" };
+    }
+    selected = matches[0];
+  }
+
+  incoming.delete(selected.key);
+  if (incoming.size === 0) {
+    state.byRecipient.delete(recipientId);
+  }
+  return { ok: true, invite: selected };
+}
+
+/**
+ * Accepts a pending home share invite for `recipientId`.
+ *
+ * @param {ReturnType<typeof createShareInviteState>} state
+ * @param {{ recipientId: string, query?: string | null, nowTick: number }} params
+ */
+export function acceptShareInvite(state, params) {
+  return takeShareInvite(state, params);
+}
+
+/**
+ * Denies a pending home share invite for `recipientId`.
+ *
+ * @param {ReturnType<typeof createShareInviteState>} state
+ * @param {{ recipientId: string, query?: string | null, nowTick: number }} params
+ */
+export function denyShareInvite(state, params) {
+  return takeShareInvite(state, params);
+}
+
+/**
+ * Cleans up incoming share invites for a disconnecting recipient.
+ * (Outgoing invites remain valid so recipients can still accept offline-safe shares.)
+ *
+ * @param {ReturnType<typeof createShareInviteState>} state
+ * @param {string} playerId
+ */
+export function cleanupPlayerShareInvites(state, playerId) {
+  state.byRecipient.delete(playerId);
+}
+

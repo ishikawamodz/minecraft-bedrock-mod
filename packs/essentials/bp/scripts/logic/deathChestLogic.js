@@ -220,3 +220,93 @@ export function findChestPlacement(rawOrigin, dimensionId, chestsNeeded, isRepla
 
   return { ok: false, positions: [], downgradedToSingle: false };
 }
+
+/**
+ * Bedrock `minecraft:wall_sign` cardinal offsets and matching `facing_direction` states:
+ *   2 = North (-Z), 3 = South (+Z), 4 = West (-X), 5 = East (+X).
+ */
+export const WALL_SIGN_SIDES = Object.freeze([
+  Object.freeze({ dx: 0, dz: 1, facingDirection: 3 }),
+  Object.freeze({ dx: 0, dz: -1, facingDirection: 2 }),
+  Object.freeze({ dx: 1, dz: 0, facingDirection: 5 }),
+  Object.freeze({ dx: -1, dz: 0, facingDirection: 4 }),
+]);
+
+/**
+ * Finds the first safe replaceable horizontal side adjacent to a placed death chest
+ * for mounting a `minecraft:wall_sign` (`kind: "wall"`), falling back to a top-mounted
+ * `minecraft:standing_sign` (`kind: "standing"`, `y + 1` above `chestPositions[0]`) if
+ * all horizontal faces are blocked.
+ *
+ * @param {Array<{ x: number, y: number, z: number }>} chestPositions
+ * @param {string} dimensionId
+ * @param {(x: number, y: number, z: number) => boolean} isReplaceableAt
+ * @returns {
+ *   | { kind: "wall", x: number, y: number, z: number, facingDirection: number }
+ *   | { kind: "standing", x: number, y: number, z: number, groundSignDirection: number }
+ *   | null
+ * }
+ */
+export function findDeathSignPlacement(chestPositions, dimensionId, isReplaceableAt) {
+  if (!Array.isArray(chestPositions) || chestPositions.length === 0 || typeof isReplaceableAt !== "function") {
+    return null;
+  }
+
+  const { minY, maxY } = getDimensionBounds(dimensionId);
+  const occupied = new Set(chestPositions.map((p) => `${p.x},${p.y},${p.z}`));
+
+  for (const chest of chestPositions) {
+    if (!chest || chest.y < minY || chest.y > maxY) {
+      continue;
+    }
+    for (const side of WALL_SIGN_SIDES) {
+      const sx = chest.x + side.dx;
+      const sy = chest.y;
+      const sz = chest.z + side.dz;
+      if (occupied.has(`${sx},${sy},${sz}`)) {
+        continue;
+      }
+      if (isReplaceableAt(sx, sy, sz)) {
+        return { kind: "wall", x: sx, y: sy, z: sz, facingDirection: side.facingDirection };
+      }
+    }
+  }
+
+  // Fallback: standing sign on top of primary chest (`y + 1`) if within maxY and unoccupied
+  const primary = chestPositions[0];
+  if (primary && primary.y + 1 >= minY && primary.y + 1 <= maxY) {
+    const sy = primary.y + 1;
+    if (!occupied.has(`${primary.x},${sy},${primary.z}`) && isReplaceableAt(primary.x, sy, primary.z)) {
+      return { kind: "standing", x: primary.x, y: sy, z: primary.z, groundSignDirection: 0 };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Formats a concise 4-line label for a waxed death chest Oak wall sign.
+ * Respects `includeCoords` so coordinates are omitted when `deathCoordsEnabled` is false.
+ *
+ * @param {string} playerName
+ * @param {{ x: number, y: number, z: number, dimensionId: string }} chestLoc
+ * @param {number} stackCount
+ * @param {boolean} [includeCoords=true]
+ * @returns {string}
+ */
+export function formatDeathSignText(playerName, chestLoc, stackCount, includeCoords = true) {
+  const safeName = String(playerName ?? "Player").trim().slice(0, 15) || "Player";
+  const count = Number.isFinite(stackCount) ? Math.max(0, Math.trunc(stackCount)) : 0;
+  const dimShort =
+    chestLoc?.dimensionId === NETHER_ID
+      ? "Nether"
+      : chestLoc?.dimensionId === THE_END_ID
+        ? "The End"
+        : "Overworld";
+  const line3 = includeCoords
+    ? `${Math.floor(chestLoc.x)} ${Math.floor(chestLoc.y)} ${Math.floor(chestLoc.z)}`
+    : dimShort;
+  const line4 = `${count} ${count === 1 ? "stack" : "stacks"}`;
+  return `R.I.P.\n${safeName}\n${line3}\n${line4}`;
+}
+

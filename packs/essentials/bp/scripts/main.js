@@ -9,6 +9,7 @@
 
 import { PlayerPermissionLevel, system, world } from "@minecraft/server";
 import { PREFIX } from "./logic/config.js";
+import { pruneExpiredShareInvites } from "./logic/homeLogic.js";
 import { pruneExpiredRequests } from "./logic/tprLogic.js";
 import { registerEssentialsCommands } from "./runtime/commands.js";
 import { registerDeathHandler } from "./runtime/deathHandler.js";
@@ -38,19 +39,23 @@ world.afterEvents.worldLoad.subscribe(() => {
 
   stateStore.loadFromWorld();
 
-  // Single 1 Hz (20-tick) scheduler: TPS/MSPT sampling + live TPS HUD + TPR timeout sweep
+  // Single 1 Hz (20-tick) scheduler: TPS/MSPT sampling + live TPS HUD + TPR & share invite timeout sweep
   stateStore.tpsTracker.recordSample(system.currentTick, Date.now());
   system.runInterval(() => {
     const nowTick = system.currentTick;
     stateStore.tpsTracker.recordSample(nowTick, Date.now());
 
     const hasTpsHud = stateStore.tpsHudModeByPlayer.size > 0;
-    const expired =
+    const expiredTpr =
       stateStore.tprState.byTarget.size > 0
         ? pruneExpiredRequests(stateStore.tprState, nowTick)
         : [];
+    const expiredShares =
+      stateStore.shareInviteState.byRecipient.size > 0
+        ? pruneExpiredShareInvites(stateStore.shareInviteState, nowTick)
+        : [];
 
-    if (!hasTpsHud && expired.length === 0) {
+    if (!hasTpsHud && expiredTpr.length === 0 && expiredShares.length === 0) {
       return;
     }
 
@@ -87,8 +92,8 @@ world.afterEvents.worldLoad.subscribe(() => {
       }
     }
 
-    if (expired.length > 0) {
-      for (const req of expired) {
+    if (expiredTpr.length > 0) {
+      for (const req of expiredTpr) {
         const requester = players.find((p) => p.isValid && p.id === req.requesterId);
         if (requester) {
           safeSendMessage(
@@ -98,16 +103,28 @@ world.afterEvents.worldLoad.subscribe(() => {
         }
       }
     }
+
+    if (expiredShares.length > 0) {
+      for (const inv of expiredShares) {
+        const owner = players.find((p) => p.isValid && p.id === inv.ownerId);
+        if (owner) {
+          safeSendMessage(
+            owner,
+            `${PREFIX} \u00a7eYour home share invite (\u00a7f${inv.homeName}\u00a7e) to \u00a7f${inv.recipientName} \u00a7eexpired.`,
+          );
+        }
+      }
+    }
   }, 20);
 
-  // Player death coordinates & safe public death chests
+  // Player death coordinates & safe public death chests with waxed oak signs
   registerDeathHandler(stateStore);
 
-  // Auto-claim staged offline imported homes on player spawn
+  // First-join legacy & Paradox AntiCheat home migration + staged offline import claims
   world.afterEvents.playerSpawn.subscribe((event) => {
     const player = event?.player;
     if (player && player.isValid) {
-      stateStore.claimPendingImportsForPlayer(player);
+      stateStore.migratePlayerHomesOnJoin(player);
     }
   });
 

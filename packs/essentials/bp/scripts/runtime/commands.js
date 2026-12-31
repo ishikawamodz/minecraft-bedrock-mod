@@ -1,5 +1,5 @@
 /**
- * Stable CustomCommandRegistry command registration for Essentials (`es:` namespace).
+ * Stable CustomCommandRegistry command registration for Essentials v1.2.0 (`es:` namespace).
  *
  * Every command sets `cheatsRequired: false`, validates arguments synchronously,
  * and defers all world/entity/property mutations inside `system.run(...)`.
@@ -9,17 +9,42 @@ import {
   CommandPermissionLevel,
   CustomCommandParamType,
   CustomCommandStatus,
+  EquipmentSlot,
+  GameMode,
+  ItemStack,
   Player,
   PlayerPermissionLevel,
+  WeatherType,
   system,
   world,
 } from "@minecraft/server";
+import {
+  DIMENSION_ENUM_VALUES,
+  GAMEMODE_ENUM_VALUES,
+  HELP_TOPIC_ENUM_VALUES,
+  MAX_GIVE_AMOUNT,
+  MAX_GIVE_STACKS,
+  TIME_ACTION_ENUM_VALUES,
+  TOGGLE_ENUM_VALUES,
+  WEATHER_ENUM_VALUES,
+  formatCommandHelp,
+  isBlockedGiveItem,
+  parseGameModeArg,
+  parseGiveAmount,
+  parseTimeCommand,
+  parseToggleArg,
+  parseWeatherCommand,
+  splitItemStacks,
+} from "../logic/adminLogic.js";
 import { CONFIG_KEYS, PACK_VERSION, PREFIX, parseConfigValue } from "../logic/config.js";
 import {
+  acceptShareInvite,
   countPendingImports,
-  deleteHome,
-  getHome,
+  createShareInvite,
+  denyShareInvite,
   listHomes,
+  listSharesForHome,
+  normalizeDimensionId,
   normalizeHomeName,
   normalizePlayerKey,
   sanitizeLocation,
@@ -37,7 +62,12 @@ import {
   parseTprCommandArgs,
 } from "../logic/tprLogic.js";
 import { openEssentialsGui } from "./gui.js";
-import { applyPlayerTpsHudMode, formatCoords, safeSendMessage } from "./stateStore.js";
+import {
+  applyPlayerTpsHudMode,
+  formatCoords,
+  playFeedbackSound,
+  safeSendMessage,
+} from "./stateStore.js";
 
 const HOME_ACTIONS = [
   "set",
@@ -48,18 +78,48 @@ const HOME_ACTIONS = [
   "delete",
   "remove",
   "list",
+  "share",
+  "accept",
+  "deny",
+  "unshare",
   "on",
   "off",
+  "help",
 ];
 
-const TPS_MODES = ["toggle", "actionbar", "subtitle", "off"];
+const TPS_MODES = ["toggle", "actionbar", "subtitle", "off", "help"];
+
+const CLEARABLE_EQUIPMENT_SLOTS = [
+  EquipmentSlot.Head,
+  EquipmentSlot.Chest,
+  EquipmentSlot.Legs,
+  EquipmentSlot.Feet,
+  EquipmentSlot.Offhand,
+];
+
+/**
+ * Checks whether a command origin has Operator or server-console authority.
+ *
+ * @param {import("@minecraft/server").CustomCommandOrigin} origin
+ * @returns {boolean}
+ */
+function isOperatorOrServerOrigin(origin) {
+  const source = origin?.sourceEntity;
+  if (source === undefined || source === null) {
+    return true;
+  }
+  if (source instanceof Player) {
+    return source.playerPermissionLevel === PlayerPermissionLevel.Operator;
+  }
+  return false;
+}
 
 /**
  * Verifies that an admin command origin is either the BDS console/server
  * (no `sourceEntity`) or an Operator `Player`.
  *
  * @param {import("@minecraft/server").CustomCommandOrigin} origin
- * @returns {{ ok: true } | { ok: false, result: { status: any, message: string } }}
+ * @returns {{ ok: true, player: import("@minecraft/server").Player | null } | { ok: false, result: { status: any, message: string } }}
  */
 function requireOperatorOrServer(origin) {
   const source = origin?.sourceEntity;
@@ -73,7 +133,9 @@ function requireOperatorOrServer(origin) {
         },
       };
     }
-  } else if (source !== undefined && source !== null) {
+    return { ok: true, player: source };
+  }
+  if (source !== undefined && source !== null) {
     return {
       ok: false,
       result: {
@@ -82,7 +144,7 @@ function requireOperatorOrServer(origin) {
       },
     };
   }
-  return { ok: true };
+  return { ok: true, player: null };
 }
 
 /**
@@ -107,6 +169,41 @@ function requirePlayer(origin, cmdName) {
 }
 
 /**
+ * Resolves a `PlayerSelector` array or defaults to the calling `Player`.
+ *
+ * @param {import("@minecraft/server").CustomCommandOrigin} origin
+ * @param {unknown} rawTargets
+ * @param {string} cmdName
+ * @returns {{ ok: true, targets: import("@minecraft/server").Player[] } | { ok: false, result: { status: any, message: string } }}
+ */
+function resolveSelectorOrSelf(origin, rawTargets, cmdName) {
+  if (Array.isArray(rawTargets)) {
+    const valid = rawTargets.filter((p) => p instanceof Player && p.isValid);
+    if (valid.length === 0) {
+      return {
+        ok: false,
+        result: {
+          status: CustomCommandStatus.Failure,
+          message: `${PREFIX} \u00a7cNo matching online players found.`,
+        },
+      };
+    }
+    return { ok: true, targets: valid };
+  }
+  const source = origin?.sourceEntity;
+  if (source instanceof Player && source.isValid) {
+    return { ok: true, targets: [source] };
+  }
+  return {
+    ok: false,
+    result: {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cSpecify a target player selector when running ${cmdName} from console.`,
+    },
+  };
+}
+
+/**
  * Formats a playerLookup failure into a clear user message.
  *
  * @param {{ reason: string, matches: string[] }} lookup
@@ -126,6 +223,10 @@ function formatLookupFailure(lookup, rawInput) {
   return `${PREFIX} \u00a7cPlayer "${rawInput}" is not online.`;
 }
 
+// ============================================================================
+// Player Commands
+// ============================================================================
+
 function handleGuiCommand(origin, stateStore) {
   const check = requirePlayer(origin, "/es:gui");
   if (!check.ok) return check.result;
@@ -141,15 +242,35 @@ function handleGuiCommand(origin, stateStore) {
   };
 }
 
-function handleHomeCommand(origin, stateStore, rawAction, rawName) {
+function handleHelpCommand(origin, rawTopic) {
+  const isOp = isOperatorOrServerOrigin(origin);
+  const res = formatCommandHelp(rawTopic, isOp);
+  return {
+    status: res.ok ? CustomCommandStatus.Success : CustomCommandStatus.Failure,
+    message: res.message,
+  };
+}
+
+function joinTextArgs(...parts) {
+  return parts
+    .map((p) => (typeof p === "string" ? p.trim() : ""))
+    .filter((p) => p.length > 0)
+    .join(" ");
+}
+
+function handleHomeCommand(origin, stateStore, rawAction, arg1, arg2, arg3, arg4) {
   const trimmedAction =
     rawAction === undefined || rawAction === null ? "" : String(rawAction).trim().toLowerCase();
   const action = trimmedAction.length === 0 ? "list" : trimmedAction;
 
+  if (action === "help") {
+    return handleHelpCommand(origin, "home");
+  }
+
   if (!HOME_ACTIONS.includes(action)) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7cUnknown home action. Use: set, tp, go, del, remove, list, on, off.`,
+      message: `${PREFIX} \u00a7cUnknown home action. Use \u00a7f/es:home help \u00a7cfor usage.`,
     };
   }
 
@@ -181,21 +302,320 @@ function handleHomeCommand(origin, stateStore, rawAction, rawName) {
   }
 
   if (action === "list") {
-    const homes = listHomes(stateStore.readPlayerHomes(player));
-    if (homes.length === 0) {
-      return {
-        status: CustomCommandStatus.Success,
-        message: `${PREFIX} \u00a77You have no homes set. Use \u00a7a/home set [name]\u00a77.`,
-      };
+    const record = stateStore.readPlayerHomeRecord(player);
+    const ownHomes = listHomes(record.homes);
+    const sharedHomes = stateStore.listLiveSharedHomesForPlayer(player);
+
+    const lines = [];
+    if (ownHomes.length === 0) {
+      lines.push(`${PREFIX} \u00a77You have no personal homes. Use \u00a7a/es:home set [name]\u00a77.`);
+    } else {
+      const items = ownHomes.map((h) => {
+        const shareCount = listSharesForHome(record, h.name).length;
+        const badge = shareCount > 0 ? ` \u00a7d[${shareCount} shared]` : "";
+        return `\u00a7f${h.name}${badge} \u00a77[${formatCoords(h)}\u00a77]`;
+      });
+      lines.push(
+        `${PREFIX} \u00a7bHomes (${ownHomes.length}/${stateStore.config.maxHomes}): ${items.join("\u00a77, ")}`,
+      );
     }
-    const items = homes.map((h) => `\u00a7f${h.name} \u00a77[${formatCoords(h)}\u00a77]`);
+
+    if (sharedHomes.length > 0) {
+      const sharedItems = sharedHomes.map(
+        (s) => `\u00a7d${s.alias} \u00a77(by ${s.ownerName}) [${formatCoords(s)}\u00a77]`,
+      );
+      lines.push(`\u00a7bShared With You (${sharedHomes.length}): ${sharedItems.join("\u00a77, ")}`);
+    }
+
     return {
       status: CustomCommandStatus.Success,
-      message: `${PREFIX} \u00a7bHomes (${homes.length}/${stateStore.config.maxHomes}): ${items.join("\u00a77, ")}`,
+      message: lines.join("\n"),
     };
   }
 
-  const normalizedName = normalizeHomeName(rawName);
+  // --- Live Home Sharing: accept / deny ---
+  if (action === "accept") {
+    const query = joinTextArgs(arg1, arg2, arg3, arg4);
+    const taken = acceptShareInvite(stateStore.shareInviteState, {
+      recipientId: player.id,
+      query,
+      nowTick: system.currentTick,
+    });
+    if (!taken.ok) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message:
+          taken.reason === "not_found"
+            ? `${PREFIX} \u00a7cNo pending home share invite matching "${query}".`
+            : `${PREFIX} \u00a7eYou have no pending home share invites.`,
+      };
+    }
+
+    const inv = taken.invite;
+    system.run(() => {
+      if (!player.isValid) return;
+      const res = stateStore.acceptHomeShare(player, inv.ownerId, inv.ownerName, inv.homeName);
+      if (!res.ok) {
+        safeSendMessage(
+          player,
+          res.reason === "not_found"
+            ? `${PREFIX} \u00a7cThat home no longer exists.`
+            : `${PREFIX} \u00a7cCould not accept home share.`,
+        );
+        playFeedbackSound(player, "error");
+        return;
+      }
+      safeSendMessage(
+        player,
+        `${PREFIX} \u00a7aAccepted shared home \u00a7d${res.alias} \u00a77(by ${res.ownerName})\u00a7a. Use \u00a7f/es:home tp ${res.alias}\u00a7a.`,
+      );
+      playFeedbackSound(player, "success");
+
+      const owner = world.getAllPlayers().find((p) => p.isValid && p.id === inv.ownerId);
+      if (owner) {
+        safeSendMessage(
+          owner,
+          `${PREFIX} \u00a7a${player.name} accepted your shared home \u00a7f${res.homeName}\u00a7a.`,
+        );
+        playFeedbackSound(owner, "notify");
+      }
+    });
+    return { status: CustomCommandStatus.Success };
+  }
+
+  if (action === "deny") {
+    const query = joinTextArgs(arg1, arg2, arg3, arg4);
+    const taken = denyShareInvite(stateStore.shareInviteState, {
+      recipientId: player.id,
+      query,
+      nowTick: system.currentTick,
+    });
+    if (!taken.ok) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message:
+          taken.reason === "not_found"
+            ? `${PREFIX} \u00a7cNo pending home share invite matching "${query}".`
+            : `${PREFIX} \u00a7eYou have no pending home share invites.`,
+      };
+    }
+
+    const inv = taken.invite;
+    system.run(() => {
+      const owner = world.getAllPlayers().find((p) => p.isValid && p.id === inv.ownerId);
+      if (owner) {
+        safeSendMessage(
+          owner,
+          `${PREFIX} \u00a7e${player.name} declined your share invite for home \u00a7f${inv.homeName}\u00a7e.`,
+        );
+      }
+    });
+    return {
+      status: CustomCommandStatus.Success,
+      message: `${PREFIX} \u00a7eDeclined shared home \u00a7f${inv.ownerName}:${inv.homeName}\u00a7e.`,
+    };
+  }
+
+  // --- Live Home Sharing: share <home> <player...> ---
+  if (action === "share") {
+    const homeName = normalizeHomeName(arg1);
+    if (!homeName) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7cInvalid home name. Usage: \u00a7f/es:home share <home> <player>`,
+      };
+    }
+    const targetQuery = joinTextArgs(arg2, arg3, arg4);
+    if (!targetQuery) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7cSpecify a player to share with. Usage: \u00a7f/es:home share <home> <player>`,
+      };
+    }
+
+    const record = stateStore.readPlayerHomeRecord(player);
+    if (!Object.prototype.hasOwnProperty.call(record.homes, homeName)) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7cHome "${homeName}" not found.`,
+      };
+    }
+
+    const lookup = resolveOnlinePlayer(targetQuery, world.getAllPlayers(), player.name);
+    if (!lookup.ok) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: formatLookupFailure(lookup, targetQuery),
+      };
+    }
+    const target = lookup.player;
+
+    const alreadyShared = listSharesForHome(record, homeName).some((s) => s.id === target.id);
+    if (alreadyShared) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7eHome \u00a7f${homeName} \u00a7eis already shared with \u00a7f${target.name}\u00a7e.`,
+      };
+    }
+
+    const created = createShareInvite(stateStore.shareInviteState, {
+      ownerId: player.id,
+      ownerName: player.name,
+      recipientId: target.id,
+      recipientName: target.name,
+      homeName,
+      nowTick: system.currentTick,
+    });
+    if (!created.ok) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message:
+          created.reason === "duplicate"
+            ? `${PREFIX} \u00a7eYou already sent a pending share invite for \u00a7f${homeName} \u00a7eto \u00a7f${target.name}\u00a7e.`
+            : `${PREFIX} \u00a7cCould not create home share invite.`,
+      };
+    }
+
+    system.run(() => {
+      safeSendMessage(
+        target,
+        `${PREFIX} \u00a7b${player.name} \u00a77wants to share home \u00a7f${homeName} \u00a77with you. Type \u00a7a/es:home accept \u00a77or \u00a7c/es:home deny \u00a77(60s).`,
+      );
+      playFeedbackSound(target, "notify");
+    });
+
+    return {
+      status: CustomCommandStatus.Success,
+      message: `${PREFIX} \u00a7aSent share invite for home \u00a7f${homeName} \u00a7ato \u00a7f${target.name}\u00a7a.`,
+    };
+  }
+
+  // --- Live Home Sharing: unshare <home> [player...|all] (offline-safe) ---
+  if (action === "unshare") {
+    const homeName = normalizeHomeName(arg1);
+    if (!homeName) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7cInvalid home name. Usage: \u00a7f/es:home unshare <home> [player]`,
+      };
+    }
+    const targetQuery = joinTextArgs(arg2, arg3, arg4);
+
+    system.run(() => {
+      if (!player.isValid) return;
+      const res = stateStore.unshareHome(player, homeName, targetQuery);
+      if (!res.ok) {
+        if (res.reason === "not_found") {
+          safeSendMessage(player, `${PREFIX} \u00a7cHome "${homeName}" not found.`);
+        } else if (res.reason === "no_shares") {
+          safeSendMessage(player, `${PREFIX} \u00a7eHome \u00a7f${homeName} \u00a7eis not shared with anyone.`);
+        } else if (res.reason === "ambiguous") {
+          safeSendMessage(
+            player,
+            `${PREFIX} \u00a7eMultiple shared players match "${targetQuery}": \u00a7f${res.matches.join(", ")}\u00a7e.`,
+          );
+        } else {
+          safeSendMessage(
+            player,
+            `${PREFIX} \u00a7cNo shared access found for "${targetQuery}" on home \u00a7f${homeName}\u00a7c.`,
+          );
+        }
+        playFeedbackSound(player, "error");
+        return;
+      }
+      const names = res.removed.map((r) => r.name).join(", ");
+      safeSendMessage(
+        player,
+        `${PREFIX} \u00a7eRevoked access to home \u00a7f${res.homeName} \u00a7efrom: \u00a7f${names}\u00a7e.`,
+      );
+      playFeedbackSound(player, "success");
+
+      const onlinePlayers = world.getAllPlayers();
+      for (const removed of res.removed) {
+        const onlineRec = onlinePlayers.find((p) => p.isValid && p.id === removed.id);
+        if (onlineRec) {
+          safeSendMessage(
+            onlineRec,
+            `${PREFIX} \u00a77${player.name} revoked your access to home \u00a7f${res.homeName}\u00a77.`,
+          );
+        }
+      }
+    });
+    return { status: CustomCommandStatus.Success };
+  }
+
+  // --- Teleport (owned OR live shared alias / `owner:home`) ---
+  if (action === "tp" || action === "go" || action === "teleport") {
+    const remaining = stateStore.getCooldownRemainingSec(
+      stateStore.homeCooldownUntilTick,
+      player.id,
+      system.currentTick,
+    );
+    if (remaining > 0) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7ePlease wait \u00a76${remaining}s \u00a7ebefore teleporting to a home again.`,
+      };
+    }
+
+    const preview = stateStore.resolveAccessibleHome(player, arg1);
+    if (!preview.ok) {
+      if (preview.reason === "invalid_name") {
+        return {
+          status: CustomCommandStatus.Failure,
+          message: `${PREFIX} \u00a7cInvalid home reference. Use a home name, alias, or \u00a7fowner:home\u00a7c.`,
+        };
+      }
+      if (preview.reason === "ambiguous") {
+        return {
+          status: CustomCommandStatus.Failure,
+          message: `${PREFIX} \u00a7eMultiple shared homes match: \u00a7f${preview.matches.join(", ")}\u00a7e. Specify alias or \u00a7fowner:home\u00a7e.`,
+        };
+      }
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7cHome "${preview.name ?? String(arg1 ?? "home")}" not found.`,
+      };
+    }
+
+    system.run(() => {
+      if (!player.isValid) return;
+      const tick = system.currentTick;
+      if (stateStore.getCooldownRemainingSec(stateStore.homeCooldownUntilTick, player.id, tick) > 0) {
+        return;
+      }
+      const latest = stateStore.resolveAccessibleHome(player, arg1);
+      if (!latest.ok) {
+        safeSendMessage(player, `${PREFIX} \u00a7cHome is no longer available.`);
+        playFeedbackSound(player, "error");
+        return;
+      }
+      const tp = stateStore.safeTeleport(player, latest.home);
+      if (!tp.ok) {
+        safeSendMessage(player, `${PREFIX} \u00a7c${tp.reason}`);
+        playFeedbackSound(player, "error");
+        return;
+      }
+      stateStore.setCooldownSec(
+        stateStore.homeCooldownUntilTick,
+        player.id,
+        tick,
+        stateStore.config.homeCooldownSec,
+      );
+      const label = latest.isShared
+        ? `\u00a7d${latest.alias} \u00a77(by ${latest.ownerName})`
+        : `\u00a7f${latest.name}`;
+      safeSendMessage(
+        player,
+        `${PREFIX} \u00a7aTeleported to home ${label} \u00a7a(${formatCoords(latest.home)}\u00a7a).`,
+      );
+      playFeedbackSound(player, "teleport");
+    });
+    return { status: CustomCommandStatus.Success };
+  }
+
+  // --- Set / Delete (personal homes only) ---
+  const normalizedName = normalizeHomeName(arg1);
   if (!normalizedName) {
     return {
       status: CustomCommandStatus.Failure,
@@ -233,60 +653,26 @@ function handleHomeCommand(origin, stateStore, rawAction, rawName) {
       const res = setHome(latestHomes, normalizedName, latestLoc, stateStore.config.maxHomes);
       if (!res.ok) {
         safeSendMessage(player, `${PREFIX} \u00a7cCould not set home "${normalizedName}".`);
+        playFeedbackSound(player, "error");
         return;
       }
       if (!stateStore.writePlayerHomes(player, res.homes)) {
         safeSendMessage(player, `${PREFIX} \u00a7cFailed to save home "${normalizedName}".`);
+        playFeedbackSound(player, "error");
         return;
       }
       safeSendMessage(
         player,
         `${PREFIX} \u00a7a${res.replaced ? "Updated" : "Set"} home \u00a7f${res.name} \u00a7aat ${formatCoords(res.home)}\u00a7a.`,
       );
+      playFeedbackSound(player, "success");
     });
     return { status: CustomCommandStatus.Success };
   }
 
-  if (action === "del" || action === "delete" || action === "remove") {
-    const currentHomes = stateStore.readPlayerHomes(player);
-    const preview = deleteHome(currentHomes, normalizedName);
-    if (!preview.ok) {
-      return {
-        status: CustomCommandStatus.Failure,
-        message: `${PREFIX} \u00a7cHome "${normalizedName}" not found.`,
-      };
-    }
-
-    system.run(() => {
-      if (!player.isValid) return;
-      const latest = stateStore.readPlayerHomes(player);
-      const res = deleteHome(latest, normalizedName);
-      if (!res.ok) {
-        safeSendMessage(player, `${PREFIX} \u00a7cHome "${normalizedName}" not found.`);
-        return;
-      }
-      stateStore.writePlayerHomes(player, res.homes);
-      safeSendMessage(player, `${PREFIX} \u00a7eDeleted home \u00a7f${res.name}\u00a7e.`);
-    });
-    return { status: CustomCommandStatus.Success };
-  }
-
-  // tp / go / teleport
-  const remaining = stateStore.getCooldownRemainingSec(
-    stateStore.homeCooldownUntilTick,
-    player.id,
-    system.currentTick,
-  );
-  if (remaining > 0) {
-    return {
-      status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7ePlease wait \u00a76${remaining}s \u00a7ebefore teleporting to a home again.`,
-    };
-  }
-
+  // del / delete / remove
   const currentHomes = stateStore.readPlayerHomes(player);
-  const found = getHome(currentHomes, normalizedName);
-  if (!found.ok) {
+  if (!Object.prototype.hasOwnProperty.call(currentHomes, normalizedName)) {
     return {
       status: CustomCommandStatus.Failure,
       message: `${PREFIX} \u00a7cHome "${normalizedName}" not found.`,
@@ -295,32 +681,19 @@ function handleHomeCommand(origin, stateStore, rawAction, rawName) {
 
   system.run(() => {
     if (!player.isValid) return;
-    const tick = system.currentTick;
-    if (stateStore.getCooldownRemainingSec(stateStore.homeCooldownUntilTick, player.id, tick) > 0) {
-      return;
-    }
-    const latest = getHome(stateStore.readPlayerHomes(player), normalizedName);
-    if (!latest.ok) {
+    const res = stateStore.deleteOwnedHome(player, normalizedName);
+    if (!res.ok) {
       safeSendMessage(player, `${PREFIX} \u00a7cHome "${normalizedName}" not found.`);
+      playFeedbackSound(player, "error");
       return;
     }
-    const tp = stateStore.safeTeleport(player, latest.home, { recordBack: true });
-    if (!tp.ok) {
-      safeSendMessage(player, `${PREFIX} \u00a7c${tp.reason}`);
-      return;
-    }
-    stateStore.setCooldownSec(
-      stateStore.homeCooldownUntilTick,
-      player.id,
-      tick,
-      stateStore.config.homeCooldownSec,
-    );
-    safeSendMessage(
-      player,
-      `${PREFIX} \u00a7aTeleported to home \u00a7f${latest.name} \u00a7a(${formatCoords(latest.home)}\u00a7a).`,
-    );
+    const shareNote =
+      res.revokedRecipients.length > 0
+        ? ` \u00a77(revoked ${res.revokedRecipients.length} share(s))`
+        : "";
+    safeSendMessage(player, `${PREFIX} \u00a7eDeleted home \u00a7f${res.name}\u00a7e.${shareNote}`);
+    playFeedbackSound(player, "success");
   });
-
   return { status: CustomCommandStatus.Success };
 }
 
@@ -381,7 +754,7 @@ function handleTprAccept(target, stateStore, rawRequester) {
       safeSendMessage(target, `${PREFIX} \u00a7cCould not read your current location.`);
       return;
     }
-    const tp = stateStore.safeTeleport(requester, dest, { recordBack: true });
+    const tp = stateStore.safeTeleport(requester, dest);
     if (!tp.ok) {
       safeSendMessage(target, `${PREFIX} \u00a7cTeleport failed: ${tp.reason}`);
       safeSendMessage(requester, `${PREFIX} \u00a7cTeleport failed: ${tp.reason}`);
@@ -392,6 +765,8 @@ function handleTprAccept(target, stateStore, rawRequester) {
       `${PREFIX} \u00a7aAccepted teleport request from \u00a7f${requester.name}\u00a7a.`,
     );
     safeSendMessage(requester, `${PREFIX} \u00a7aTeleported to \u00a7f${target.name}\u00a7a.`);
+    playFeedbackSound(target, "success");
+    playFeedbackSound(requester, "teleport");
   });
 
   return { status: CustomCommandStatus.Success };
@@ -511,6 +886,10 @@ function handleTprList(player, stateStore) {
 function handleTprCommand(origin, stateStore, arg1, arg2, arg3, arg4) {
   const parsed = parseTprCommandArgs(arg1, arg2, arg3, arg4);
 
+  if (parsed.kind === "help") {
+    return handleHelpCommand(origin, "tpr");
+  }
+
   if (parsed.kind === "set_enabled") {
     const auth = requireOperatorOrServer(origin);
     if (!auth.ok) return auth.result;
@@ -608,8 +987,9 @@ function handleTprCommand(origin, stateStore, arg1, arg2, arg3, arg4) {
   system.run(() => {
     safeSendMessage(
       target,
-      `${PREFIX} \u00a7b${player.name} \u00a77wants to teleport to you. Type \u00a7a/tpr accept \u00a77or \u00a7c/tpr deny \u00a77(${timeoutSec}s).`,
+      `${PREFIX} \u00a7b${player.name} \u00a77wants to teleport to you. Type \u00a7a/es:tpr accept \u00a77or \u00a7c/es:tpr deny \u00a77(${timeoutSec}s).`,
     );
+    playFeedbackSound(target, "notify");
   });
 
   return {
@@ -618,93 +998,573 @@ function handleTprCommand(origin, stateStore, arg1, arg2, arg3, arg4) {
   };
 }
 
-function handleBackCommand(origin, stateStore, rawEnabled) {
-  if (rawEnabled !== undefined && rawEnabled !== null) {
-    const auth = requireOperatorOrServer(origin);
-    if (!auth.ok) return auth.result;
-    const enabled = Boolean(rawEnabled);
-    system.run(() => {
-      stateStore.config.backEnabled = enabled;
-      stateStore.saveConfigToWorld();
-    });
-    return {
-      status: CustomCommandStatus.Success,
-      message: enabled
-        ? `${PREFIX} \u00a7a/back is now \u00a7fENABLED\u00a7a.`
-        : `${PREFIX} \u00a7e/back is now \u00a7fDISABLED\u00a7e.`,
-    };
-  }
+// ============================================================================
+// Operator Admin Commands (Native Bedrock Autocomplete, cheatsRequired: false)
+// ============================================================================
 
-  const check = requirePlayer(origin, "/es:back");
-  if (!check.ok) return check.result;
-  const player = check.player;
+function handleGiveCommand(origin, rawTargets, itemType, rawAmount) {
+  const auth = requireOperatorOrServer(origin);
+  if (!auth.ok) return auth.result;
 
-  if (!stateStore.config.backEnabled) {
+  const targetRes = resolveSelectorOrSelf(origin, rawTargets, "/es:give");
+  if (!targetRes.ok) return targetRes.result;
+
+  const itemId = typeof itemType?.id === "string" ? itemType.id : "";
+  if (!itemId) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7c/back is currently disabled.`,
+      message: `${PREFIX} \u00a7cInvalid item type.`,
+    };
+  }
+  if (isBlockedGiveItem(itemId)) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cItem "${itemId}" is blocked from /es:give (technical/CBE item).`,
     };
   }
 
-  const remaining = stateStore.getCooldownRemainingSec(
-    stateStore.backCooldownUntilTick,
-    player.id,
-    system.currentTick,
-  );
-  if (remaining > 0) {
+  const amountRes = parseGiveAmount(rawAmount);
+  if (!amountRes.ok) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7ePlease wait \u00a76${remaining}s \u00a7ebefore using \u00a7a/back \u00a7eagain.`,
+      message: `${PREFIX} \u00a7c${amountRes.reason}`,
     };
   }
 
-  let targetLoc = stateStore.backLocations.get(player.id) ?? null;
-  if (!targetLoc && stateStore.config.backOnDeath) {
-    targetLoc = stateStore.readPlayerLastDeath(player);
-  }
-  if (!targetLoc) {
-    return {
-      status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7eNo previous location recorded yet.`,
-    };
-  }
+  const targets = targetRes.targets;
+  const amount = amountRes.amount;
 
   system.run(() => {
-    if (!player.isValid) return;
-    const tick = system.currentTick;
-    if (stateStore.getCooldownRemainingSec(stateStore.backCooldownUntilTick, player.id, tick) > 0) {
+    let probe;
+    try {
+      probe = new ItemStack(itemId, 1);
+    } catch {
+      if (auth.player) {
+        safeSendMessage(auth.player, `${PREFIX} \u00a7cItem "${itemId}" cannot be spawned.`);
+        playFeedbackSound(auth.player, "error");
+      }
       return;
     }
-    const tp = stateStore.safeTeleport(player, targetLoc, { recordBack: true });
-    if (!tp.ok) {
-      safeSendMessage(player, `${PREFIX} \u00a7c${tp.reason}`);
+    const maxStack = Math.max(1, probe.maxAmount ?? 64);
+    const maxAllowed = Math.min(MAX_GIVE_AMOUNT, maxStack * MAX_GIVE_STACKS);
+    if (amount > maxAllowed) {
+      if (auth.player && auth.player.isValid) {
+        safeSendMessage(
+          auth.player,
+          `${PREFIX} \u00a7cAmount ${amount} exceeds cap for ${itemId} (max ${maxAllowed} = ${MAX_GIVE_STACKS} stacks of ${maxStack}).`,
+        );
+        playFeedbackSound(auth.player, "error");
+      }
       return;
     }
-    stateStore.setCooldownSec(
-      stateStore.backCooldownUntilTick,
-      player.id,
-      tick,
-      stateStore.config.backCooldownSec,
-    );
-    safeSendMessage(player, `${PREFIX} \u00a7aReturned to ${formatCoords(targetLoc)}\u00a7a.`);
+    const stackSizes = splitItemStacks(amount, maxStack);
+    let givenPlayers = 0;
+
+    for (const target of targets) {
+      if (!target || !target.isValid) continue;
+      const container = target.getComponent("minecraft:inventory")?.container;
+      if (!container) continue;
+      for (const count of stackSizes) {
+        const stack = new ItemStack(itemId, count);
+        const leftover = container.addItem(stack);
+        if (leftover) {
+          try {
+            target.dimension.spawnItem(leftover, target.location);
+          } catch {
+            // Ignore drop error
+          }
+        }
+      }
+      givenPlayers += 1;
+      playFeedbackSound(target, "success");
+    }
+
+    if (auth.player && auth.player.isValid) {
+      safeSendMessage(
+        auth.player,
+        `${PREFIX} \u00a7aGave \u00a7f${amount}x ${itemId} \u00a7ato \u00a7f${givenPlayers} \u00a7aplayer(s).`,
+      );
+    }
   });
 
   return { status: CustomCommandStatus.Success };
 }
 
-function handleDeathCoordsCommand(origin, stateStore, rawEnabled) {
+function handleGameModeCommand(origin, rawMode, rawTargets) {
   const auth = requireOperatorOrServer(origin);
   if (!auth.ok) return auth.result;
 
-  if (rawEnabled === undefined || rawEnabled === null) {
+  const parsed = parseGameModeArg(rawMode);
+  if (!parsed.ok) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7c${parsed.reason}`,
+    };
+  }
+  if (parsed.help) {
+    return handleHelpCommand(origin, "gamemode");
+  }
+
+  const targetRes = resolveSelectorOrSelf(origin, rawTargets, "/es:gamemode");
+  if (!targetRes.ok) return targetRes.result;
+
+  const modeEnum = GameMode[parsed.mode];
+  if (modeEnum === undefined) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cGameMode "${parsed.label}" is unavailable on this server.`,
+    };
+  }
+
+  const targets = targetRes.targets;
+  system.run(() => {
+    let updated = 0;
+    for (const target of targets) {
+      if (!target || !target.isValid) continue;
+      try {
+        target.setGameMode(modeEnum);
+        updated += 1;
+        if (target.id !== auth.player?.id) {
+          safeSendMessage(
+            target,
+            `${PREFIX} \u00a7aYour game mode was set to \u00a7f${parsed.label}\u00a7a.`,
+          );
+        }
+      } catch {
+        // Skip failed target
+      }
+    }
+    if (auth.player && auth.player.isValid) {
+      safeSendMessage(
+        auth.player,
+        `${PREFIX} \u00a7aSet game mode to \u00a7f${parsed.label} \u00a7afor \u00a7f${updated} \u00a7aplayer(s).`,
+      );
+      playFeedbackSound(auth.player, "success");
+    }
+  });
+
+  return { status: CustomCommandStatus.Success };
+}
+
+function handleTpCommand(origin, stateStore, rawTargets, rawDest) {
+  const auth = requireOperatorOrServer(origin);
+  if (!auth.ok) return auth.result;
+
+  const first = Array.isArray(rawTargets)
+    ? rawTargets.filter((p) => p instanceof Player && p.isValid)
+    : [];
+  if (first.length === 0) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cNo matching target player found.`,
+    };
+  }
+
+  let movers;
+  let destinationPlayer;
+
+  if (Array.isArray(rawDest) && rawDest.length > 0) {
+    const validDest = rawDest.filter((p) => p instanceof Player && p.isValid);
+    if (validDest.length !== 1) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7cDestination selector must match exactly 1 player.`,
+      };
+    }
+    movers = first;
+    destinationPlayer = validDest[0];
+  } else {
+    if (!auth.player || !auth.player.isValid) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7cSpecify both <target> and <destination> when running /es:tp from console.`,
+      };
+    }
+    if (first.length !== 1) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7cDestination selector must match exactly 1 player.`,
+      };
+    }
+    movers = [auth.player];
+    destinationPlayer = first[0];
+  }
+
+  system.run(() => {
+    if (!destinationPlayer.isValid) {
+      if (auth.player) {
+        safeSendMessage(auth.player, `${PREFIX} \u00a7cDestination player is no longer online.`);
+      }
+      return;
+    }
+    const destLoc = stateStore.capturePlayerLocation(destinationPlayer);
+    if (!destLoc) return;
+
+    let moved = 0;
+    for (const mover of movers) {
+      if (!mover || !mover.isValid) continue;
+      const tp = stateStore.safeTeleport(mover, destLoc);
+      if (tp.ok) {
+        moved += 1;
+        playFeedbackSound(mover, "teleport");
+      }
+    }
+    if (auth.player && auth.player.isValid) {
+      safeSendMessage(
+        auth.player,
+        `${PREFIX} \u00a7aTeleported \u00a7f${moved} \u00a7aplayer(s) to \u00a7f${destinationPlayer.name}\u00a7a.`,
+      );
+    }
+  });
+
+  return { status: CustomCommandStatus.Success };
+}
+
+function handleTpPosCommand(origin, stateStore, rawLocation, rawTargets, rawDimension) {
+  const auth = requireOperatorOrServer(origin);
+  if (!auth.ok) return auth.result;
+
+  const targetRes = resolveSelectorOrSelf(origin, rawTargets, "/es:tppos");
+  if (!targetRes.ok) return targetRes.result;
+
+  if (!rawLocation || typeof rawLocation !== "object") {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cProvide valid coordinates: \u00a7f/es:tppos <x y z> [targets] [dimension]`,
+    };
+  }
+
+  const defaultDim = auth.player?.dimension?.id ?? targetRes.targets[0]?.dimension?.id ?? "minecraft:overworld";
+  const resolvedDim =
+    rawDimension !== undefined && rawDimension !== null
+      ? normalizeDimensionId(rawDimension)
+      : normalizeDimensionId(defaultDim);
+  if (!resolvedDim) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cInvalid dimension. Use: overworld, nether, the_end.`,
+    };
+  }
+
+  const cleanLoc = sanitizeLocation({
+    x: rawLocation.x,
+    y: rawLocation.y,
+    z: rawLocation.z,
+    dimensionId: resolvedDim,
+  });
+  if (!cleanLoc) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cCoordinates are out of bounds.`,
+    };
+  }
+
+  const targets = targetRes.targets;
+  system.run(() => {
+    let moved = 0;
+    for (const target of targets) {
+      if (!target || !target.isValid) continue;
+      const tp = stateStore.safeTeleport(target, cleanLoc);
+      if (tp.ok) {
+        moved += 1;
+        playFeedbackSound(target, "teleport");
+      }
+    }
+    if (auth.player && auth.player.isValid) {
+      safeSendMessage(
+        auth.player,
+        `${PREFIX} \u00a7aTeleported \u00a7f${moved} \u00a7aplayer(s) to ${formatCoords(cleanLoc)}\u00a7a.`,
+      );
+    }
+  });
+
+  return { status: CustomCommandStatus.Success };
+}
+
+function handleTimeCommand(origin, rawAction, rawValue) {
+  const auth = requireOperatorOrServer(origin);
+  if (!auth.ok) return auth.result;
+
+  const parsed = parseTimeCommand(rawAction, rawValue);
+  if (!parsed.ok) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7c${parsed.reason}`,
+    };
+  }
+  if (parsed.kind === "help") {
+    return handleHelpCommand(origin, "time");
+  }
+  if (parsed.kind === "query") {
+    const tod = world.getTimeOfDay();
+    const day = world.getDay();
+    return {
+      status: CustomCommandStatus.Success,
+      message: `${PREFIX} \u00a7bWorld Time: \u00a7f${tod} ticks \u00a77(Day \u00a7f${day}\u00a77)`,
+    };
+  }
+
+  system.run(() => {
+    if (parsed.kind === "set") {
+      world.setTimeOfDay(parsed.ticks % 24000);
+      if (auth.player && auth.player.isValid) {
+        safeSendMessage(
+          auth.player,
+          `${PREFIX} \u00a7aSet time to \u00a7f${parsed.label} \u00a77(${parsed.ticks % 24000} ticks).`,
+        );
+        playFeedbackSound(auth.player, "success");
+      }
+    } else if (parsed.kind === "add") {
+      const next = (((world.getTimeOfDay() + parsed.ticks) % 24000) + 24000) % 24000;
+      world.setTimeOfDay(next);
+      if (auth.player && auth.player.isValid) {
+        safeSendMessage(
+          auth.player,
+          `${PREFIX} \u00a7aAdded \u00a7f${parsed.ticks} \u00a7aticks (now \u00a7f${next}\u00a7a).`,
+        );
+        playFeedbackSound(auth.player, "success");
+      }
+    }
+  });
+
+  return { status: CustomCommandStatus.Success };
+}
+
+function handleWeatherCommand(origin, rawType, rawDuration) {
+  const auth = requireOperatorOrServer(origin);
+  if (!auth.ok) return auth.result;
+
+  const parsed = parseWeatherCommand(rawType, rawDuration);
+  if (!parsed.ok) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7c${parsed.reason}`,
+    };
+  }
+  if (parsed.kind === "help") {
+    return handleHelpCommand(origin, "weather");
+  }
+
+  const weatherEnum = WeatherType[parsed.weather];
+  if (weatherEnum === undefined) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cWeather type "${parsed.label}" is unavailable.`,
+    };
+  }
+
+  system.run(() => {
+    try {
+      const overworld = world.getDimension("minecraft:overworld");
+      if (parsed.duration !== undefined) {
+        overworld.setWeather(weatherEnum, parsed.duration);
+      } else {
+        overworld.setWeather(weatherEnum);
+      }
+      if (auth.player && auth.player.isValid) {
+        const durNote = parsed.duration !== undefined ? ` \u00a77(${parsed.duration} ticks)` : "";
+        safeSendMessage(
+          auth.player,
+          `${PREFIX} \u00a7aWeather set to \u00a7f${parsed.label}\u00a7a${durNote}.`,
+        );
+        playFeedbackSound(auth.player, "success");
+      }
+    } catch {
+      if (auth.player && auth.player.isValid) {
+        safeSendMessage(auth.player, `${PREFIX} \u00a7cFailed to update Overworld weather.`);
+      }
+    }
+  });
+
+  return { status: CustomCommandStatus.Success };
+}
+
+function handleHealCommand(origin, rawTargets) {
+  const auth = requireOperatorOrServer(origin);
+  if (!auth.ok) return auth.result;
+
+  const targetRes = resolveSelectorOrSelf(origin, rawTargets, "/es:heal");
+  if (!targetRes.ok) return targetRes.result;
+
+  const targets = targetRes.targets;
+  system.run(() => {
+    let healed = 0;
+    for (const target of targets) {
+      if (!target || !target.isValid) continue;
+      try {
+        const health = target.getComponent("minecraft:health");
+        if (health) {
+          health.resetToMaxValue();
+        }
+        target.extinguishFire(true);
+        healed += 1;
+        playFeedbackSound(target, "success");
+        if (target.id !== auth.player?.id) {
+          safeSendMessage(target, `${PREFIX} \u00a7aYou have been healed.`);
+        }
+      } catch {
+        // Ignore transient failure
+      }
+    }
+    if (auth.player && auth.player.isValid) {
+      safeSendMessage(auth.player, `${PREFIX} \u00a7aHealed \u00a7f${healed} \u00a7aplayer(s).`);
+    }
+  });
+
+  return { status: CustomCommandStatus.Success };
+}
+
+function handleFeedCommand(origin, rawTargets) {
+  const auth = requireOperatorOrServer(origin);
+  if (!auth.ok) return auth.result;
+
+  const targetRes = resolveSelectorOrSelf(origin, rawTargets, "/es:feed");
+  if (!targetRes.ok) return targetRes.result;
+
+  const targets = targetRes.targets;
+  system.run(() => {
+    let fed = 0;
+    for (const target of targets) {
+      if (!target || !target.isValid) continue;
+      try {
+        const hunger = target.getComponent("minecraft:player.hunger");
+        if (hunger) {
+          hunger.setCurrentValue(hunger.effectiveMax ?? 20);
+        }
+        const sat = target.getComponent("minecraft:player.saturation");
+        if (sat) {
+          sat.setCurrentValue(sat.effectiveMax ?? 20);
+        }
+        const exh = target.getComponent("minecraft:player.exhaustion");
+        if (exh) {
+          exh.setCurrentValue(0);
+        }
+        fed += 1;
+        playFeedbackSound(target, "success");
+        if (target.id !== auth.player?.id) {
+          safeSendMessage(target, `${PREFIX} \u00a7aYour hunger and saturation have been restored.`);
+        }
+      } catch {
+        // Ignore transient failure
+      }
+    }
+    if (auth.player && auth.player.isValid) {
+      safeSendMessage(auth.player, `${PREFIX} \u00a7aFed \u00a7f${fed} \u00a7aplayer(s).`);
+    }
+  });
+
+  return { status: CustomCommandStatus.Success };
+}
+
+function handleClearCommand(origin, rawTargets, itemType, rawMaxCount) {
+  const auth = requireOperatorOrServer(origin);
+  if (!auth.ok) return auth.result;
+
+  const targetRes = resolveSelectorOrSelf(origin, rawTargets, "/es:clear");
+  if (!targetRes.ok) return targetRes.result;
+
+  const filterItemId = typeof itemType?.id === "string" ? itemType.id : null;
+  let maxCount = Number.POSITIVE_INFINITY;
+  if (rawMaxCount !== undefined && rawMaxCount !== null) {
+    if (typeof rawMaxCount !== "number" || !Number.isFinite(rawMaxCount) || rawMaxCount < 0) {
+      return {
+        status: CustomCommandStatus.Failure,
+        message: `${PREFIX} \u00a7cmaxCount must be a non-negative integer.`,
+      };
+    }
+    maxCount = Math.trunc(rawMaxCount);
+  }
+
+  const targets = targetRes.targets;
+  system.run(() => {
+    let totalCleared = 0;
+
+    for (const target of targets) {
+      if (!target || !target.isValid) continue;
+      let remaining = maxCount;
+
+      const container = target.getComponent("minecraft:inventory")?.container;
+      if (container) {
+        for (let slot = 0; slot < container.size && remaining > 0; slot++) {
+          const stack = container.getItem(slot);
+          if (!stack) continue;
+          if (filterItemId && stack.typeId !== filterItemId) continue;
+
+          if (remaining >= stack.amount) {
+            totalCleared += stack.amount;
+            remaining -= stack.amount;
+            container.setItem(slot, undefined);
+          } else {
+            totalCleared += remaining;
+            stack.amount -= remaining;
+            remaining = 0;
+            container.setItem(slot, stack);
+          }
+        }
+      }
+
+      const equip = target.getComponent("minecraft:equippable");
+      if (equip && remaining > 0) {
+        for (const eqSlot of CLEARABLE_EQUIPMENT_SLOTS) {
+          if (remaining <= 0) break;
+          const stack = equip.getEquipment(eqSlot);
+          if (!stack) continue;
+          if (filterItemId && stack.typeId !== filterItemId) continue;
+
+          if (remaining >= stack.amount) {
+            totalCleared += stack.amount;
+            remaining -= stack.amount;
+            equip.setEquipment(eqSlot, undefined);
+          } else {
+            totalCleared += remaining;
+            stack.amount -= remaining;
+            remaining = 0;
+            equip.setEquipment(eqSlot, stack);
+          }
+        }
+      }
+    }
+
+    if (auth.player && auth.player.isValid) {
+      const itemLabel = filterItemId ? ` (${filterItemId})` : "";
+      safeSendMessage(
+        auth.player,
+        `${PREFIX} \u00a7eCleared \u00a7f${totalCleared} \u00a7eitem(s)${itemLabel} across \u00a7f${targets.length} \u00a7eplayer(s).`,
+      );
+      playFeedbackSound(auth.player, "success");
+    }
+  });
+
+  return { status: CustomCommandStatus.Success };
+}
+
+// ============================================================================
+// Operator Server & Config Commands
+// ============================================================================
+
+function handleDeathCoordsCommand(origin, stateStore, rawArg) {
+  const auth = requireOperatorOrServer(origin);
+  if (!auth.ok) return auth.result;
+
+  const parsed = parseToggleArg(rawArg);
+  if (parsed.kind === "help") {
+    return handleHelpCommand(origin, "deathcoords");
+  }
+  if (parsed.kind === "status") {
     const state = stateStore.config.deathCoordsEnabled ? "\u00a7aON" : "\u00a7cOFF";
     return {
       status: CustomCommandStatus.Success,
       message: `${PREFIX} \u00a7bDeath Coordinates: ${state}`,
     };
   }
+  if (parsed.kind === "invalid") {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cInvalid argument. Use: on, off, status, help.`,
+    };
+  }
 
-  const nextVal = Boolean(rawEnabled);
+  const nextVal = parsed.enabled;
   system.run(() => {
     stateStore.config.deathCoordsEnabled = nextVal;
     stateStore.saveConfigToWorld();
@@ -718,19 +1578,29 @@ function handleDeathCoordsCommand(origin, stateStore, rawEnabled) {
   };
 }
 
-function handleDeathChestCommand(origin, stateStore, rawEnabled) {
+function handleDeathChestCommand(origin, stateStore, rawArg) {
   const auth = requireOperatorOrServer(origin);
   if (!auth.ok) return auth.result;
 
-  if (rawEnabled === undefined || rawEnabled === null) {
+  const parsed = parseToggleArg(rawArg);
+  if (parsed.kind === "help") {
+    return handleHelpCommand(origin, "deathchest");
+  }
+  if (parsed.kind === "status") {
     const state = stateStore.config.deathChestEnabled ? "\u00a7aON" : "\u00a7cOFF";
     return {
       status: CustomCommandStatus.Success,
       message: `${PREFIX} \u00a7bDeath Chest: ${state}`,
     };
   }
+  if (parsed.kind === "invalid") {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cInvalid argument. Use: on, off, status, help.`,
+    };
+  }
 
-  const nextVal = Boolean(rawEnabled);
+  const nextVal = parsed.enabled;
   system.run(() => {
     stateStore.config.deathChestEnabled = nextVal;
     stateStore.saveConfigToWorld();
@@ -745,6 +1615,13 @@ function handleDeathChestCommand(origin, stateStore, rawEnabled) {
 }
 
 function handleTpsCommand(origin, stateStore, rawMode) {
+  const modeArg =
+    rawMode === undefined || rawMode === null ? "toggle" : String(rawMode).trim().toLowerCase();
+
+  if (modeArg === "help") {
+    return handleHelpCommand(origin, "tps");
+  }
+
   if (origin?.sourceEntity === undefined || origin?.sourceEntity === null) {
     const m = stateStore.tpsTracker.getMetrics();
     const color = m.tps20 >= 18 ? "\u00a7a" : m.tps20 >= 14 ? "\u00a7e" : "\u00a7c";
@@ -760,13 +1637,10 @@ function handleTpsCommand(origin, stateStore, rawMode) {
   if (!auth.ok) return auth.result;
 
   const player = playerCheck.player;
-  const modeArg =
-    rawMode === undefined || rawMode === null ? "toggle" : String(rawMode).trim().toLowerCase();
-
   if (!TPS_MODES.includes(modeArg)) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7cInvalid TPS HUD mode. Use: toggle, actionbar, subtitle, off.`,
+      message: `${PREFIX} \u00a7cInvalid TPS HUD mode. Use: toggle, actionbar, subtitle, off, help.`,
     };
   }
 
@@ -807,7 +1681,7 @@ function handleStatusCommand(origin, stateStore) {
     message: [
       `${PREFIX} \u00a7bStatus v${PACK_VERSION} \u00a77| TPS: \u00a7f${m.tps20.toFixed(1)}/${m.tps100.toFixed(1)} \u00a77(${m.mspt.toFixed(1)}ms)`,
       `\u00a77Homes: \u00a7f${c.homesEnabled ? "ON" : "OFF"} (max ${c.maxHomes}, cd ${c.homeCooldownSec}s) \u00a77| TPR: \u00a7f${c.tprEnabled ? "ON" : "OFF"} (cd ${c.tprCooldownSec}s, to ${c.tprTimeoutSec}s, queue ${tprQueue})`,
-      `\u00a77Back: \u00a7f${c.backEnabled ? "ON" : "OFF"} (onDeath ${c.backOnDeath ? "ON" : "OFF"}, cd ${c.backCooldownSec}s) \u00a77| DeathCoords: \u00a7f${c.deathCoordsEnabled ? "ON" : "OFF"} \u00a77| DeathChest: \u00a7f${c.deathChestEnabled ? "ON" : "OFF"} \u00a77| StagedImports: \u00a7f${pendingImports}`,
+      `\u00a77DeathCoords: \u00a7f${c.deathCoordsEnabled ? "ON" : "OFF"} \u00a77| DeathChest: \u00a7f${c.deathChestEnabled ? "ON" : "OFF"} \u00a77| StagedImports: \u00a7f${pendingImports}`,
     ].join("\n"),
   };
 }
@@ -815,6 +1689,16 @@ function handleStatusCommand(origin, stateStore) {
 function handleConfigCommand(origin, stateStore, key, rawValue) {
   const auth = requireOperatorOrServer(origin);
   if (!auth.ok) return auth.result;
+
+  if (typeof key === "string" && key.trim().toLowerCase() === "help") {
+    return handleHelpCommand(origin, "config");
+  }
+  if (rawValue === undefined || rawValue === null) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cProvide a value. Usage: \u00a7f/es:config <key> <value>`,
+    };
+  }
 
   const parsed = parseConfigValue(key, rawValue);
   if (!parsed.ok) {
@@ -902,7 +1786,7 @@ function handleImportHomeCommand(origin, stateStore, playerName, homeName, x, y,
 }
 
 /**
- * Registers all Essentials custom commands and enums during `system.beforeEvents.startup`.
+ * Registers all Essentials v1.2.0 custom commands and enums during `system.beforeEvents.startup`.
  *
  * @param {import("@minecraft/server").StartupEvent} startupEvent
  * @param {import("./stateStore.js").EssentialsStateStore} stateStore
@@ -913,13 +1797,19 @@ export function registerEssentialsCommands(startupEvent, stateStore) {
 
   registry.registerEnum("es:home_action", HOME_ACTIONS);
   registry.registerEnum("es:tps_mode", TPS_MODES);
-  registry.registerEnum("es:config_key", [...CONFIG_KEYS]);
+  registry.registerEnum("es:config_key", [...CONFIG_KEYS, "help"]);
+  registry.registerEnum("es:help_topic", [...HELP_TOPIC_ENUM_VALUES]);
+  registry.registerEnum("es:gamemode_arg", [...GAMEMODE_ENUM_VALUES]);
+  registry.registerEnum("es:time_action", [...TIME_ACTION_ENUM_VALUES]);
+  registry.registerEnum("es:weather_type", [...WEATHER_ENUM_VALUES]);
+  registry.registerEnum("es:dimension", [...DIMENSION_ENUM_VALUES]);
+  registry.registerEnum("es:toggle_arg", [...TOGGLE_ENUM_VALUES]);
 
-  // Player commands (CommandPermissionLevel.Any)
+  // --- Player commands (CommandPermissionLevel.Any) ---
   registry.registerCommand(
     {
       name: "es:gui",
-      description: "Open the touch-friendly Essentials menu",
+      description: "Open the icon-backed Essentials menu",
       permissionLevel: CommandPermissionLevel.Any,
       cheatsRequired: false,
     },
@@ -928,22 +1818,37 @@ export function registerEssentialsCommands(startupEvent, stateStore) {
 
   registry.registerCommand(
     {
+      name: "es:help",
+      description: "Show Paradox-style Essentials command help and usage examples",
+      permissionLevel: CommandPermissionLevel.Any,
+      cheatsRequired: false,
+      optionalParameters: [{ name: "es:help_topic", type: CustomCommandParamType.Enum }],
+    },
+    (origin, topic) => handleHelpCommand(origin, topic),
+  );
+
+  registry.registerCommand(
+    {
       name: "es:home",
-      description: "Manage or teleport to personal homes (list, set, tp/go, del/remove, on/off)",
+      description: "Manage personal & live shared homes (list, set, tp, del, share, accept, deny, unshare, help)",
       permissionLevel: CommandPermissionLevel.Any,
       cheatsRequired: false,
       optionalParameters: [
         { name: "es:home_action", type: CustomCommandParamType.Enum },
-        { name: "name", type: CustomCommandParamType.String },
+        { name: "arg1", type: CustomCommandParamType.String },
+        { name: "arg2", type: CustomCommandParamType.String },
+        { name: "arg3", type: CustomCommandParamType.String },
+        { name: "arg4", type: CustomCommandParamType.String },
       ],
     },
-    (origin, action, name) => handleHomeCommand(origin, stateStore, action, name),
+    (origin, action, arg1, arg2, arg3, arg4) =>
+      handleHomeCommand(origin, stateStore, action, arg1, arg2, arg3, arg4),
   );
 
   registry.registerCommand(
     {
       name: "es:tpr",
-      description: "Send or manage teleport requests (<player>|accept|deny|cancel|toggle|list|on|off)",
+      description: "Send or manage teleport requests (<player>|accept|deny|cancel|toggle|list|on|off|help)",
       permissionLevel: CommandPermissionLevel.Any,
       cheatsRequired: false,
       mandatoryParameters: [{ name: "targetOrAction", type: CustomCommandParamType.String }],
@@ -957,44 +1862,150 @@ export function registerEssentialsCommands(startupEvent, stateStore) {
       handleTprCommand(origin, stateStore, arg1, arg2, arg3, arg4),
   );
 
+  // --- Operator Admin commands (native Bedrock autocomplete) ---
   registry.registerCommand(
     {
-      name: "es:back",
-      description: "Teleport back to your previous location or toggle /back (Operators)",
-      permissionLevel: CommandPermissionLevel.Any,
+      name: "es:give",
+      description: "Give items to players with native Bedrock autocomplete (Operators)",
+      permissionLevel: opLevel,
       cheatsRequired: false,
-      optionalParameters: [{ name: "enabled", type: CustomCommandParamType.Boolean }],
+      mandatoryParameters: [
+        { name: "targets", type: CustomCommandParamType.PlayerSelector },
+        { name: "item", type: CustomCommandParamType.ItemType },
+      ],
+      optionalParameters: [{ name: "amount", type: CustomCommandParamType.Integer }],
     },
-    (origin, enabled) => handleBackCommand(origin, stateStore, enabled),
+    (origin, targets, item, amount) => handleGiveCommand(origin, targets, item, amount),
   );
 
-  // Operator commands (CommandPermissionLevel.GameDirectors)
+  registry.registerCommand(
+    {
+      name: "es:gamemode",
+      description: "Change game mode for yourself or target players (Operators)",
+      permissionLevel: opLevel,
+      cheatsRequired: false,
+      mandatoryParameters: [{ name: "es:gamemode_arg", type: CustomCommandParamType.Enum }],
+      optionalParameters: [{ name: "targets", type: CustomCommandParamType.PlayerSelector }],
+    },
+    (origin, mode, targets) => handleGameModeCommand(origin, mode, targets),
+  );
+
+  registry.registerCommand(
+    {
+      name: "es:tp",
+      description: "Teleport yourself to a player or teleport players to another player (Operators)",
+      permissionLevel: opLevel,
+      cheatsRequired: false,
+      mandatoryParameters: [{ name: "target", type: CustomCommandParamType.PlayerSelector }],
+      optionalParameters: [{ name: "destination", type: CustomCommandParamType.PlayerSelector }],
+    },
+    (origin, target, destination) => handleTpCommand(origin, stateStore, target, destination),
+  );
+
+  registry.registerCommand(
+    {
+      name: "es:tppos",
+      description: "Teleport yourself or players to exact or relative coordinates (Operators)",
+      permissionLevel: opLevel,
+      cheatsRequired: false,
+      mandatoryParameters: [{ name: "location", type: CustomCommandParamType.Location }],
+      optionalParameters: [
+        { name: "targets", type: CustomCommandParamType.PlayerSelector },
+        { name: "es:dimension", type: CustomCommandParamType.Enum },
+      ],
+    },
+    (origin, location, targets, dimension) =>
+      handleTpPosCommand(origin, stateStore, location, targets, dimension),
+  );
+
+  registry.registerCommand(
+    {
+      name: "es:time",
+      description: "Set, add, or query world time of day (Operators)",
+      permissionLevel: opLevel,
+      cheatsRequired: false,
+      mandatoryParameters: [{ name: "es:time_action", type: CustomCommandParamType.Enum }],
+      optionalParameters: [{ name: "value", type: CustomCommandParamType.Integer }],
+    },
+    (origin, action, value) => handleTimeCommand(origin, action, value),
+  );
+
+  registry.registerCommand(
+    {
+      name: "es:weather",
+      description: "Set Overworld weather (clear, rain, thunder) with optional duration (Operators)",
+      permissionLevel: opLevel,
+      cheatsRequired: false,
+      mandatoryParameters: [{ name: "es:weather_type", type: CustomCommandParamType.Enum }],
+      optionalParameters: [{ name: "duration", type: CustomCommandParamType.Integer }],
+    },
+    (origin, type, duration) => handleWeatherCommand(origin, type, duration),
+  );
+
+  registry.registerCommand(
+    {
+      name: "es:heal",
+      description: "Restore full health and extinguish fire for yourself or target players (Operators)",
+      permissionLevel: opLevel,
+      cheatsRequired: false,
+      optionalParameters: [{ name: "targets", type: CustomCommandParamType.PlayerSelector }],
+    },
+    (origin, targets) => handleHealCommand(origin, targets),
+  );
+
+  registry.registerCommand(
+    {
+      name: "es:feed",
+      description: "Restore full hunger and saturation for yourself or target players (Operators)",
+      permissionLevel: opLevel,
+      cheatsRequired: false,
+      optionalParameters: [{ name: "targets", type: CustomCommandParamType.PlayerSelector }],
+    },
+    (origin, targets) => handleFeedCommand(origin, targets),
+  );
+
+  registry.registerCommand(
+    {
+      name: "es:clear",
+      description: "Clear inventory or remove specific items from players (Operators)",
+      permissionLevel: opLevel,
+      cheatsRequired: false,
+      optionalParameters: [
+        { name: "targets", type: CustomCommandParamType.PlayerSelector },
+        { name: "item", type: CustomCommandParamType.ItemType },
+        { name: "maxCount", type: CustomCommandParamType.Integer },
+      ],
+    },
+    (origin, targets, item, maxCount) => handleClearCommand(origin, targets, item, maxCount),
+  );
+
+  // --- Operator Server & Config commands ---
   registry.registerCommand(
     {
       name: "es:deathcoords",
       description: "Check or toggle world-wide death coordinates (Operators)",
       permissionLevel: opLevel,
       cheatsRequired: false,
-      optionalParameters: [{ name: "enabled", type: CustomCommandParamType.Boolean }],
+      optionalParameters: [{ name: "es:toggle_arg", type: CustomCommandParamType.Enum }],
     },
-    (origin, enabled) => handleDeathCoordsCommand(origin, stateStore, enabled),
+    (origin, arg) => handleDeathCoordsCommand(origin, stateStore, arg),
   );
 
   registry.registerCommand(
     {
       name: "es:deathchest",
-      description: "Check or toggle world-wide death chests (Operators)",
+      description: "Check or toggle world-wide waxed-sign death chests (Operators)",
       permissionLevel: opLevel,
       cheatsRequired: false,
-      optionalParameters: [{ name: "enabled", type: CustomCommandParamType.Boolean }],
+      optionalParameters: [{ name: "es:toggle_arg", type: CustomCommandParamType.Enum }],
     },
-    (origin, enabled) => handleDeathChestCommand(origin, stateStore, enabled),
+    (origin, arg) => handleDeathChestCommand(origin, stateStore, arg),
   );
 
   registry.registerCommand(
     {
       name: "es:tps",
-      description: "Toggle live 1 Hz TPS/MSPT HUD (toggle, actionbar, subtitle, off) (Operators)",
+      description: "Toggle live 1 Hz TPS/MSPT HUD (toggle, actionbar, subtitle, off, help) (Operators)",
       permissionLevel: opLevel,
       cheatsRequired: false,
       optionalParameters: [{ name: "es:tps_mode", type: CustomCommandParamType.Enum }],
@@ -1018,10 +2029,8 @@ export function registerEssentialsCommands(startupEvent, stateStore) {
       description: "Update an Essentials configuration value live",
       permissionLevel: opLevel,
       cheatsRequired: false,
-      mandatoryParameters: [
-        { name: "es:config_key", type: CustomCommandParamType.Enum },
-        { name: "value", type: CustomCommandParamType.String },
-      ],
+      mandatoryParameters: [{ name: "es:config_key", type: CustomCommandParamType.Enum }],
+      optionalParameters: [{ name: "value", type: CustomCommandParamType.String }],
     },
     (origin, key, value) => handleConfigCommand(origin, stateStore, key, value),
   );
@@ -1039,7 +2048,7 @@ export function registerEssentialsCommands(startupEvent, stateStore) {
         { name: "y", type: CustomCommandParamType.Float },
         { name: "z", type: CustomCommandParamType.Float },
       ],
-      optionalParameters: [{ name: "dimension", type: CustomCommandParamType.String }],
+      optionalParameters: [{ name: "es:dimension", type: CustomCommandParamType.Enum }],
     },
     (origin, playerName, homeName, x, y, z, dimension) =>
       handleImportHomeCommand(origin, stateStore, playerName, homeName, x, y, z, dimension),
