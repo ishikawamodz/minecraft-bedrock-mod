@@ -745,6 +745,15 @@ function handleDeathChestCommand(origin, stateStore, rawEnabled) {
 }
 
 function handleTpsCommand(origin, stateStore, rawMode) {
+  if (origin?.sourceEntity === undefined || origin?.sourceEntity === null) {
+    const m = stateStore.tpsTracker.getMetrics();
+    const color = m.tps20 >= 18 ? "\u00a7a" : m.tps20 >= 14 ? "\u00a7e" : "\u00a7c";
+    return {
+      status: CustomCommandStatus.Success,
+      message: `${PREFIX} \u00a7bTPS (20t/100t): ${color}${m.tps20.toFixed(1)}\u00a77/\u00a7f${m.tps100.toFixed(1)} \u00a77| \u00a7bMSPT: \u00a7f${m.mspt.toFixed(1)}ms`,
+    };
+  }
+
   const playerCheck = requirePlayer(origin, "/es:tps");
   if (!playerCheck.ok) return playerCheck.result;
   const auth = requireOperatorOrServer(origin);

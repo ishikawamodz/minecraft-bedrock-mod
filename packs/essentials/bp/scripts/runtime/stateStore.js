@@ -93,7 +93,8 @@ export function clearTpsHudSlot(player, prevMode) {
     if (prevMode === "actionbar") {
       player.onScreenDisplay.setActionBar("");
     } else if (prevMode === "subtitle") {
-      player.onScreenDisplay.setTitle("", {
+      player.onScreenDisplay.setTitle(" ", {
+        subtitle: "",
         fadeInDuration: 0,
         stayDuration: 0,
         fadeOutDuration: 0,

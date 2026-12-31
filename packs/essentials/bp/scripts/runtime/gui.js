@@ -11,6 +11,7 @@ import { ActionFormData, FormCancelationReason, ModalFormData } from "@minecraft
 import { PREFIX, sanitizeConfig, snapSliderValue } from "../logic/config.js";
 import {
   deleteHome,
+  formatDimensionName,
   getHome,
   listHomes,
   normalizeHomeName,
@@ -28,6 +29,19 @@ import { applyPlayerTpsHudMode, formatCoords, safeSendMessage } from "./stateSto
 
 const FORM_RETRY_ATTEMPTS = 10;
 const FORM_RETRY_INTERVAL_TICKS = 10;
+
+/**
+ * Safely fetches all online players without throwing on transient engine errors.
+ *
+ * @returns {import("@minecraft/server").Player[]}
+ */
+function safeGetAllPlayers() {
+  try {
+    return world.getAllPlayers();
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Checks whether a player currently holds Operator permission.
@@ -106,6 +120,8 @@ export function openEssentialsGui(player, stateStore) {
   (async () => {
     try {
       await showMainMenu(player, stateStore);
+    } catch {
+      // Ignore transient runtime/disconnect errors
     } finally {
       stateStore.activeGuiPlayers.delete(player.id);
     }
@@ -241,7 +257,9 @@ async function showHomesMenu(player, stateStore) {
     .body(`Saved homes: ${homes.length}/${stateStore.config.maxHomes}`);
 
   for (const h of homes) {
-    form.button(`${h.name}\n${Math.floor(h.x)}, ${Math.floor(h.y)}, ${Math.floor(h.z)}`);
+    form.button(
+      `${h.name}\n${Math.floor(h.x)}, ${Math.floor(h.y)}, ${Math.floor(h.z)} (${formatDimensionName(h.dimensionId)})`,
+    );
     actions.push({ kind: "tp", name: h.name });
   }
 
@@ -499,15 +517,9 @@ async function showTprSendMenu(player, stateStore) {
     return;
   }
 
-  let others = [];
-  try {
-    others = world
-      .getAllPlayers()
-      .filter((p) => p && p.isValid && p.id !== player.id)
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  } catch {
-    others = [];
-  }
+  const others = safeGetAllPlayers()
+    .filter((p) => p && p.isValid && p.id !== player.id)
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
   if (others.length === 0) {
     safeSendMessage(player, `${PREFIX} \u00a7eNo other players are online.`);
@@ -661,9 +673,9 @@ async function showTprIncomingMenu(player, stateStore) {
       safeSendMessage(player, `${PREFIX} \u00a7eThat teleport request has already expired.`);
       return;
     }
-    const requester = world
-      .getAllPlayers()
-      .find((p) => p && p.isValid && p.id === accepted.request.requesterId);
+    const requester = safeGetAllPlayers().find(
+      (p) => p && p.isValid && p.id === accepted.request.requesterId,
+    );
     if (!requester) {
       safeSendMessage(player, `${PREFIX} \u00a7c${accepted.request.requesterName} is no longer online.`);
       return;
@@ -697,9 +709,9 @@ async function showTprIncomingMenu(player, stateStore) {
     safeSendMessage(player, `${PREFIX} \u00a7eThat teleport request has already expired.`);
     return;
   }
-  const requester = world
-    .getAllPlayers()
-    .find((p) => p && p.isValid && p.id === denied.request.requesterId);
+  const requester = safeGetAllPlayers().find(
+    (p) => p && p.isValid && p.id === denied.request.requesterId,
+  );
   if (requester) {
     safeSendMessage(requester, `${PREFIX} \u00a7c${player.name} denied your teleport request.`);
   }
@@ -727,7 +739,7 @@ function executeGuiTprCancel(player, stateStore) {
     safeSendMessage(player, `${PREFIX} \u00a7eYou have no active outgoing teleport requests.`);
     return;
   }
-  const players = world.getAllPlayers();
+  const players = safeGetAllPlayers();
   for (const req of res.cancelled) {
     const target = players.find((p) => p && p.isValid && p.id === req.targetId);
     if (target) {

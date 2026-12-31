@@ -191,7 +191,7 @@ describe("essentials/tprLogic", () => {
     // Literal @accept targets a player named "accept" instead of invoking the accept subcommand
     assert.deepEqual(parseTprCommandArgs("@accept"), { kind: "send", query: "@accept" });
 
-    // Unquoted multi-word player name works without quotes on mobile
+    // Unquoted multi-word player name works without quotes on mobile (including 0-arg keyword prefixes)
     assert.deepEqual(parseTprCommandArgs("Cool", "Builder"), {
       kind: "send",
       query: "Cool Builder",
@@ -199,6 +199,14 @@ describe("essentials/tprLogic", () => {
     assert.deepEqual(parseTprCommandArgs("The", "Cool", "Red", "Builder"), {
       kind: "send",
       query: "The Cool Red Builder",
+    });
+    assert.deepEqual(parseTprCommandArgs("On", "Fire"), {
+      kind: "send",
+      query: "On Fire",
+    });
+    assert.deepEqual(parseTprCommandArgs("C", "Gaming"), {
+      kind: "send",
+      query: "C Gaming",
     });
   });
 });

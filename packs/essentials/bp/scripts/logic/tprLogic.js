@@ -291,20 +291,22 @@ export function parseTprCommandArgs(arg1, arg2, arg3, arg4) {
   ) {
     return { kind: "deny", query: trailing };
   }
-  if (lowerFirst === "cancel" || lowerFirst === "c") {
-    return { kind: "cancel" };
-  }
-  if (lowerFirst === "toggle") {
-    return { kind: "toggle" };
-  }
-  if (lowerFirst === "list" || lowerFirst === "ls") {
-    return { kind: "list" };
-  }
-  if (lowerFirst === "on" || lowerFirst === "enable") {
-    return { kind: "set_enabled", enabled: true };
-  }
-  if (lowerFirst === "off" || lowerFirst === "disable") {
-    return { kind: "set_enabled", enabled: false };
+  if (trailing.length === 0) {
+    if (lowerFirst === "cancel" || lowerFirst === "c") {
+      return { kind: "cancel" };
+    }
+    if (lowerFirst === "toggle") {
+      return { kind: "toggle" };
+    }
+    if (lowerFirst === "list" || lowerFirst === "ls") {
+      return { kind: "list" };
+    }
+    if (lowerFirst === "on" || lowerFirst === "enable") {
+      return { kind: "set_enabled", enabled: true };
+    }
+    if (lowerFirst === "off" || lowerFirst === "disable") {
+      return { kind: "set_enabled", enabled: false };
+    }
   }
 
   const query = [arg1, arg2, arg3, arg4]
