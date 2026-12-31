@@ -364,6 +364,13 @@ export function patchClientEntity(doc, baseDist, relPath = "entity/unknown.json"
             );
             continue;
           }
+          if (cond.trim().length === 0) {
+            nextEntry[rcName] = cond;
+            warnings.push(
+              `${relPath}: render_controllers[${idx}] "${rcName}" has empty condition; skipped wrapping`,
+            );
+            continue;
+          }
           if (mentionsIshigaGone(cond)) {
             nextEntry[rcName] = cond;
             continue;
@@ -493,6 +500,13 @@ export function patchAttachable(doc, relPath, attachableIdentifiers) {
           );
           continue;
         }
+        if (cond.trim().length === 0) {
+          nextEntry[rcName] = cond;
+          warnings.push(
+            `${relPath}: render_controllers[${idx}] "${rcName}" has empty condition; skipped wrapping`,
+          );
+          continue;
+        }
         if (mentionsIshigaGone(cond)) {
           nextEntry[rcName] = cond;
           continue;
@@ -571,30 +585,34 @@ export function resolveEffectivePackFiles(inputDir, subpack = null) {
     return loaded;
   }
 
-  function mergeCategory(rootItems, subpackItems, getDedupKey) {
+  function mergeCategory(rootItems, subpackItems, getDedupKey, allowMultiRootShadow) {
     const byRelPath = new Map();
-    const relPathByDedupKey = new Map();
+    const rootRelPathsByDedupKey = new Map();
 
     for (const item of rootItems) {
       byRelPath.set(item.relPath, item);
       const key = getDedupKey(item);
       if (key) {
-        relPathByDedupKey.set(key, item.relPath);
+        let paths = rootRelPathsByDedupKey.get(key);
+        if (!paths) {
+          paths = new Set();
+          rootRelPathsByDedupKey.set(key, paths);
+        }
+        paths.add(item.relPath);
       }
     }
 
     for (const item of subpackItems) {
       const key = getDedupKey(item);
-      if (key && relPathByDedupKey.has(key)) {
-        const prevRelPath = relPathByDedupKey.get(key);
-        if (prevRelPath !== item.relPath) {
-          byRelPath.delete(prevRelPath);
+      if (!byRelPath.has(item.relPath) && key && rootRelPathsByDedupKey.has(key)) {
+        const rootPaths = rootRelPathsByDedupKey.get(key);
+        if (allowMultiRootShadow || rootPaths.size === 1) {
+          for (const prevRelPath of rootPaths) {
+            byRelPath.delete(prevRelPath);
+          }
         }
       }
       byRelPath.set(item.relPath, item);
-      if (key) {
-        relPathByDedupKey.set(key, item.relPath);
-      }
     }
 
     return [...byRelPath.values()].sort((a, b) =>
@@ -611,19 +629,29 @@ export function resolveEffectivePackFiles(inputDir, subpack = null) {
     ? loadLayer(subpackDir, "attachables", `subpacks/${subpack}`)
     : [];
 
-  const entities = mergeCategory(rootEntities, subpackEntities, (item) => {
-    const id = item.doc?.["minecraft:client_entity"]?.description?.identifier;
-    return typeof id === "string" && id.length > 0 ? id : null;
-  });
+  const entities = mergeCategory(
+    rootEntities,
+    subpackEntities,
+    (item) => {
+      const id = item.doc?.["minecraft:client_entity"]?.description?.identifier;
+      return typeof id === "string" && id.length > 0 ? id : null;
+    },
+    true,
+  );
 
-  const attachables = mergeCategory(rootAttachables, subpackAttachables, (item) => {
-    const id = item.doc?.["minecraft:attachable"]?.description?.identifier;
-    if (typeof id !== "string" || id.length === 0) {
-      return null;
-    }
-    const isPlayer = item.relPath.toLowerCase().endsWith(".player.json") ? "player" : "mob";
-    return `${id}::${isPlayer}`;
-  });
+  const attachables = mergeCategory(
+    rootAttachables,
+    subpackAttachables,
+    (item) => {
+      const id = item.doc?.["minecraft:attachable"]?.description?.identifier;
+      if (typeof id !== "string" || id.length === 0) {
+        return null;
+      }
+      const isPlayer = item.relPath.toLowerCase().endsWith(".player.json") ? "player" : "mob";
+      return `${id}::${isPlayer}`;
+    },
+    false,
+  );
 
   return { entities, attachables, warnings };
 }

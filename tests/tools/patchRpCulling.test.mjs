@@ -12,6 +12,7 @@ import {
   loadGalliumMetadata,
   patchAttachable,
   patchClientEntity,
+  resolveEffectivePackFiles,
   runPatchRpCulling,
 } from "../../tools/patch-rp-culling.mjs";
 import { readZipEntries } from "../../tools/lib/zip.mjs";
@@ -637,6 +638,156 @@ test("CLI supports --no-attachables, custom --report, and rejects invalid --subp
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("resolveEffectivePackFiles preserves sibling obfuscated attachables sharing an identifier", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "gallium-patch-siblings-"));
+  try {
+    const makeArmor = (tag) =>
+      `${JSON.stringify(
+        {
+          format_version: "1.26.30",
+          "minecraft:attachable": {
+            description: {
+              identifier: "minecraft:diamond_chestplate",
+              textures: { default: `textures/models/armor/${tag}` },
+              render_controllers: ["controller.render.armor.v2"],
+            },
+          },
+        },
+        null,
+        2,
+      )}\n`;
+
+    // Case 1: Two obfuscated attachables sharing minecraft:diamond_chestplate in the SAME subpack
+    const sameSubpackDir = path.join(tmpDir, "same_subpack");
+    writeFileEnsure(
+      path.join(sameSubpackDir, "subpacks", "SP1", "attachables", "obf_a.json"),
+      makeArmor("sp1_a"),
+    );
+    writeFileEnsure(
+      path.join(sameSubpackDir, "subpacks", "SP1", "attachables", "obf_b.json"),
+      makeArmor("sp1_b"),
+    );
+
+    const resSame = resolveEffectivePackFiles(sameSubpackDir, "SP1");
+    const samePaths = resSame.attachables.map((a) => a.relPath);
+    assert.deepEqual(samePaths, ["attachables/obf_a.json", "attachables/obf_b.json"]);
+
+    // Case 2: Exact-path subpack override when root has both obf_a.json and obf_b.json
+    const rootSiblingsDir = path.join(tmpDir, "root_siblings");
+    writeFileEnsure(
+      path.join(rootSiblingsDir, "attachables", "obf_a.json"),
+      makeArmor("root_a"),
+    );
+    writeFileEnsure(
+      path.join(rootSiblingsDir, "attachables", "obf_b.json"),
+      makeArmor("root_b"),
+    );
+    writeFileEnsure(
+      path.join(rootSiblingsDir, "subpacks", "SP2", "attachables", "obf_a.json"),
+      makeArmor("sp2_a"),
+    );
+
+    const resOverride = resolveEffectivePackFiles(rootSiblingsDir, "SP2");
+    const byPath = new Map(resOverride.attachables.map((a) => [a.relPath, a]));
+    assert.deepEqual([...byPath.keys()], ["attachables/obf_a.json", "attachables/obf_b.json"]);
+    assert.equal(byPath.get("attachables/obf_a.json").sourceLayer, "subpacks/SP2");
+    assert.equal(
+      byPath.get("attachables/obf_a.json").doc["minecraft:attachable"].description.textures.default,
+      "textures/models/armor/sp2_a",
+    );
+    assert.equal(byPath.get("attachables/obf_b.json").sourceLayer, "root");
+    assert.equal(
+      byPath.get("attachables/obf_b.json").doc["minecraft:attachable"].description.textures.default,
+      "textures/models/armor/root_b",
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("patchClientEntity and patchAttachable skip empty or whitespace render_controllers conditions with warning", () => {
+  const { attachableIdentifiers } = loadGalliumMetadata(DEFAULT_REPO_ROOT);
+
+  const entityRes = patchClientEntity(
+    {
+      format_version: "1.10.0",
+      "minecraft:client_entity": {
+        description: {
+          identifier: "minecraft:husk",
+          render_controllers: [
+            { "controller.render.empty": "" },
+            { "controller.render.spaces": "   \t  " },
+            "controller.render.valid",
+          ],
+        },
+      },
+    },
+    160,
+    "entity/husk_empty.json",
+  );
+  assert.equal(entityRes.patched, true);
+  assert.equal(entityRes.wrappedCount, 1);
+  assert.equal(entityRes.warnings.length, 2);
+  for (const w of entityRes.warnings) {
+    assert.match(w, /empty condition; skipped wrapping/);
+  }
+  const entityRcs = entityRes.doc["minecraft:client_entity"].description.render_controllers;
+  assert.deepEqual(entityRcs[0], { "controller.render.empty": "" });
+  assert.deepEqual(entityRcs[1], { "controller.render.spaces": "   \t  " });
+  assert.deepEqual(entityRcs[2], { "controller.render.valid": "!v.ishiga_gone" });
+  assert.ok(!JSON.stringify(entityRcs).includes("&& ()"));
+
+  const attachableAllEmpty = patchAttachable(
+    {
+      format_version: "1.26.30",
+      "minecraft:attachable": {
+        description: {
+          identifier: "minecraft:diamond_chestplate",
+          render_controllers: [
+            { "controller.render.empty": "" },
+            { "controller.render.spaces": "   " },
+          ],
+        },
+      },
+    },
+    "attachables/diamond_chestplate.json",
+    attachableIdentifiers,
+  );
+  assert.equal(attachableAllEmpty.patched, false);
+  assert.equal(attachableAllEmpty.wrappedCount, 0);
+  assert.equal(attachableAllEmpty.warnings.length, 2);
+  for (const w of attachableAllEmpty.warnings) {
+    assert.match(w, /empty condition; skipped wrapping/);
+  }
+
+  const attachableMixed = patchAttachable(
+    {
+      format_version: "1.26.30",
+      "minecraft:attachable": {
+        description: {
+          identifier: "minecraft:diamond_chestplate",
+          render_controllers: [
+            { "controller.render.empty": "  " },
+            "controller.render.armor.v2",
+          ],
+        },
+      },
+    },
+    "attachables/diamond_chestplate.json",
+    attachableIdentifiers,
+  );
+  assert.equal(attachableMixed.patched, true);
+  assert.equal(attachableMixed.wrappedCount, 1);
+  assert.equal(attachableMixed.warnings.length, 1);
+  assert.match(attachableMixed.warnings[0], /empty condition; skipped wrapping/);
+  const attRcs = attachableMixed.doc["minecraft:attachable"].description.render_controllers;
+  assert.deepEqual(attRcs[0], { "controller.render.empty": "  " });
+  assert.deepEqual(attRcs[1], {
+    "controller.render.armor.v2": "!(c.owning_entity -> v.ishiga_gone)",
+  });
+  assert.ok(!JSON.stringify(attRcs).includes("&& ()"));
 });
 
 test("tools/patch-rp-culling.mjs and this test file adhere to strict 7-bit ASCII LF hygiene", () => {
