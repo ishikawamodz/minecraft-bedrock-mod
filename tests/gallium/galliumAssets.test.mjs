@@ -283,7 +283,7 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     }
   });
 
-  it("enforces v1.2.1 close-range visibility floor, zero scale-zeroing, reach >= 0.85, draw >= 64, and owning-entity attachable distance", () => {
+  it("enforces v1.2.1 close-range visibility floor, zero scale-zeroing, reach >= 0.85, draw >= 64, and single-arrow attachable Molang", () => {
     const entityFiles = fs.readdirSync(path.join(RP_DIR, "entity")).filter((f) => f.endsWith(".entity.json")).sort();
     assert.equal(entityFiles.length, 93);
 
@@ -330,14 +330,25 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
       fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)],
       );
-    for (const af of walk(path.join(RP_DIR, "attachables")).filter((f) => f.endsWith(".json"))) {
-      if (!armorSet.has(path.basename(af))) continue;
+    const attachableFiles = walk(path.join(RP_DIR, "attachables")).filter((f) => f.endsWith(".json"));
+    assert.equal(attachableFiles.length, 55);
+    for (const af of attachableFiles) {
+      const base = path.basename(af);
       const parsed = JSON.parse(fs.readFileSync(af, "utf8"));
-      const [, cond] = Object.entries(parsed["minecraft:attachable"].description.render_controllers[0])[0];
-      assert.ok(
-        cond.includes("c.owning_entity -> q.distance_from_camera <= 32.0"),
-        `${path.basename(af)} must evaluate distance via c.owning_entity -> q.distance_from_camera <= 32.0`,
-      );
+      for (const rcObj of parsed["minecraft:attachable"].description.render_controllers) {
+        const [, cond] = Object.entries(rcObj)[0];
+        assert.ok(
+          (cond.match(/->/g) ?? []).length <= 1,
+          `${base}: Bedrock Molang forbids multiple '->' arrow operators in one statement: ${cond}`,
+        );
+        if (armorSet.has(base)) {
+          assert.equal(
+            cond,
+            "!(c.owning_entity -> v.ishiga_gone) && (q.is_owner_identifier_any('minecraft:player', 'minecraft:armor_stand') || q.distance_from_camera <= 32.0)",
+            `${base}: armor attachable must keep exact single-arrow render_controller condition`,
+          );
+        }
+      }
     }
   });
 });
