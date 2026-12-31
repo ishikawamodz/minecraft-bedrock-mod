@@ -88,8 +88,8 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("anti-exploit").bp, {
       uuid: "f0efc6d1-e1b9-4005-87d0-f593ead47e32",
-      version: [1, 0, 1],
-      versionString: "1.0.1",
+      version: [1, 1, 0],
+      versionString: "1.1.0",
     });
     assert.equal(bySlug.get("anti-exploit").rp, null);
 
@@ -189,7 +189,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     const expectedNames = expectedArtifactNames(records);
     assert.deepEqual(expectedNames, [
-      "anti-exploit-v1.0.1.mcpack",
+      "anti-exploit-v1.1.0.mcpack",
       "durability-viewer-v1.0.12.mcaddon",
       "essentials-v1.1.0.mcpack",
       "fast-loading-screen-v1.0.2.mcpack",
@@ -298,7 +298,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(worldBehaviorPacks[0], {
       pack_id: "f0efc6d1-e1b9-4005-87d0-f593ead47e32",
-      version: [1, 0, 1],
+      version: [1, 1, 0],
     });
     assert.deepEqual(worldBehaviorPacks[1], {
       pack_id: "79b58a5a-528b-4d7a-a43a-2fc8e29ef399",
