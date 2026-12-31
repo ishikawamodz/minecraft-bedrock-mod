@@ -33,12 +33,12 @@ const GATED_MOTIONS_LOOK_AT_TARGETS = {
 };
 
 describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
-  it("declares lockstep 1.2.0 manifests with mutual BP <-> RP UUID dependencies and product_type addon", () => {
+  it("declares lockstep 1.2.1 manifests with mutual BP <-> RP UUID dependencies and product_type addon", () => {
     const bp = JSON.parse(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"));
     const rp = JSON.parse(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"));
 
-    assert.deepEqual(bp.header.version, [1, 2, 0]);
-    assert.deepEqual(rp.header.version, [1, 2, 0]);
+    assert.deepEqual(bp.header.version, [1, 2, 1]);
+    assert.deepEqual(rp.header.version, [1, 2, 1]);
     assert.equal(bp.metadata?.product_type, "addon");
     assert.equal(rp.metadata?.product_type, "addon");
     assert.deepEqual(bp.metadata?.authors, ["ishikawamodz", "TheDemonTuan"]);
@@ -49,15 +49,15 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     assert.equal(serverDep?.version, "2.6.0");
 
     const bpToRp = bp.dependencies.find((d) => d.uuid === rp.header.uuid);
-    assert.deepEqual(bpToRp?.version, [1, 2, 0]);
+    assert.deepEqual(bpToRp?.version, [1, 2, 1]);
 
     const rpToBp = rp.dependencies.find((d) => d.uuid === bp.header.uuid);
-    assert.deepEqual(rpToBp?.version, [1, 2, 0]);
+    assert.deepEqual(rpToBp?.version, [1, 2, 1]);
 
     const bpLang = fs.readFileSync(path.join(BP_DIR, "texts/en_US.lang"), "utf8");
     const rpLang = fs.readFileSync(path.join(RP_DIR, "texts/en_US.lang"), "utf8");
-    assert.match(bpLang, /^pack\.name=Gallium BP v1\.2\.0$/m);
-    assert.match(rpLang, /^pack\.name=Gallium RP v1\.2\.0$/m);
+    assert.match(bpLang, /^pack\.name=Gallium BP v1\.2\.1$/m);
+    assert.match(rpLang, /^pack\.name=Gallium RP v1\.2\.1$/m);
   });
 
   it("enforces exact 1-to-1 parity between BP CULLABLE_ENTITY_NAMES and RP entity/*.entity.json files", () => {
@@ -280,6 +280,75 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     for (const sf of walk(path.join(BP_DIR, "scripts"))) {
       const txt = fs.readFileSync(sf, "utf8");
       assert.ok(!txt.includes("const HEAP"), `${sf} must not contain legacy HEAP clustering`);
+    }
+  });
+
+  it("enforces v1.2.1 close-range visibility floor, zero scale-zeroing, reach >= 0.85, draw >= 64, and single-arrow attachable Molang", () => {
+    const entityFiles = fs.readdirSync(path.join(RP_DIR, "entity")).filter((f) => f.endsWith(".entity.json")).sort();
+    assert.equal(entityFiles.length, 93);
+
+    for (const f of entityFiles) {
+      const parsed = JSON.parse(fs.readFileSync(path.join(RP_DIR, "entity", f), "utf8"));
+      const scripts = parsed["minecraft:client_entity"].description.scripts;
+
+      if (scripts.scale !== undefined) {
+        assert.ok(
+          !String(scripts.scale).includes("ishiga_gone"),
+          `${f}: scripts.scale must not zero-scale on v.ishiga_gone`,
+        );
+      }
+
+      const preAnim = scripts.pre_animation ?? [];
+      const reachLine = preAnim.find((line) => line.includes("v.ishiga_reach = math.clamp("));
+      assert.ok(reachLine, `${f}: missing v.ishiga_reach clamp line`);
+      assert.ok(reachLine.includes(", 0.85, 1);"), `${f}: v.ishiga_reach floor must be 0.85`);
+      assert.ok(!reachLine.includes(", 0.4, 1);"), `${f}: v.ishiga_reach floor must not be 0.4`);
+
+      const goneLine = preAnim.find((line) => line.startsWith("v.ishiga_gone = "));
+      assert.ok(goneLine, `${f}: missing v.ishiga_gone line`);
+      assert.ok(
+        goneLine.startsWith("v.ishiga_gone = q.distance_from_camera > 8.0 && ("),
+        `${f}: v.ishiga_gone must enforce > 8.0 close-range floor`,
+      );
+      assert.ok(
+        !goneLine.includes("graphics_mode_is_any"),
+        `${f}: must not use 0-block Simple/Fancy off-screen bypass`,
+      );
+      assert.ok(
+        goneLine.includes("(!q.is_on_screen && q.distance_from_camera > 24.0)"),
+        `${f}: !q.is_on_screen must only fire beyond 24.0 blocks`,
+      );
+      assert.match(
+        goneLine,
+        /q\.distance_from_camera > math\.max\(64\.0, \d+ \* v\.ishiga_reach\)/,
+        `${f}: draw distance must enforce >= 64.0 block floor`,
+      );
+    }
+
+    const armorSet = new Set(HUMANOID_ARMOR_ATTACHABLES);
+    const walk = (d) =>
+      fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)],
+      );
+    const attachableFiles = walk(path.join(RP_DIR, "attachables")).filter((f) => f.endsWith(".json"));
+    assert.equal(attachableFiles.length, 55);
+    for (const af of attachableFiles) {
+      const base = path.basename(af);
+      const parsed = JSON.parse(fs.readFileSync(af, "utf8"));
+      for (const rcObj of parsed["minecraft:attachable"].description.render_controllers) {
+        const [, cond] = Object.entries(rcObj)[0];
+        assert.ok(
+          (cond.match(/->/g) ?? []).length <= 1,
+          `${base}: Bedrock Molang forbids multiple '->' arrow operators in one statement: ${cond}`,
+        );
+        if (armorSet.has(base)) {
+          assert.equal(
+            cond,
+            "!(c.owning_entity -> v.ishiga_gone) && (q.is_owner_identifier_any('minecraft:player', 'minecraft:armor_stand') || q.distance_from_camera <= 32.0)",
+            `${base}: armor attachable must keep exact single-arrow render_controller condition`,
+          );
+        }
+      }
     }
   });
 });

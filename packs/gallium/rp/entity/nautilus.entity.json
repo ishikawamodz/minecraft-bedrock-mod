@@ -35,8 +35,8 @@
       },
       "scripts": {
         "pre_animation": [
-          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.4, 1);",
-          "v.ishiga_gone = (!q.is_on_screen && (q.distance_from_camera > 24 || q.graphics_mode_is_any('simple', 'fancy'))) || q.distance_from_camera > 104 * v.ishiga_reach || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10);",
+          "t.slow = q.average_frame_time(29); v.ishiga_reach = math.clamp(v.ishiga_reach + (t.slow > 0.037 ? -0.02 : (t.slow < 0.0345 ? 0.002 : 0)), 0.85, 1);",
+          "v.ishiga_gone = q.distance_from_camera > 8.0 && ((!q.is_on_screen && q.distance_from_camera > 24.0) || q.distance_from_camera > math.max(64.0, 104 * v.ishiga_reach) || (q.life_time < v.ishiga_hide_until && math.abs(q.distance_from_camera - v.ishiga_hide_at) < 10));",
           "variable.dash_cooldown = (!(variable.last_dash_cooldown ?? true) && query.has_dash_cooldown) ? 2 : ( variable.dash_cooldown ?? 0 );",
           "variable.dash_cooldown = math.max(0, variable.dash_cooldown-query.delta_time);",
           "variable.dash_cooldown_progress = (2 - variable.dash_cooldown) / 2;",
@@ -58,8 +58,7 @@
         ],
         "variables": {
           "variable.ishiga_gone": "public"
-        },
-        "scale": "v.ishiga_gone ? 0 : (1)"
+        }
       },
       "particle_effects": {
         "bubbles": "minecraft:nautilus_bubbles_particle"

@@ -92,24 +92,27 @@ function isProtectedTargetEntity(entity) {
  * @param {any} config
  */
 export function registerProtectionHandlers(stateStore, config) {
+  const getConfig = () => stateStore?.config ?? config;
+
   // 1. Block breaking (including Bedrock block-based item frames & glow frames)
   world.beforeEvents.playerBreakBlock.subscribe((event) => {
     try {
       const player = event.player;
-      if (!player || isPlayerExempt(player)) {
+      if (!player || isPlayerExempt(player, stateStore)) {
         return;
       }
       const block = event.block;
       if (!block) {
         return;
       }
-      const blockZone = evaluateWorldPosition(block.dimension.id, block.location, config);
+      const liveConfig = getConfig();
+      const blockZone = evaluateWorldPosition(block.dimension.id, block.location, liveConfig);
       if (blockZone.inside) {
         event.cancel = true;
         deferDenyFeedback(
           player,
           stateStore,
-          config,
+          liveConfig,
           `${PREFIX_SHORT} \u00a7cYou cannot break blocks inside spawn protection.`,
         );
       }
@@ -125,7 +128,7 @@ export function registerProtectionHandlers(stateStore, config) {
   world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
     try {
       const player = event.player;
-      if (!player || isPlayerExempt(player)) {
+      if (!player || isPlayerExempt(player, stateStore)) {
         return;
       }
       const block = event.block;
@@ -133,11 +136,12 @@ export function registerProtectionHandlers(stateStore, config) {
         return;
       }
 
+      const liveConfig = getConfig();
       const dimId = block.dimension.id;
       const itemTypeId = event.itemStack?.typeId ?? "";
       const adjacentLoc = offsetLocationByBlockFace(block.location, event.blockFace);
-      const blockZone = evaluateWorldPosition(dimId, block.location, config);
-      const adjacentZone = evaluateWorldPosition(dimId, adjacentLoc, config);
+      const blockZone = evaluateWorldPosition(dimId, block.location, liveConfig);
+      const adjacentZone = evaluateWorldPosition(dimId, adjacentLoc, liveConfig);
 
       const decision = shouldCancelBlockInteraction({
         blockTypeId: block.typeId,
@@ -159,14 +163,14 @@ export function registerProtectionHandlers(stateStore, config) {
           deferDenyFeedback(
             player,
             stateStore,
-            config,
+            liveConfig,
             `${PREFIX_SHORT} \u00a7cFluids, fire, and pistons are blocked along the spawn border.`,
           );
         } else {
           deferDenyFeedback(
             player,
             stateStore,
-            config,
+            liveConfig,
             `${PREFIX_SHORT} \u00a7cBuilding and protected interactions are disabled inside spawn.`,
           );
         }
@@ -182,11 +186,12 @@ export function registerProtectionHandlers(stateStore, config) {
     try {
       const player = event.player;
       const target = event.target;
-      if (!player || !target || isPlayerExempt(player)) {
+      if (!player || !target || isPlayerExempt(player, stateStore)) {
         return;
       }
-      const targetZone = evaluateWorldPosition(target.dimension.id, target.location, config);
-      const playerZone = evaluateWorldPosition(player.dimension.id, player.location, config);
+      const liveConfig = getConfig();
+      const targetZone = evaluateWorldPosition(target.dimension.id, target.location, liveConfig);
+      const playerZone = evaluateWorldPosition(player.dimension.id, player.location, liveConfig);
       if (!targetZone.inside && !playerZone.inside) {
         return;
       }
@@ -206,7 +211,7 @@ export function registerProtectionHandlers(stateStore, config) {
         deferDenyFeedback(
           player,
           stateStore,
-          config,
+          liveConfig,
           `${PREFIX_SHORT} \u00a7cYou cannot interact with protected entities inside spawn.`,
         );
       }
@@ -220,21 +225,22 @@ export function registerProtectionHandlers(stateStore, config) {
   world.beforeEvents.itemUse.subscribe((event) => {
     try {
       const source = event.source;
-      if (!(source instanceof Player) || isPlayerExempt(source)) {
+      if (!(source instanceof Player) || isPlayerExempt(source, stateStore)) {
         return;
       }
       const itemTypeId = event.itemStack?.typeId ?? "";
       if (!itemTypeId) {
         return;
       }
-      const zone = evaluateWorldPosition(source.dimension.id, source.location, config);
+      const liveConfig = getConfig();
+      const zone = evaluateWorldPosition(source.dimension.id, source.location, liveConfig);
 
       if (zone.inside && isProtectedZoneBlockedItemUse(itemTypeId)) {
         event.cancel = true;
         deferDenyFeedback(
           source,
           stateStore,
-          config,
+          liveConfig,
           `${PREFIX_SHORT} \u00a7cThat item cannot be used inside spawn protection.`,
         );
         return;
@@ -245,7 +251,7 @@ export function registerProtectionHandlers(stateStore, config) {
         deferDenyFeedback(
           source,
           stateStore,
-          config,
+          liveConfig,
           `${PREFIX_SHORT} \u00a7cFluids, fire, and pistons are blocked along the spawn border.`,
         );
       }
@@ -263,12 +269,13 @@ export function registerProtectionHandlers(stateStore, config) {
       if (!dimension) {
         return;
       }
+      const liveConfig = getConfig();
       const dimId = dimension.id;
       const impacted = event.getImpactedBlocks();
       const filtered = [];
       for (let i = 0; i < impacted.length; i++) {
         const block = impacted[i];
-        if (!evaluateWorldPosition(dimId, block.location, config).inside) {
+        if (!evaluateWorldPosition(dimId, block.location, liveConfig).inside) {
           filtered.push(block);
         }
       }
@@ -277,7 +284,7 @@ export function registerProtectionHandlers(stateStore, config) {
       let sourceInZone = false;
       if (hasSource) {
         try {
-          sourceInZone = evaluateWorldPosition(dimId, event.source.location, config).inside;
+          sourceInZone = evaluateWorldPosition(dimId, event.source.location, liveConfig).inside;
         } catch {
           sourceInZone = false;
         }
@@ -308,10 +315,14 @@ export function registerProtectionHandlers(stateStore, config) {
         return;
       }
 
+      const liveConfig = getConfig();
+      const pvpProtected = liveConfig?.pvp?.enabled !== false;
       const damageSource = event.damageSource;
       const cause = damageSource?.cause;
       const isUnstoppableCause =
         cause === EntityDamageCause.void || cause === EntityDamageCause.selfDestruct;
+      const attacker = damageSource?.damagingEntity;
+      const isPvpHit = hurtEntity instanceof Player && attacker instanceof Player;
 
       // Protect players during transfer / fall grace or inside any enabled protected zone
       if (hurtEntity instanceof Player) {
@@ -324,36 +335,37 @@ export function registerProtectionHandlers(stateStore, config) {
             return;
           }
 
-          const victimZone = evaluateWorldPosition(
-            hurtEntity.dimension.id,
-            hurtEntity.location,
-            config,
-          );
-          if (victimZone.inside) {
-            event.cancel = true;
-            return;
+          if (!isPvpHit || pvpProtected) {
+            const victimZone = evaluateWorldPosition(
+              hurtEntity.dimension.id,
+              hurtEntity.location,
+              liveConfig,
+            );
+            if (victimZone.inside) {
+              event.cancel = true;
+              return;
+            }
           }
         }
       }
 
       // Bidirectional guard: block non-exempt attackers standing inside spawn from hurting
-      // any player or protected entity even if the target stands outside (499 -> 501).
-      const attacker = damageSource?.damagingEntity;
-      const attackerIsNonExemptPlayer = attacker instanceof Player && !isPlayerExempt(attacker);
+      // any player (when PvP protection is enabled) or protected entity even if outside (499 -> 501).
+      const attackerIsNonExemptPlayer = attacker instanceof Player && !isPlayerExempt(attacker, stateStore);
 
       if (attackerIsNonExemptPlayer) {
         const attackerZone = evaluateWorldPosition(
           attacker.dimension.id,
           attacker.location,
-          config,
+          liveConfig,
         );
         if (attackerZone.inside) {
-          if (hurtEntity instanceof Player || isProtectedTargetEntity(hurtEntity)) {
+          if ((hurtEntity instanceof Player && pvpProtected) || isProtectedTargetEntity(hurtEntity)) {
             event.cancel = true;
             deferDenyFeedback(
               attacker,
               stateStore,
-              config,
+              liveConfig,
               `${PREFIX_SHORT} \u00a7cCombat is disabled inside spawn protection.`,
             );
             return;
@@ -366,7 +378,7 @@ export function registerProtectionHandlers(stateStore, config) {
         const targetZone = evaluateWorldPosition(
           hurtEntity.dimension.id,
           hurtEntity.location,
-          config,
+          liveConfig,
         );
         if (targetZone.inside && isProtectedTargetEntity(hurtEntity)) {
           if (attackerIsNonExemptPlayer) {
@@ -374,7 +386,7 @@ export function registerProtectionHandlers(stateStore, config) {
             deferDenyFeedback(
               attacker,
               stateStore,
-              config,
+              liveConfig,
               `${PREFIX_SHORT} \u00a7cProtected entities cannot be harmed inside spawn.`,
             );
             return;
@@ -403,7 +415,8 @@ export function registerProtectionHandlers(stateStore, config) {
       if (!isNegativeEffect(event.effectType)) {
         return;
       }
-      const zone = evaluateWorldPosition(entity.dimension.id, entity.location, config);
+      const liveConfig = getConfig();
+      const zone = evaluateWorldPosition(entity.dimension.id, entity.location, liveConfig);
       if (zone.inside) {
         event.cancel = true;
       }

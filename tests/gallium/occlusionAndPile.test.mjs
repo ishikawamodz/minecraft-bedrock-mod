@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  CLOSE,
   CROWD,
   CROWD_DIST_BUCKET_EDGES,
   CROWD_HYSTERESIS_HALF_BAND,
@@ -42,6 +43,7 @@ describe("Gallium occlusion-lease & Lightstep 1.1.0 Default pile culling", () =>
     assert.ok(!CULLABLE_ENTITY_IDS.has("minecraft:wither"));
     assert.ok(CULLABLE_ENTITY_IDS.has("minecraft:wither_skeleton"));
     assert.equal(FACES, 12);
+    assert.equal(CLOSE, 6);
     assert.equal(CROWD, 0);
     assert.equal(DEFAULT_CROWD_CAP, 0);
     assert.equal(CROWD_MIN_CAP, 20);
@@ -74,11 +76,64 @@ describe("Gallium occlusion-lease & Lightstep 1.1.0 Default pile culling", () =>
     assert.equal(computeNextRayBudget(MIN_RAYS, 5.0, true), MIN_RAYS);
   });
 
-  it("caps transparent block penetration at 3 steps and classifies see-through blocks", () => {
-    assert.equal(isSeeThroughBlock("minecraft:glass"), true);
-    assert.equal(isSeeThroughBlock("minecraft:oak_leaves"), true);
-    assert.equal(isSeeThroughBlock("minecraft:stone"), false);
-    assert.equal(isSeeThroughBlock("custom:unknown_block"), true);
+  it("caps transparent block penetration at 3 steps and classifies see-through partial/farm blocks vs opaque walls", () => {
+    const seeThroughSamples = [
+      "minecraft:glass",
+      "minecraft:oak_leaves",
+      "minecraft:oak_stairs",
+      "minecraft:cobblestone_slab",
+      "minecraft:farmland",
+      "minecraft:grass_path",
+      "minecraft:dirt_path",
+      "minecraft:wheat",
+      "minecraft:carrots",
+      "minecraft:potatoes",
+      "minecraft:beetroot",
+      "minecraft:white_carpet",
+      "minecraft:moss_carpet",
+      "minecraft:snow_layer",
+      "minecraft:composter",
+      "minecraft:barrel",
+      "minecraft:oak_trapdoor",
+      "minecraft:rail",
+      "minecraft:golden_rail",
+      "minecraft:unpowered_repeater",
+      "minecraft:powered_comparator",
+      "minecraft:ladder",
+      "minecraft:soul_sand",
+      "minecraft:mud",
+      "minecraft:bed",
+      "minecraft:lectern",
+      "minecraft:daylight_detector",
+      "minecraft:stone_pressure_plate",
+      "minecraft:oak_button",
+      "minecraft:lever",
+      "minecraft:torch",
+      "minecraft:redstone_wire",
+      "minecraft:sweet_berry_bush",
+      "minecraft:sugar_cane",
+      "minecraft:vine",
+      "minecraft:short_grass",
+      "minecraft:tallgrass",
+      "custom:unknown_block",
+    ];
+    for (const id of seeThroughSamples) {
+      assert.equal(isSeeThroughBlock(id), true, `expected ${id} to be see-through`);
+    }
+
+    const opaqueSamples = [
+      "minecraft:stone",
+      "minecraft:cobblestone",
+      "minecraft:dirt",
+      "minecraft:grass_block",
+      "minecraft:oak_planks",
+      "minecraft:mud_bricks",
+      "minecraft:packed_mud",
+      "minecraft:deepslate",
+    ];
+    for (const id of opaqueSamples) {
+      assert.equal(isSeeThroughBlock(id), false, `expected ${id} to remain opaque`);
+    }
 
     let calls = 0;
     const dim = {

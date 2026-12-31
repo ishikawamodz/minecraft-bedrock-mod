@@ -6,7 +6,6 @@
  */
 
 import { system, world } from "@minecraft/server";
-import { CONFIG } from "./config.js";
 import { registerSpawnProtectionCommands } from "./runtime/commands.js";
 import { registerProtectionHandlers } from "./runtime/protectionHandlers.js";
 import { SpawnProtectionStateStore } from "./runtime/stateStore.js";
@@ -16,7 +15,7 @@ const stateStore = new SpawnProtectionStateStore();
 let started = false;
 
 system.beforeEvents.startup.subscribe((startupEvent) => {
-  registerSpawnProtectionCommands(startupEvent, stateStore, CONFIG);
+  registerSpawnProtectionCommands(startupEvent, stateStore);
 });
 
 world.afterEvents.worldLoad.subscribe(() => {
@@ -24,6 +23,7 @@ world.afterEvents.worldLoad.subscribe(() => {
     return;
   }
   started = true;
-  registerProtectionHandlers(stateStore, CONFIG);
-  registerWorldLoops(stateStore, CONFIG);
+  stateStore.loadFromWorld();
+  registerProtectionHandlers(stateStore, stateStore.config);
+  registerWorldLoops(stateStore, stateStore.config);
 });

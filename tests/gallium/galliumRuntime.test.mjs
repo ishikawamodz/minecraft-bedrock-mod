@@ -232,8 +232,21 @@ describe("Gallium runtime engine & /ga:* command authorization", () => {
     assert.equal(farEntry.off, true);
     assert.equal(farBehind.animations.length, 0, "off-screen piled mob > NEAR must skip playAnimation");
 
-    // Close piled mob behind the player (-Z, distance 4: CLOSE < 4 <= NEAR)
-    const closeBehind = makeMockMob("close_behind", { x: 0, y: 64, z: -4 });
+    // Very close piled mob behind the player (-Z, distance 4 <= CLOSE = 6.0) must NOT pile-cull
+    const veryCloseBehind = makeMockMob("very_close_behind", { x: 0, y: 64, z: -4 });
+    const veryCloseEntry = {
+      ...farEntry,
+      e: veryCloseBehind,
+      off: false,
+      was: veryCloseBehind.location,
+      at: veryCloseBehind.location,
+    };
+    engine.evaluateMob(player, state, veryCloseEntry, 200);
+    assert.equal(veryCloseEntry.hidden, false, "mob within CLOSE (6.0b) must never pile-cull");
+    assert.equal(veryCloseBehind.animations.length, 0);
+
+    // Close piled mob behind the player (-Z, distance 7: CLOSE < 7 <= NEAR)
+    const closeBehind = makeMockMob("close_behind", { x: 0, y: 64, z: -7 });
     const closeEntry = {
       ...farEntry,
       e: closeBehind,
