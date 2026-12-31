@@ -63,10 +63,12 @@ world.afterEvents.worldLoad.subscribe(() => {
 
     if (hasTpsHud) {
       const hudLine = formatTpsHudLine(stateStore.tpsTracker.getMetrics());
+      const onlineIds = new Set();
       for (const player of players) {
         if (!player || !player.isValid) {
           continue;
         }
+        onlineIds.add(player.id);
         const mode = stateStore.tpsHudModeByPlayer.get(player.id);
         if (!mode) {
           continue;
@@ -77,6 +79,11 @@ world.afterEvents.worldLoad.subscribe(() => {
           continue;
         }
         renderTpsHudForPlayer(player, mode, hudLine);
+      }
+      for (const playerId of stateStore.tpsHudModeByPlayer.keys()) {
+        if (!onlineIds.has(playerId)) {
+          stateStore.tpsHudModeByPlayer.delete(playerId);
+        }
       }
     }
 

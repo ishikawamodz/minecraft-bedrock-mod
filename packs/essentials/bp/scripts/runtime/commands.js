@@ -14,7 +14,7 @@ import {
   system,
   world,
 } from "@minecraft/server";
-import { CONFIG_KEYS, PREFIX, parseConfigValue } from "../logic/config.js";
+import { CONFIG_KEYS, PACK_VERSION, PREFIX, parseConfigValue } from "../logic/config.js";
 import {
   countPendingImports,
   deleteHome,
@@ -805,7 +805,7 @@ function handleStatusCommand(origin, stateStore) {
   return {
     status: CustomCommandStatus.Success,
     message: [
-      `${PREFIX} \u00a7bStatus \u00a77| TPS: \u00a7f${m.tps20.toFixed(1)}/${m.tps100.toFixed(1)} \u00a77(${m.mspt.toFixed(1)}ms)`,
+      `${PREFIX} \u00a7bStatus v${PACK_VERSION} \u00a77| TPS: \u00a7f${m.tps20.toFixed(1)}/${m.tps100.toFixed(1)} \u00a77(${m.mspt.toFixed(1)}ms)`,
       `\u00a77Homes: \u00a7f${c.homesEnabled ? "ON" : "OFF"} (max ${c.maxHomes}, cd ${c.homeCooldownSec}s) \u00a77| TPR: \u00a7f${c.tprEnabled ? "ON" : "OFF"} (cd ${c.tprCooldownSec}s, to ${c.tprTimeoutSec}s, queue ${tprQueue})`,
       `\u00a77Back: \u00a7f${c.backEnabled ? "ON" : "OFF"} (onDeath ${c.backOnDeath ? "ON" : "OFF"}, cd ${c.backCooldownSec}s) \u00a77| DeathCoords: \u00a7f${c.deathCoordsEnabled ? "ON" : "OFF"} \u00a77| DeathChest: \u00a7f${c.deathChestEnabled ? "ON" : "OFF"} \u00a77| StagedImports: \u00a7f${pendingImports}`,
     ].join("\n"),
