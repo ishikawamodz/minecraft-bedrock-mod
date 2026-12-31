@@ -1,0 +1,94 @@
+/* ==========================================================================
+   API COMPATIBILITY MATRIX & TABLES (EYE-STRAIN REDUCTION TEMPLATE)
+   ========================================================================== */
+
+/* Main Table Container */
+.markdown-section table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    margin: 2rem 0;
+    background: #0f172a !important; /* Soft dark slate background (No pure white) */
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.4);
+}
+
+/* Header Row Styling */
+.markdown-section table thead {
+    background: #1e293b !important; /* Muted slate header background */
+}
+
+.markdown-section table th {
+    color: #34d399 !important; /* Soft mint green text */
+    padding: 14px 18px;
+    font-weight: 700;
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+    border-top: none !important;
+    border-left: none !important;
+    border-right: none !important;
+}
+
+/* Table Body Rows */
+.markdown-section table tr {
+    background-color: transparent !important;
+    transition: background-color 0.2s ease;
+}
+
+/* Subtle Alternating Rows for Scannability */
+.markdown-section table tr:nth-child(2n) {
+    background-color: rgba(255, 255, 255, 0.02) !important;
+}
+
+/* Hover Accent */
+.markdown-section table tr:hover {
+    background-color: rgba(16, 185, 129, 0.04) !important;
+}
+
+/* Table Cells */
+.markdown-section table td {
+    padding: 14px 18px;
+    color: #cbd5e1 !important; /* Soft light-gray text (Replaces harsh pure white) */
+    font-size: 0.92rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+    border-top: none !important;
+    border-left: none !important;
+    border-right: none !important;
+}
+
+.markdown-section table tr:last-child td {
+    border-bottom: none !important;
+}
+
+/* Status / Compatibility Badges Inside Tables */
+.markdown-section table code {
+    background: rgba(15, 23, 42, 0.8) !important;
+    color: #6ee7b7 !important; /* Muted green highlight */
+    border: 1px solid rgba(52, 211, 153, 0.2) !important;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 0.85em;
+}
+
+/* Specific Badge Colors for Compatibility States */
+.markdown-section table .compat-yes,
+.markdown-section table td:contains("Supported"),
+.markdown-section table td:contains("Yes") {
+    color: #4ade80 !important; /* Soft Green */
+}
+
+.markdown-section table .compat-no,
+.markdown-section table td:contains("Deprecated"),
+.markdown-section table td:contains("No") {
+    color: #f87171 !important; /* Soft Red */
+}
+
+.markdown-section table .compat-partial,
+.markdown-section table td:contains("Experimental"),
+.markdown-section table td:contains("Partial") {
+    color: #fbbf24 !important; /* Soft Amber */
+}
