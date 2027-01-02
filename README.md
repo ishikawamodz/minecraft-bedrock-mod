@@ -21,7 +21,7 @@
 ## Directory Layout
 
 - `packs/` — All 11 first-party add-on packages (`anti-exploit`, `durability-viewer`, `essentials`, `fast-loading-screen`, `gallium`, `heartbar`, `java-saturation`, `no-grief-creeper`, `spawn-protection`, `torch-offhand`, `world-border`).
-- `tools/` — Pure Node.js (`>=20`) verification gate (`verify.mjs`), JSONC parser, strict UTF-8 / control-byte validator (`textHygiene.mjs`), balanced 3-tier vanilla particle & zero-blend flipbook scaler (`particleScaler.mjs`), generic local third-party RP culling overlay patcher (`patch-rp-culling.mjs`), manifest/script/cross-reference checkers, deterministic versioned ZIP packager (`package.mjs`), and changelog-injecting release generator (`release-notes.mjs`).
+- `tools/` — Pure Node.js (`>=20`) verification gate (`verify.mjs`), JSONC parser, strict UTF-8 / control-byte validator (`textHygiene.mjs`), deterministic `128x128` dark AMOLED pixel-art icon generator (`generate-icons.mjs`), balanced 3-tier vanilla particle & zero-blend flipbook scaler (`particleScaler.mjs`), generic local third-party RP culling overlay patcher (`patch-rp-culling.mjs`), manifest/script/cross-reference checkers, deterministic versioned ZIP packager (`package.mjs`), and changelog-injecting release generator (`release-notes.mjs`).
 - `tests/` — Recursive `node:test` suites organized per pack (`tests/anti-exploit/`, `tests/durability-viewer/`, `tests/essentials/`, `tests/fast-loading-screen/`, `tests/gallium/`, `tests/heartbar/`, `tests/java-saturation/`, `tests/no-grief-creeper/`, `tests/spawn-protection/`, `tests/torch-offhand/`, `tests/world-border/`, `tests/tools/`).
 - `CHANGELOG.md` — Permanent release changelog (Keep a Changelog format), auto-extracted into `dist/RELEASE_NOTES.md` (`## What's Changed`).
 - `dist/` — Generated versioned `.mcpack`, `.mcaddon`, `SHA256SUMS.txt`, and `RELEASE_NOTES.md` artifacts (gitignored; cleaned automatically on rebuild).
@@ -33,6 +33,8 @@ Requires Node.js `>=20` (no `npm install` needed).
 ```bash
 npm run verify                           # Run all 6 verification stages (JSONC, manifests, scripts, xref, tests, packaging)
 npm test                                 # Run recursive node:test unit & verifier fixture suite (verify.mjs --tests-only)
+npm run icons                            # Deterministically regenerate all 17 dark AMOLED 128x128 pack_icon.png files
+npm run icons:check                      # Verify all 17 pack_icon.png files match tools/generate-icons.mjs with zero drift
 npm run package                          # Build 12 versioned dist/*-v*.mcaddon & dist/*-v*.mcpack archives and verify ZIP integrity
 npm run release:prepare -- --tag v1.5.1  # Generate dist/SHA256SUMS.txt and dist/RELEASE_NOTES.md (with CHANGELOG.md injection)
 ```

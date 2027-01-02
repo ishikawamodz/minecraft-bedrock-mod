@@ -11,6 +11,8 @@
   "scripts": {
     "verify": "node tools/verify.mjs",
     "test": "node tools/verify.mjs --tests-only",
+    "icons": "node tools/generate-icons.mjs",
+    "icons:check": "node tools/generate-icons.mjs --check",
     "package": "node tools/package.mjs",
     "release:prepare": "node tools/release-notes.mjs"
   }

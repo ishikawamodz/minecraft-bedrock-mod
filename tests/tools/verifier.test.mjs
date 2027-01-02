@@ -2340,6 +2340,17 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
       const derivedLang = zipEntries.get("texts/en_US.lang").toString("utf8");
       assert.match(derivedLang, /^pack\.name=Gallium Visuals RP v1\.3\.0$/m);
       assert.match(derivedLang, /Global Resources/);
+
+      const derivedIcon = zipEntries.get("pack_icon.png");
+      const liveRpIcon = fs.readFileSync(path.join(livePacksDir, "gallium/rp/pack_icon.png"));
+      assert.ok(Buffer.isBuffer(derivedIcon) && derivedIcon.length > 0, "pack_icon.png must be present");
+      assert.equal(derivedIcon.readUInt32BE(16), 128);
+      assert.equal(derivedIcon.readUInt32BE(20), 128);
+      assert.equal(
+        derivedIcon.equals(liveRpIcon),
+        false,
+        "gallium-visuals-v1.3.0.mcpack must use its distinct Violet-Cyan split-border pack_icon.png",
+      );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
