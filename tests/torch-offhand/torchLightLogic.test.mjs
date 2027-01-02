@@ -14,16 +14,21 @@ import {
   PendingCleanupQueue,
   SELF_HEAL_INTERVAL_TICKS,
   attemptLightBlockCleanup,
+  buildOffhandReplaceItemCommand,
   buildPersistedLightCoords,
   clampYToRange,
   classifyGetBlockError,
   deserializeLightCoords,
   getItemLightLevel,
+  hasProtectedMetadata,
   isCoordWithinHeightRange,
   isLightBlockTypeId,
   isSpectatorMode,
+  isValidEquippableItemId,
+  isValidOffhandSwapAmount,
   lightBlockIdForLevel,
   resolveHeldLightLevel,
+  resolveInclusiveBlockYBounds,
   serializeLightCoords,
   serializePersistedLightCoords,
   shouldRetainPendingCleanup,
@@ -32,19 +37,20 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TORCH_BP_DIR = path.resolve(__dirname, "../../packs/torch-offhand/bp");
 
-describe("torch-offhand torchLightLogic (v1.2.0 pure Mainhand & Offhand dynamic lighting)", () => {
-  it("exports locked constants and all 39 verified Bedrock 26.70 light item IDs with zero dead sneak-equip code", () => {
+describe("torch-offhand torchLightLogic (v1.3.0 sneak+hit/break offhand auto-equip + Deep Freeze dynamic lighting)", () => {
+  it("exports locked constants, manifest v1.3.0 / [1, 26, 70], and all 40 verified Bedrock 26.70 Deep Freeze light items", () => {
     assert.equal(POLL_INTERVAL_TICKS, 2);
     assert.equal(SELF_HEAL_INTERVAL_TICKS, 40);
     assert.equal(PERSIST_INTERVAL_TICKS, 20);
     assert.equal(MAX_PERSISTED_COORDS, 256);
     assert.equal(ACTIVE_LIGHTS_PROPERTY, "ishito:active_lights");
 
-    assert.equal(Object.keys(LIGHT_LEVELS).length, 39);
+    assert.equal(Object.keys(LIGHT_LEVELS).length, 40);
 
-    // Fixed IDs present
+    // Fixed & Deep Freeze 26.70 IDs present
     assert.equal(getItemLightLevel("minecraft:pearlescent_froglight"), 15);
     assert.equal(getItemLightLevel("minecraft:lit_pumpkin"), 15);
+    assert.equal(getItemLightLevel("minecraft:ice_crystal"), 4);
 
     // Dead IDs absent
     assert.equal(getItemLightLevel("minecraft:pear_froglight"), 0);
@@ -68,22 +74,98 @@ describe("torch-offhand torchLightLogic (v1.2.0 pure Mainhand & Offhand dynamic 
     assert.equal(getItemLightLevel("toString"), 0);
     assert.equal(getItemLightLevel(undefined), 0);
 
-    // Verify zero leftover sneak-equip dead code in controller/logic
-    const controllerSrc = fs.readFileSync(
-      path.join(TORCH_BP_DIR, "scripts/runtime/torchOffhandController.js"),
-      "utf8",
+    // Verify v1.3.0 manifest contract
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(TORCH_BP_DIR, "manifest.json"), "utf8"),
     );
-    for (const deadToken of [
-      "scheduleOffhandEquip",
-      "hasProtectedMetadata",
-      "lastEquipAttemptTick",
-      "replaceitem",
-      "entityHitBlock",
-      "playerBreakBlock",
-      "isValidEquippableItemId",
-    ]) {
-      assert.equal(controllerSrc.includes(deadToken), false, `controller must not contain ${deadToken}`);
-    }
+    assert.deepEqual(manifest.header.version, [1, 3, 0]);
+    assert.deepEqual(manifest.header.min_engine_version, [1, 26, 70]);
+    assert.deepEqual(manifest.modules[0].version, [1, 3, 0]);
+    assert.equal(manifest.dependencies[0].module_name, "@minecraft/server");
+    assert.equal(manifest.dependencies[0].version, "2.12.0");
+  });
+
+  it("validates equippable light IDs, protected metadata, stack amounts, and replaceitem commands strictly", () => {
+    assert.equal(isValidEquippableItemId("minecraft:torch"), true);
+    assert.equal(isValidEquippableItemId("minecraft:ice_crystal"), true);
+    assert.equal(isValidEquippableItemId("minecraft:copper_lantern"), true);
+    assert.equal(isValidEquippableItemId("minecraft:diamond_pickaxe"), false);
+    assert.equal(isValidEquippableItemId("minecraft:torch 1; say hi"), false);
+    assert.equal(isValidEquippableItemId("custom:torch"), false);
+    assert.equal(isValidEquippableItemId(null), false);
+
+    // Plain stack has no protected metadata
+    const plainStack = {
+      typeId: "minecraft:torch",
+      amount: 16,
+      maxAmount: 64,
+      nameTag: undefined,
+      keepOnDeath: false,
+      lockMode: "none",
+      getLore: () => [],
+      getDynamicPropertyIds: () => [],
+      getCanPlaceOn: () => [],
+      getCanDestroy: () => [],
+      getComponent: () => undefined,
+    };
+    assert.equal(hasProtectedMetadata(plainStack), false);
+    assert.equal(isValidOffhandSwapAmount(plainStack), true);
+
+    // Each protected metadata signal blocks swap
+    assert.equal(hasProtectedMetadata({ ...plainStack, nameTag: "Lucky Torch" }), true);
+    assert.equal(hasProtectedMetadata({ ...plainStack, keepOnDeath: true }), true);
+    assert.equal(hasProtectedMetadata({ ...plainStack, lockMode: "slot" }), true);
+    assert.equal(hasProtectedMetadata({ ...plainStack, lockMode: "inventory" }), true);
+    assert.equal(hasProtectedMetadata({ ...plainStack, getLore: () => ["Quest item"] }), true);
+    assert.equal(hasProtectedMetadata({ ...plainStack, getDynamicPropertyIds: () => ["custom:id"] }), true);
+    assert.equal(hasProtectedMetadata({ ...plainStack, getCanPlaceOn: () => ["minecraft:stone"] }), true);
+    assert.equal(hasProtectedMetadata({ ...plainStack, getCanDestroy: () => ["minecraft:stone"] }), true);
+    assert.equal(
+      hasProtectedMetadata({
+        ...plainStack,
+        getComponent: (id) =>
+          id === "minecraft:enchantable" ? { getEnchantments: () => [{ type: "unbreaking", level: 1 }] } : undefined,
+      }),
+      true,
+    );
+    // Throwing metadata readers fail closed
+    assert.equal(
+      hasProtectedMetadata({
+        ...plainStack,
+        getLore: () => {
+          throw new Error("boom");
+        },
+      }),
+      true,
+    );
+    assert.equal(hasProtectedMetadata(null), true);
+
+    // Non-enchantable throwing getComponent is treated as no enchantments
+    assert.equal(
+      hasProtectedMetadata({
+        ...plainStack,
+        getComponent: () => {
+          throw new Error("not enchantable");
+        },
+      }),
+      false,
+    );
+
+    // Amount validation & maxAmount cap
+    assert.equal(isValidOffhandSwapAmount({ amount: 1, maxAmount: 1 }), true);
+    assert.equal(isValidOffhandSwapAmount({ amount: 2, maxAmount: 1 }), false);
+    assert.equal(isValidOffhandSwapAmount({ amount: 0, maxAmount: 64 }), false);
+    assert.equal(isValidOffhandSwapAmount({ amount: 65, maxAmount: 64 }), false);
+    assert.equal(isValidOffhandSwapAmount({ amount: 1.5, maxAmount: 64 }), false);
+
+    // Command builder
+    assert.equal(
+      buildOffhandReplaceItemCommand("minecraft:ice_crystal", 12),
+      "replaceitem entity @s slot.weapon.offhand 0 keep minecraft:ice_crystal 12",
+    );
+    assert.equal(buildOffhandReplaceItemCommand("minecraft:stone", 1), null);
+    assert.equal(buildOffhandReplaceItemCommand("minecraft:torch", 0), null);
+    assert.equal(buildOffhandReplaceItemCommand("minecraft:torch", 65), null);
   });
 
   it("maps light levels to flattened light_block IDs and recognizes light_block_0..15 + legacy light_block", () => {
@@ -236,8 +318,18 @@ describe("torch-offhand torchLightLogic (v1.2.0 pure Mainhand & Offhand dynamic 
     assert.equal(shouldRetainPendingCleanup(CLEANUP_OUTCOME.NOT_LIGHT), false);
 
     assert.equal(isCoordWithinHeightRange(64, { min: -64, max: 320 }), true);
+    assert.equal(isCoordWithinHeightRange(-64, { min: -64, max: 320 }), true);
+    assert.equal(isCoordWithinHeightRange(319, { min: -64, max: 320 }), true);
+    assert.equal(isCoordWithinHeightRange(320, { min: -64, max: 320 }), false);
     assert.equal(isCoordWithinHeightRange(-65, { min: -64, max: 320 }), false);
     assert.equal(isCoordWithinHeightRange(321, { min: -64, max: 320 }), false);
+    assert.equal(isCoordWithinHeightRange(127, { min: 0, max: 128 }), true);
+    assert.equal(isCoordWithinHeightRange(128, { min: 0, max: 128 }), false);
+
+    assert.deepEqual(resolveInclusiveBlockYBounds({ min: -64, max: 320 }), { min: -64, max: 319 });
+    assert.deepEqual(resolveInclusiveBlockYBounds({ min: 0, max: 128 }), { min: 0, max: 127 });
+    assert.deepEqual(resolveInclusiveBlockYBounds({ min: 0, max: 256 }), { min: 0, max: 255 });
+    assert.deepEqual(resolveInclusiveBlockYBounds(null), { min: -64, max: 319 });
 
     const coord = { dimId: "minecraft:overworld", x: 10, y: 64, z: 20 };
 

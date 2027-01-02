@@ -1,0 +1,565 @@
+import assert from "node:assert/strict";
+import module from "node:module";
+import { describe, it } from "node:test";
+import {
+  ACTIVE_LIGHTS_PROPERTY,
+  PERSIST_INTERVAL_TICKS,
+  POLL_INTERVAL_TICKS,
+  SELF_HEAL_INTERVAL_TICKS,
+} from "../../packs/torch-offhand/bp/scripts/core/torchLightLogic.js";
+
+const EquipmentSlot = {
+  Mainhand: "Mainhand",
+  Offhand: "Offhand",
+};
+
+globalThis.__TORCH_OFFHAND_MOCK_SERVER__ = {
+  EquipmentSlot,
+  system: {},
+  world: {},
+};
+
+module.registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "@minecraft/server") {
+      return { url: "mock:@minecraft/server-torch-offhand", shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url === "mock:@minecraft/server-torch-offhand") {
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: `
+          const mock = globalThis.__TORCH_OFFHAND_MOCK_SERVER__;
+          export const EquipmentSlot = mock.EquipmentSlot;
+          export const system = mock.system;
+          export const world = mock.world;
+        `,
+      };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const { createTorchOffhandController } = await import(
+  "../../packs/torch-offhand/bp/scripts/runtime/torchOffhandController.js"
+);
+
+function makeItem(typeId, amount = 16, extra = {}) {
+  return {
+    typeId,
+    amount,
+    maxAmount: extra.maxAmount ?? 64,
+    nameTag: extra.nameTag,
+    keepOnDeath: extra.keepOnDeath ?? false,
+    lockMode: extra.lockMode ?? "none",
+    getLore: extra.getLore ?? (() => []),
+    getDynamicPropertyIds: extra.getDynamicPropertyIds ?? (() => []),
+    getCanPlaceOn: extra.getCanPlaceOn ?? (() => []),
+    getCanDestroy: extra.getCanDestroy ?? (() => []),
+    getComponent: extra.getComponent ?? (() => undefined),
+  };
+}
+
+function createHarness(opts = {}) {
+  let currentTick = opts.startTick ?? 100;
+  let nextRunId = 1;
+  const intervals = new Map();
+  const pendingRuns = [];
+  const dynamicProps = new Map();
+  if (opts.initialPersisted !== undefined) {
+    dynamicProps.set(ACTIVE_LIGHTS_PROPERTY, opts.initialPersisted);
+  }
+
+  const events = {
+    entityHitBlock: [],
+    playerBreakBlock: [],
+    playerLeave: [],
+    entityDie: [],
+    playerDimensionChange: [],
+    playerSpawn: [],
+    playerGameModeChange: [],
+  };
+
+  const makeSignal = (name) => ({
+    subscribe(fn) {
+      events[name].push(fn);
+      return fn;
+    },
+  });
+
+  const blocks = new Map();
+  const blockQueries = [];
+  const unloadedKeys = new Set();
+
+  function coordKey(dimId, x, y, z) {
+    return `${dimId}|${x}|${y}|${z}`;
+  }
+
+  function makeDimension(dimId, heightRange) {
+    return {
+      id: dimId,
+      heightRange,
+      getBlock({ x, y, z }) {
+        blockQueries.push({ dimId, x, y, z });
+        if (y < heightRange.min || y >= heightRange.max) {
+          const err = new Error(`Out of world boundaries: ${y}`);
+          err.name = "LocationOutOfWorldBoundariesError";
+          throw err;
+        }
+        const key = coordKey(dimId, x, y, z);
+        if (unloadedKeys.has(key)) {
+          const err = new Error("Chunk unloaded");
+          err.name = "LocationInUnloadedChunkError";
+          throw err;
+        }
+        let typeId = blocks.get(key) ?? "minecraft:air";
+        return {
+          isValid: true,
+          get typeId() {
+            return typeId;
+          },
+          get isAir() {
+            return typeId === "minecraft:air";
+          },
+          setType(next) {
+            if (unloadedKeys.has(key)) {
+              const err = new Error("Chunk unloaded during setType");
+              err.name = "LocationInUnloadedChunkError";
+              throw err;
+            }
+            typeId = next;
+            blocks.set(key, next);
+          },
+        };
+      },
+    };
+  }
+
+  const dimensions = new Map([
+    ["minecraft:overworld", makeDimension("minecraft:overworld", { min: -64, max: 320 })],
+    ["minecraft:nether", makeDimension("minecraft:nether", { min: 0, max: 128 })],
+    ["minecraft:the_end", makeDimension("minecraft:the_end", { min: 0, max: 256 })],
+  ]);
+
+  const players = [];
+
+  function addPlayer(pOpts = {}) {
+    const slots = {
+      [EquipmentSlot.Mainhand]: pOpts.mainhand,
+      [EquipmentSlot.Offhand]: pOpts.offhand,
+    };
+    let gameMode = pOpts.gameMode ?? "Survival";
+    let healthValue = pOpts.health ?? 20;
+    const commands = [];
+    const dimId = pOpts.dimId ?? "minecraft:overworld";
+
+    const player = {
+      id: pOpts.id ?? `p${players.length + 1}`,
+      typeId: "minecraft:player",
+      isValid: true,
+      isSneaking: pOpts.isSneaking ?? false,
+      dimension: dimensions.get(dimId),
+      location: { ...(pOpts.location ?? { x: 0, y: 64, z: 0 }) },
+      getHeadLocation() {
+        return { x: this.location.x, y: this.location.y + 1.62, z: this.location.z };
+      },
+      getGameMode() {
+        return gameMode;
+      },
+      setGameMode(next) {
+        gameMode = next;
+      },
+      setHealth(val) {
+        healthValue = val;
+      },
+      commands,
+      getComponent(id) {
+        if (id === "minecraft:equippable") {
+          return {
+            getEquipment(slot) {
+              return slots[slot];
+            },
+            setEquipment(slot, item) {
+              slots[slot] = item;
+            },
+          };
+        }
+        if (id === "minecraft:health") {
+          return { currentValue: healthValue };
+        }
+        return undefined;
+      },
+      runCommand(cmd) {
+        commands.push(cmd);
+        if (pOpts.onRunCommand) {
+          return pOpts.onRunCommand(cmd, slots);
+        }
+        const match = cmd.match(
+          /^replaceitem entity @s slot\.weapon\.offhand 0 keep (minecraft:[a-z0-9_]+) (\d+)$/,
+        );
+        if (!match || slots[EquipmentSlot.Offhand] !== undefined) {
+          return { successCount: 0 };
+        }
+        slots[EquipmentSlot.Offhand] = makeItem(match[1], Number(match[2]));
+        return { successCount: 1 };
+      },
+    };
+    players.push(player);
+    return player;
+  }
+
+  const world = {
+    getAllPlayers: () => players,
+    getDimension: (dimId) => {
+      const dim = dimensions.get(dimId);
+      if (!dim) {
+        throw new Error(`Unknown dim: ${dimId}`);
+      }
+      return dim;
+    },
+    getDynamicProperty: (k) => dynamicProps.get(k),
+    setDynamicProperty: (k, v) => {
+      if (v === undefined) {
+        dynamicProps.delete(k);
+      } else {
+        dynamicProps.set(k, v);
+      }
+    },
+    afterEvents: {
+      entityHitBlock: makeSignal("entityHitBlock"),
+      playerBreakBlock: makeSignal("playerBreakBlock"),
+      playerLeave: makeSignal("playerLeave"),
+      entityDie: makeSignal("entityDie"),
+      playerDimensionChange: makeSignal("playerDimensionChange"),
+      playerSpawn: makeSignal("playerSpawn"),
+      playerGameModeChange: makeSignal("playerGameModeChange"),
+    },
+  };
+
+  const system = {
+    get currentTick() {
+      return currentTick;
+    },
+    run(fn) {
+      pendingRuns.push(fn);
+      return nextRunId++;
+    },
+    runInterval(fn, ticks) {
+      const id = nextRunId++;
+      intervals.set(id, { fn, ticks });
+      return id;
+    },
+    clearRun(id) {
+      intervals.delete(id);
+    },
+  };
+
+  const controller = createTorchOffhandController({ world, system, EquipmentSlot });
+
+  return {
+    controller,
+    world,
+    system,
+    events,
+    intervals,
+    pendingRuns,
+    blocks,
+    blockQueries,
+    unloadedKeys,
+    dynamicProps,
+    dimensions,
+    players,
+    addPlayer,
+    coordKey,
+    setTick(t) {
+      currentTick = t;
+    },
+    advanceTick(delta = 1) {
+      currentTick += delta;
+    },
+    flushRuns() {
+      while (pendingRuns.length > 0) {
+        const fn = pendingRuns.shift();
+        fn();
+      }
+    },
+    runPoll() {
+      for (const entry of intervals.values()) {
+        if (entry.ticks === POLL_INTERVAL_TICKS) {
+          entry.fn();
+        }
+      }
+    },
+    runPersist() {
+      for (const entry of intervals.values()) {
+        if (entry.ticks === PERSIST_INTERVAL_TICKS) {
+          entry.fn();
+        }
+      }
+    },
+    runRetry() {
+      for (const entry of intervals.values()) {
+        if (entry.ticks === SELF_HEAL_INTERVAL_TICKS) {
+          entry.fn();
+        }
+      }
+    },
+    emit(name, payload) {
+      for (const fn of events[name]) {
+        fn(payload);
+      }
+    },
+  };
+}
+
+describe("torch-offhand runtime controller (v1.3.0)", () => {
+  it("equips light items (including Deep Freeze ice_crystal) to offhand on sneak + hit/break block and lights dynamically", () => {
+    const h = createHarness();
+    const p = h.addPlayer({
+      isSneaking: true,
+      mainhand: makeItem("minecraft:ice_crystal", 12),
+    });
+    h.emit("playerSpawn", { player: p, initialSpawn: true });
+
+    // Trigger sneak + entityHitBlock
+    h.emit("entityHitBlock", { damagingEntity: p });
+    assert.equal(h.pendingRuns.length, 1);
+    h.flushRuns();
+
+    const equip = p.getComponent("minecraft:equippable");
+    assert.equal(p.commands.length, 1);
+    assert.equal(
+      p.commands[0],
+      "replaceitem entity @s slot.weapon.offhand 0 keep minecraft:ice_crystal 12",
+    );
+    assert.equal(equip.getEquipment(EquipmentSlot.Mainhand), undefined);
+    assert.equal(equip.getEquipment(EquipmentSlot.Offhand)?.typeId, "minecraft:ice_crystal");
+    assert.equal(equip.getEquipment(EquipmentSlot.Offhand)?.amount, 12);
+
+    // Poll dynamic light -> light_block_4 at head (0, 65, 0)
+    h.runPoll();
+    assert.equal(h.blocks.get(h.coordKey("minecraft:overworld", 0, 65, 0)), "minecraft:light_block_4");
+  });
+
+  it("deduplicates same-tick entityHitBlock + playerBreakBlock and supports playerBreakBlock standalone", () => {
+    const h = createHarness();
+    const p = h.addPlayer({
+      isSneaking: true,
+      mainhand: makeItem("minecraft:torch", 32),
+    });
+    h.emit("playerSpawn", { player: p, initialSpawn: true });
+
+    // Both events fire on the same tick -> only ONE deferred run scheduled
+    h.emit("entityHitBlock", { damagingEntity: p });
+    h.emit("playerBreakBlock", { player: p });
+    assert.equal(h.pendingRuns.length, 1);
+    h.flushRuns();
+    assert.equal(p.commands.length, 1);
+    assert.equal(
+      p.getComponent("minecraft:equippable").getEquipment(EquipmentSlot.Offhand)?.typeId,
+      "minecraft:torch",
+    );
+
+    // On a later tick with cleared offhand, playerBreakBlock alone equips
+    h.advanceTick(1);
+    const equip = p.getComponent("minecraft:equippable");
+    equip.setEquipment(EquipmentSlot.Offhand, undefined);
+    equip.setEquipment(EquipmentSlot.Mainhand, makeItem("minecraft:copper_lantern", 4));
+    h.emit("playerBreakBlock", { player: p });
+    assert.equal(h.pendingRuns.length, 1);
+    h.flushRuns();
+    assert.equal(equip.getEquipment(EquipmentSlot.Offhand)?.typeId, "minecraft:copper_lantern");
+    assert.equal(equip.getEquipment(EquipmentSlot.Mainhand), undefined);
+  });
+
+  it("enforces double-locked sneak, empty offhand, protected metadata, non-Spectator, and command-failure guards", () => {
+    const h = createHarness();
+
+    // 1. Not sneaking -> ignored
+    const p1 = h.addPlayer({ isSneaking: false, mainhand: makeItem("minecraft:torch", 8) });
+    h.emit("entityHitBlock", { damagingEntity: p1 });
+    assert.equal(h.pendingRuns.length, 0);
+
+    // 2. Releases sneak before deferred system.run -> aborted
+    p1.isSneaking = true;
+    h.emit("entityHitBlock", { damagingEntity: p1 });
+    assert.equal(h.pendingRuns.length, 1);
+    p1.isSneaking = false;
+    h.flushRuns();
+    assert.equal(p1.commands.length, 0);
+    assert.equal(p1.getComponent("minecraft:equippable").getEquipment(EquipmentSlot.Mainhand)?.typeId, "minecraft:torch");
+
+    // 3. Occupied offhand -> never overwritten
+    h.advanceTick(1);
+    p1.isSneaking = true;
+    p1.getComponent("minecraft:equippable").setEquipment(EquipmentSlot.Offhand, makeItem("minecraft:shield", 1));
+    h.emit("entityHitBlock", { damagingEntity: p1 });
+    assert.equal(h.pendingRuns.length, 0);
+    assert.equal(p1.getComponent("minecraft:equippable").getEquipment(EquipmentSlot.Offhand)?.typeId, "minecraft:shield");
+
+    // 4. Protected metadata (renamed / keepOnDeath / lockMode) -> aborted, mainhand intact
+    h.advanceTick(1);
+    p1.getComponent("minecraft:equippable").setEquipment(EquipmentSlot.Offhand, undefined);
+    p1.getComponent("minecraft:equippable").setEquipment(
+      EquipmentSlot.Mainhand,
+      makeItem("minecraft:torch", 8, { nameTag: "Custom Torch" }),
+    );
+    h.emit("entityHitBlock", { damagingEntity: p1 });
+    h.flushRuns();
+    assert.equal(p1.commands.length, 0);
+    assert.equal(p1.getComponent("minecraft:equippable").getEquipment(EquipmentSlot.Mainhand)?.nameTag, "Custom Torch");
+
+    // 5. Failed replaceitem (successCount: 0) -> mainhand remains intact (zero item loss)
+    const pFail = h.addPlayer({
+      id: "pFail",
+      isSneaking: true,
+      mainhand: makeItem("minecraft:lantern", 5),
+      onRunCommand: () => ({ successCount: 0 }),
+    });
+    h.emit("playerBreakBlock", { player: pFail });
+    h.flushRuns();
+    assert.equal(pFail.commands.length, 1);
+    assert.equal(pFail.getComponent("minecraft:equippable").getEquipment(EquipmentSlot.Mainhand)?.amount, 5);
+    assert.equal(pFail.getComponent("minecraft:equippable").getEquipment(EquipmentSlot.Offhand), undefined);
+
+    // 6. Spectator player -> blocked from equipping
+    const pSpec = h.addPlayer({
+      id: "pSpec",
+      isSneaking: true,
+      gameMode: "Spectator",
+      mainhand: makeItem("minecraft:torch", 10),
+    });
+    h.emit("entityHitBlock", { damagingEntity: pSpec });
+    assert.equal(h.pendingRuns.length, 0);
+  });
+
+  it("clamps Bedrock half-open heightRange [min, max) to [min, max - 1] above Overworld build limit and Nether roof", () => {
+    const h = createHarness();
+    const pOverworld = h.addPlayer({
+      id: "pSky",
+      dimId: "minecraft:overworld",
+      location: { x: 4, y: 325, z: -2 },
+      offhand: makeItem("minecraft:torch", 1),
+    });
+    const pNether = h.addPlayer({
+      id: "pRoof",
+      dimId: "minecraft:nether",
+      location: { x: 1, y: 128, z: 1 },
+      offhand: makeItem("minecraft:soul_lantern", 1),
+    });
+
+    h.emit("playerSpawn", { player: pOverworld, initialSpawn: true });
+    h.runPoll();
+
+    // Must never query y === 320 in Overworld or y === 128 in Nether
+    assert.equal(
+      h.blockQueries.some((q) => q.dimId === "minecraft:overworld" && q.y >= 320),
+      false,
+      "Overworld queries must stay <= 319",
+    );
+    assert.equal(
+      h.blockQueries.some((q) => q.dimId === "minecraft:nether" && q.y >= 128),
+      false,
+      "Nether queries must stay <= 127",
+    );
+
+    assert.equal(h.blocks.get(h.coordKey("minecraft:overworld", 4, 319, -2)), "minecraft:light_block_14");
+    assert.equal(h.blocks.get(h.coordKey("minecraft:nether", 1, 127, 1)), "minecraft:light_block_10");
+  });
+
+  it("sleeps intervals at 0 players, wakes on playerSpawn, and persists/retries unloaded-chunk cleanups", () => {
+    const orphanCoord = { dimId: "minecraft:overworld", x: 500, y: 70, z: 500 };
+    const h = createHarness({
+      initialPersisted: JSON.stringify([orphanCoord]),
+    });
+
+    // Mark orphan chunk unloaded before startup? Already seeded on construction;
+    // since chunk was loaded and air at startup, it was dropped cleanly.
+    // Now verify 0-player sleep at startup:
+    assert.equal(h.controller.isRunning(), false);
+    assert.equal(h.intervals.size, 0);
+
+    // Player joins -> wakes intervals
+    const p = h.addPlayer({
+      id: "p1",
+      location: { x: 10, y: 64, z: 10 },
+      mainhand: makeItem("minecraft:lantern", 1),
+    });
+    h.emit("playerSpawn", { player: p, initialSpawn: true });
+    assert.equal(h.controller.isRunning(), true);
+    assert.equal(h.intervals.size, 3);
+
+    // Place light at (10, 65, 10)
+    h.runPoll();
+    const keyA = h.coordKey("minecraft:overworld", 10, 65, 10);
+    assert.equal(h.blocks.get(keyA), "minecraft:light_block_15");
+
+    // Unload chunk at (10, 65, 10), then player leaves -> queued in pendingCleanups & persisted
+    h.unloadedKeys.add(keyA);
+    h.players.length = 0;
+    h.emit("playerLeave", { playerId: "p1" });
+    h.flushRuns();
+
+    // Intervals sleep cleanly at 0 players, while unloaded coord stays queued & persisted
+    assert.equal(h.controller.isRunning(), false);
+    assert.equal(h.intervals.size, 0);
+    assert.equal(h.controller.pendingCleanups.size, 1);
+    assert.deepEqual(JSON.parse(h.dynamicProps.get(ACTIVE_LIGHTS_PROPERTY)), [
+      { dimId: "minecraft:overworld", x: 10, y: 65, z: 10 },
+    ]);
+
+    // Chunk reloads and a player spawns -> immediate retry clears the ghost light
+    h.unloadedKeys.delete(keyA);
+    const p2 = h.addPlayer({ id: "p2", location: { x: 12, y: 64, z: 12 } });
+    h.emit("playerSpawn", { player: p2, initialSpawn: true });
+    assert.equal(h.controller.isRunning(), true);
+    assert.equal(h.controller.pendingCleanups.size, 0);
+    assert.equal(h.blocks.get(keyA), "minecraft:air");
+  });
+
+  it("handles multiplayer overlap, lifecycle clears (entityDie/dimension/gamemode), and ignores non-player entityHitBlock", () => {
+    const h = createHarness();
+    const p1 = h.addPlayer({
+      id: "p1",
+      location: { x: 2, y: 64, z: 2 },
+      mainhand: makeItem("minecraft:torch", 8),
+    });
+    const p2 = h.addPlayer({
+      id: "p2",
+      location: { x: 2, y: 64, z: 2 },
+      offhand: makeItem("minecraft:lantern", 1),
+    });
+    h.emit("playerSpawn", { player: p1, initialSpawn: true });
+
+    // Non-player entityHitBlock is safely ignored
+    h.emit("entityHitBlock", { damagingEntity: { isValid: true, typeId: "minecraft:zombie" } });
+    assert.equal(h.pendingRuns.length, 0);
+
+    // Shared cell keeps brighter level (15)
+    h.runPoll();
+    const sharedKey = h.coordKey("minecraft:overworld", 2, 65, 2);
+    assert.equal(h.blocks.get(sharedKey), "minecraft:light_block_15");
+
+    // p2 dies -> cell downgrades to p1's torch (14) instead of clearing
+    p2.setHealth(0);
+    h.emit("entityDie", { deadEntity: p2 });
+    assert.equal(h.blocks.get(sharedKey), "minecraft:light_block_14");
+
+    // p1 switches to Spectator -> cell clears back to air
+    p1.setGameMode("Spectator");
+    h.emit("playerGameModeChange", { player: p1, toGameMode: "Spectator" });
+    assert.equal(h.blocks.get(sharedKey), "minecraft:air");
+
+    // Restore Survival, re-light, then change dimension -> clears immediately
+    p1.setGameMode("Survival");
+    h.emit("playerGameModeChange", { player: p1, toGameMode: "Survival" });
+    h.runPoll();
+    assert.equal(h.blocks.get(sharedKey), "minecraft:light_block_14");
+
+    h.emit("playerDimensionChange", { player: p1 });
+    assert.equal(h.blocks.get(sharedKey), "minecraft:air");
+  });
+});

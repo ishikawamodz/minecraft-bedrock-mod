@@ -171,8 +171,8 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("torch-offhand").bp, {
       uuid: "3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a",
-      version: [1, 2, 3],
-      versionString: "1.2.3",
+      version: [1, 3, 0],
+      versionString: "1.3.0",
     });
     assert.equal(bySlug.get("torch-offhand").rp, null);
 
@@ -199,7 +199,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "java-saturation-v1.1.5.mcaddon",
       "no-grief-creeper-v1.1.2.mcpack",
       "spawn-protection-v1.3.0.mcaddon",
-      "torch-offhand-v1.2.3.mcpack",
+      "torch-offhand-v1.3.0.mcpack",
       "world-border-v1.1.0.mcaddon",
     ]);
   });
@@ -464,7 +464,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       fs.unlinkSync(path.join(distDir, "heartbar-bp.mcpack"));
 
       // Missing-artifact error path: delete 1 expected versioned archive and ensure clear error
-      fs.unlinkSync(path.join(distDir, "torch-offhand-v1.2.3.mcpack"));
+      fs.unlinkSync(path.join(distDir, "torch-offhand-v1.3.0.mcpack"));
       assert.throws(
         () =>
           generateReleaseArtifacts({
@@ -473,7 +473,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
             tag: "v1.1.0",
           }),
         (err) => {
-          assert.match(err.message, /torch-offhand-v1\.2\.3\.mcpack/);
+          assert.match(err.message, /torch-offhand-v1\.3\.0\.mcpack/);
           assert.match(err.message, /npm run verify|npm run package/);
           return true;
         },

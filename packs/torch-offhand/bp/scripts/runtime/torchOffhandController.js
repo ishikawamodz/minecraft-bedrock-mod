@@ -7,13 +7,18 @@ import {
   PendingCleanupQueue,
   SELF_HEAL_INTERVAL_TICKS,
   attemptLightBlockCleanup,
+  buildOffhandReplaceItemCommand,
   buildPersistedLightCoords,
   clampYToRange,
   deserializeLightCoords,
   getItemLightLevel,
+  hasProtectedMetadata,
   isLightBlockTypeId,
   isSpectatorMode,
+  isValidEquippableItemId,
+  isValidOffhandSwapAmount,
   lightBlockIdForLevel,
+  resolveInclusiveBlockYBounds,
   shouldRetainPendingCleanup,
 } from "../core/torchLightLogic.js";
 
@@ -33,13 +38,19 @@ function isReplaceableForLight(block) {
 }
 
 /**
- * Starts the pure Mainhand & Offhand Dynamic Light runtime controller. Safe to invoke from worldLoad.
+ * Creates and wires a Torch Offhand + Dynamic Light runtime controller against injected
+ * Bedrock APIs (defaults to `@minecraft/server`). Exported for deterministic Node runtime tests.
+ *
+ * @param {{
+ *   world?: any,
+ *   system?: any,
+ *   EquipmentSlot?: any
+ * }} [deps]
  */
-export function startTorchOffhandController() {
-  if (started) {
-    return;
-  }
-  started = true;
+export function createTorchOffhandController(deps = {}) {
+  const worldApi = deps.world ?? world;
+  const systemApi = deps.system ?? system;
+  const slotEnum = deps.EquipmentSlot ?? EquipmentSlot;
 
   const registry = new LightRegistry();
   const pendingCleanups = new PendingCleanupQueue();
@@ -49,12 +60,20 @@ export function startTorchOffhandController() {
   const heightRangeCache = new Map();
   /** @type {Map<string, { spectator: boolean, lastCheckTick: number }>} */
   const spectatorCache = new Map();
+  /** @type {Map<string, number>} */
+  const lastEquipAttemptTick = new Map();
 
   let dirty = false;
+  /** @type {number | null} */
+  let pollRunId = null;
+  /** @type {number | null} */
+  let persistRunId = null;
+  /** @type {number | null} */
+  let retryRunId = null;
 
   const worldIo = {
     getDimension(dimId) {
-      return world.getDimension(dimId);
+      return worldApi.getDimension(dimId);
     },
   };
 
@@ -73,9 +92,9 @@ export function startTorchOffhandController() {
     );
     try {
       if (prioritized.length === 0) {
-        world.setDynamicProperty(ACTIVE_LIGHTS_PROPERTY, undefined);
+        worldApi.setDynamicProperty(ACTIVE_LIGHTS_PROPERTY, undefined);
       } else {
-        world.setDynamicProperty(ACTIVE_LIGHTS_PROPERTY, JSON.stringify(prioritized));
+        worldApi.setDynamicProperty(ACTIVE_LIGHTS_PROPERTY, JSON.stringify(prioritized));
       }
       dirty = false;
     } catch {
@@ -98,7 +117,7 @@ export function startTorchOffhandController() {
       const block =
         existingBlock && existingBlock.isValid
           ? existingBlock
-          : world.getDimension(coord.dimId).getBlock({ x: coord.x, y: coord.y, z: coord.z });
+          : worldApi.getDimension(coord.dimId).getBlock({ x: coord.x, y: coord.y, z: coord.z });
       if (!isReplaceableForLight(block)) {
         return false;
       }
@@ -113,7 +132,7 @@ export function startTorchOffhandController() {
   }
 
   /**
-   * Attempts to clear a light block back to minecraft:air using strict Bedrock 2.0.0 error classification.
+   * Attempts to clear a light block back to minecraft:air using strict Bedrock error classification.
    *
    * @param {{ dimId: string, x: number, y: number, z: number }} coord
    * @returns {"cleared" | "not_light" | "out_of_bounds" | "retry_unloaded"}
@@ -165,21 +184,22 @@ export function startTorchOffhandController() {
     if (cached) {
       return cached;
     }
-    let min = FALLBACK_MIN_Y;
-    let max = FALLBACK_MAX_Y;
     try {
       const range = dim.heightRange;
-      if (range && Number.isFinite(range.min) && Number.isFinite(range.max)) {
-        min = range.min;
-        max = range.max;
-        const entry = { min, max };
+      if (
+        range &&
+        Number.isFinite(range.min) &&
+        Number.isFinite(range.max) &&
+        range.max > range.min
+      ) {
+        const entry = resolveInclusiveBlockYBounds(range, FALLBACK_MIN_Y, FALLBACK_MAX_Y);
         heightRangeCache.set(dimId, entry);
         return entry;
       }
     } catch {
       // Use fallback height range without caching transient errors
     }
-    return { min, max };
+    return { min: FALLBACK_MIN_Y, max: FALLBACK_MAX_Y };
   }
 
   function findReplaceableTargetCoord(player) {
@@ -247,8 +267,8 @@ export function startTorchOffhandController() {
     }
 
     // Near-zero idle fast path: check held items before reading gameMode, health, or blocks
-    const main = equip.getEquipment(EquipmentSlot.Mainhand);
-    const off = equip.getEquipment(EquipmentSlot.Offhand);
+    const main = equip.getEquipment(slotEnum.Mainhand);
+    const off = equip.getEquipment(slotEnum.Offhand);
     const rawLevel = Math.max(getItemLightLevel(main?.typeId), getItemLightLevel(off?.typeId));
     if (rawLevel === 0) {
       if (registry.hasHolder(player.id)) {
@@ -344,10 +364,157 @@ export function startTorchOffhandController() {
     lastHealCheckTick.set(player.id, tick);
   }
 
+  /**
+   * Double-locked sneak + hit/break block offhand auto-equip handler.
+   * Verifies sneak, empty offhand, valid glowing item, non-Spectator mode, and protected
+   * metadata both synchronously on event arrival and again inside the deferred `system.run`
+   * before running `replaceitem` and clearing Mainhand.
+   *
+   * @param {any} player
+   */
+  function scheduleOffhandEquip(player) {
+    if (!player || !player.isValid) {
+      return;
+    }
+    let sneaking = false;
+    try {
+      sneaking = player.isSneaking === true;
+    } catch {
+      return;
+    }
+    if (!sneaking) {
+      return;
+    }
+
+    const now = systemApi.currentTick;
+    if (isPlayerSpectatorCached(player, now)) {
+      return;
+    }
+    if (lastEquipAttemptTick.get(player.id) === now) {
+      return;
+    }
+    lastEquipAttemptTick.set(player.id, now);
+
+    const preEquip = player.getComponent("minecraft:equippable");
+    if (!preEquip || preEquip.getEquipment(slotEnum.Offhand) !== undefined) {
+      return;
+    }
+    const preHand = preEquip.getEquipment(slotEnum.Mainhand);
+    if (!preHand || !isValidEquippableItemId(preHand.typeId)) {
+      return;
+    }
+
+    systemApi.run(() => {
+      if (!player.isValid) {
+        return;
+      }
+      let stillSneaking = false;
+      try {
+        stillSneaking = player.isSneaking === true;
+      } catch {
+        return;
+      }
+      if (!stillSneaking) {
+        return;
+      }
+      if (isPlayerSpectatorCached(player, systemApi.currentTick)) {
+        return;
+      }
+
+      const equip = player.getComponent("minecraft:equippable");
+      if (!equip || equip.getEquipment(slotEnum.Offhand) !== undefined) {
+        return;
+      }
+
+      const hand = equip.getEquipment(slotEnum.Mainhand);
+      if (
+        !hand ||
+        !isValidEquippableItemId(hand.typeId) ||
+        !isValidOffhandSwapAmount(hand) ||
+        hasProtectedMetadata(hand)
+      ) {
+        return;
+      }
+
+      const cmd = buildOffhandReplaceItemCommand(hand.typeId, hand.amount);
+      if (!cmd) {
+        return;
+      }
+
+      try {
+        const res = player.runCommand(cmd);
+        if (res && res.successCount > 0) {
+          equip.setEquipment(slotEnum.Mainhand, undefined);
+        }
+      } catch {
+        // Leave mainhand intact if replaceitem fails
+      }
+    });
+  }
+
+  function stopLoopsIfEmpty() {
+    flushPersistedLights(false);
+    if (pollRunId !== null) {
+      systemApi.clearRun(pollRunId);
+      pollRunId = null;
+    }
+    if (persistRunId !== null) {
+      systemApi.clearRun(persistRunId);
+      persistRunId = null;
+    }
+    if (retryRunId !== null) {
+      systemApi.clearRun(retryRunId);
+      retryRunId = null;
+    }
+  }
+
+  function ensureLoopsRunning() {
+    if (pollRunId === null) {
+      pollRunId = systemApi.runInterval(() => {
+        const tick = systemApi.currentTick;
+        let players;
+        try {
+          players = worldApi.getAllPlayers();
+        } catch {
+          return;
+        }
+        if (players.length === 0) {
+          if (registry.holders.size === 0) {
+            stopLoopsIfEmpty();
+          }
+          return;
+        }
+        for (let i = 0; i < players.length; i++) {
+          const player = players[i];
+          if (!player || !player.isValid) {
+            continue;
+          }
+          try {
+            tickPlayer(player, tick);
+          } catch {
+            // Isolate per-player runtime errors
+          }
+        }
+      }, POLL_INTERVAL_TICKS);
+    }
+
+    if (persistRunId === null) {
+      persistRunId = systemApi.runInterval(() => {
+        flushPersistedLights(false);
+      }, PERSIST_INTERVAL_TICKS);
+    }
+
+    if (retryRunId === null) {
+      retryRunId = systemApi.runInterval(() => {
+        retryPendingCleanups();
+      }, SELF_HEAL_INTERVAL_TICKS);
+    }
+  }
+
   // Seed pendingCleanups from persisted ishito:active_lights on worldLoad and sweep immediately,
   // retaining any still-unloaded coordinates in pendingCleanups instead of discarding them.
   try {
-    const persisted = world.getDynamicProperty(ACTIVE_LIGHTS_PROPERTY);
+    const persisted = worldApi.getDynamicProperty(ACTIVE_LIGHTS_PROPERTY);
     const leftoverCoords = deserializeLightCoords(persisted);
     if (leftoverCoords.length > 0) {
       pendingCleanups.seed(leftoverCoords);
@@ -360,45 +527,52 @@ export function startTorchOffhandController() {
     // Ignore transient startup sweep errors
   }
 
-  // Main 2-tick polling loop
-  system.runInterval(() => {
-    const tick = system.currentTick;
-    let players;
-    try {
-      players = world.getAllPlayers();
-    } catch {
-      return;
-    }
-    for (const player of players) {
-      if (!player || !player.isValid) {
-        continue;
-      }
+  // Double-locked sneak + hit/break block offhand auto-equip triggers
+  if (worldApi.afterEvents.entityHitBlock?.subscribe) {
+    worldApi.afterEvents.entityHitBlock.subscribe((event) => {
       try {
-        tickPlayer(player, tick);
+        const p = event.damagingEntity;
+        if (p && p.isValid && p.typeId === "minecraft:player") {
+          scheduleOffhandEquip(p);
+        }
       } catch {
-        // Isolate per-player runtime errors
+        // Ignore transient entity errors
       }
-    }
-  }, POLL_INTERVAL_TICKS);
+    });
+  }
 
-  // 20-tick dirty persistence flush
-  system.runInterval(() => {
-    flushPersistedLights(false);
-  }, PERSIST_INTERVAL_TICKS);
-
-  // 40-tick unloaded-chunk cleanup retry (strictly no-op when pendingCleanups.size === 0)
-  system.runInterval(() => {
-    retryPendingCleanups();
-  }, SELF_HEAL_INTERVAL_TICKS);
+  if (worldApi.afterEvents.playerBreakBlock?.subscribe) {
+    worldApi.afterEvents.playerBreakBlock.subscribe((event) => {
+      try {
+        if (event.player && event.player.isValid) {
+          scheduleOffhandEquip(event.player);
+        }
+      } catch {
+        // Ignore transient player errors
+      }
+    });
+  }
 
   // Lifecycle cleanup hooks
-  world.afterEvents.playerLeave.subscribe((event) => {
+  worldApi.afterEvents.playerLeave.subscribe((event) => {
     spectatorCache.delete(event.playerId);
+    lastEquipAttemptTick.delete(event.playerId);
     clearPlayerLight(event.playerId);
     flushPersistedLights(false);
+    systemApi.run(() => {
+      let remaining = 0;
+      try {
+        remaining = worldApi.getAllPlayers().length;
+      } catch {
+        return;
+      }
+      if (remaining === 0) {
+        stopLoopsIfEmpty();
+      }
+    });
   });
 
-  world.afterEvents.entityDie.subscribe((event) => {
+  worldApi.afterEvents.entityDie.subscribe((event) => {
     try {
       const entity = event.deadEntity;
       if (entity && entity.typeId === "minecraft:player") {
@@ -410,7 +584,7 @@ export function startTorchOffhandController() {
     }
   });
 
-  world.afterEvents.playerDimensionChange.subscribe((event) => {
+  worldApi.afterEvents.playerDimensionChange.subscribe((event) => {
     try {
       if (event.player) {
         clearPlayerLight(event.player.id);
@@ -422,16 +596,20 @@ export function startTorchOffhandController() {
     flushPersistedLights(false);
   });
 
-  world.afterEvents.playerSpawn.subscribe(() => {
+  worldApi.afterEvents.playerSpawn.subscribe(() => {
+    ensureLoopsRunning();
     retryPendingCleanups();
   });
 
-  if (world.afterEvents.playerGameModeChange) {
-    world.afterEvents.playerGameModeChange.subscribe((event) => {
+  if (worldApi.afterEvents.playerGameModeChange?.subscribe) {
+    worldApi.afterEvents.playerGameModeChange.subscribe((event) => {
       try {
         if (event.player) {
           const spectator = isSpectatorMode(event.toGameMode);
-          spectatorCache.set(event.player.id, { spectator, lastCheckTick: system.currentTick });
+          spectatorCache.set(event.player.id, {
+            spectator,
+            lastCheckTick: systemApi.currentTick,
+          });
           if (spectator) {
             clearPlayerLight(event.player.id);
           }
@@ -441,4 +619,33 @@ export function startTorchOffhandController() {
       }
     });
   }
+
+  // Wake immediately on worldLoad if players are already present (e.g. /reload)
+  try {
+    if (worldApi.getAllPlayers().length > 0) {
+      ensureLoopsRunning();
+    }
+  } catch {
+    ensureLoopsRunning();
+  }
+
+  return {
+    registry,
+    pendingCleanups,
+    isRunning() {
+      return pollRunId !== null;
+    },
+    stop: stopLoopsIfEmpty,
+  };
+}
+
+/**
+ * Starts the Torch Offhand + Dynamic Light runtime controller. Safe to invoke from worldLoad.
+ */
+export function startTorchOffhandController() {
+  if (started) {
+    return;
+  }
+  started = true;
+  createTorchOffhandController();
 }
