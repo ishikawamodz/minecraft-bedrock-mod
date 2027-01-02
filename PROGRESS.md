@@ -43,6 +43,7 @@
 - [x] **M24 (`v1.4.9` Gallium `1.1.0` Client RenderDragon & Vibrant Visuals PBR FPS Wave) - Distance-gate `villager_v2` `controller.render.villager_v3_level` badge pass (`<= 24.0`, preserving base/masked & PBR), gate `copper_golem` `idle_controller` and 13 non-`.still` `motions.json` `look_at_target*` controllers (`< 40.0`, preserving all 43 `> 42` / `< 40` `.still` transitions and combat/interaction controllers), distance-gate all 29 non-player humanoid armor attachables (`controller.render.armor.v2`, `<= 32.0`, strictly exempting `minecraft:player` and `minecraft:armor_stand` with zero `*.player.json` overrides and skipping glint custom RC to preserve trims/PBR), and enforce all RenderDragon/attachable/ASCII/XRef invariants in `tests/gallium/galliumAssets.test.mjs`** (`perf/gallium-renderdragon-fps-wave`)
 - [x] **M25 (`v1.5.0` Gallium `1.2.0` Runtime Crowd Cap, Live Subsystem Toggles & Standalone Global Resources Pack) - Implement opt-in O(N) 16-bucket crowd cap (`/ga:crowd <0|70|40>`, `ishiga:crowd_cap`, default `0`, `+-2` hysteresis, exempting named/close/boss/ridden/leashed/player-hit mobs, instant un-cull on `0`), live subsystem toggles (`/ga:toggle <culling|items|xp|fog|...>`, `ishiga:sub_*`), and build-time derived standalone `gallium-visuals-v1.2.0.mcpack` Global Resources pure-RP build (`e6a4b8c2-91d3-4f7a-8b5e-2c1d9a4f6e80` / `5c8d2a1f-4e6b-4a9c-9d3e-7f1a2b5c8d90`, zero dependencies, excluded from BDS `world_resource_packs.json`, `release.yml` `< 12` guard)** (`feat/gallium-crowd-toggles-and-visuals-pack`)
 - [x] **M26 (`v1.5.1` Gallium `1.2.1` Close-Range Invisible Mob & Fade Fix + Spawn Protection `1.2.0` Working Buffs, Strict Builder Allowlist & Live `/sp:*` Admin Commands) - Eliminate Gallium `scripts.scale = 0` + Simple/Fancy `!q.is_on_screen` feedback deadlock across all 93 RP entities, enforce `> 8.0` close-range visibility floor, `v.ishiga_reach >= 0.85`, `>= 64.0` min draw distance, single-arrow (`<= 1` `->`) attachable Molang guard across all 55 attachables, `CLOSE = 6.0`, and expanded partial/farm block raycast pass-through; fix Spawn Protection buffs for Survival Operators & allowed builders, enforce strict Operator/`ishisp:allowed_builders` edit exemption, and add persisted `ishisp:config_v1` live config + `/sp:status`, `/sp:toggle`, `/sp:set`, `/sp:center`, `/sp:allow` commands** (`fix/gallium-invisible-mobs-and-spawn-protection-commands`)
+- [x] **Wave 5 - Unified Dark AMOLED `128x128` Pack Icons & Pure-Node Generator (`tools/generate-icons.mjs`) - Deterministic zero-dependency `node:zlib` + CRC-32 pixel-art icon generator regenerating all 17 `packs/*/*/pack_icon.png` files, build-time Violet-Cyan split-border `pack_icon.png` injection into `gallium-visuals-v1.3.0.mcpack` in `tools/package.mjs`, and deterministic PNG/generator/drift tests** (`feat/wave5-unified-pack-icons`)
 
 ---
 
@@ -104,8 +105,10 @@
 |   |-- torch-offhand/
 |   `-- world-border/
 `-- tools/
+    |-- generate-icons.mjs
     |-- verify.mjs
     |-- package.mjs
+    |-- patch-rp-culling.mjs
     |-- release-notes.mjs
     |-- checks/
     |   |-- manifests.mjs

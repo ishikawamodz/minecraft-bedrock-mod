@@ -11,6 +11,7 @@ import {
   readZipEntries,
   writeZipFile,
 } from "./lib/zip.mjs";
+import { GALLIUM_VISUALS_ICON_KEY, renderIconPng } from "./generate-icons.mjs";
 
 /**
  * Formats a paired BP+RP `.mcaddon` archive filename using the BP SemVer version.
@@ -127,6 +128,16 @@ export function buildGalliumVisualsLang(rpLangText, versionString) {
   }
   const normalized = out.join("\n").replace(/\n+$/, "");
   return `${normalized}\n`;
+}
+
+/**
+ * Generates the distinct Violet-Cyan split-border `128x128` RGBA `pack_icon.png`
+ * in memory for the derived standalone `gallium-visuals-vX.Y.Z.mcpack` Global Resources build.
+ *
+ * @returns {Buffer}
+ */
+export function buildGalliumVisualsIcon() {
+  return renderIconPng(GALLIUM_VISUALS_ICON_KEY);
 }
 
 /**
@@ -324,6 +335,9 @@ export function packagePacks(packsDir, distDir) {
               )
             : null;
 
+          const derivedIconBuf = buildGalliumVisualsIcon();
+          let replacedIcon = false;
+
           const visualsEntries = collectDirectoryEntries(rpDir, "").map((entry) => {
             if (entry.name === "manifest.json") {
               return { name: entry.name, data: derivedManifestBuf };
@@ -331,8 +345,15 @@ export function packagePacks(packsDir, distDir) {
             if (entry.name === "texts/en_US.lang" && derivedLangBuf) {
               return { name: entry.name, data: derivedLangBuf };
             }
+            if (entry.name === "pack_icon.png") {
+              replacedIcon = true;
+              return { name: entry.name, data: derivedIconBuf };
+            }
             return entry;
           });
+          if (!replacedIcon) {
+            visualsEntries.push({ name: "pack_icon.png", data: derivedIconBuf });
+          }
 
           const visualsOut = path.join(
             distDir,
