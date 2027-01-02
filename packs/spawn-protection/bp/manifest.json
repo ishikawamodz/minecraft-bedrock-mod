@@ -6,13 +6,13 @@
     "uuid": "81ad2f86-e04e-4c50-8e14-399d48144ab9",
     "version": [
       1,
-      2,
+      3,
       0
     ],
     "min_engine_version": [
       1,
-      21,
-      120
+      26,
+      70
     ]
   },
   "modules": [
@@ -24,7 +24,7 @@
       "entry": "scripts/main.js",
       "version": [
         1,
-        2,
+        3,
         0
       ]
     }
@@ -32,13 +32,17 @@
   "dependencies": [
     {
       "module_name": "@minecraft/server",
-      "version": "2.6.0"
+      "version": "2.12.0"
+    },
+    {
+      "module_name": "@minecraft/server-ui",
+      "version": "2.0.0"
     },
     {
       "uuid": "8c2ac0b2-aaff-4967-be8f-90746662df37",
       "version": [
         1,
-        2,
+        3,
         0
       ]
     }

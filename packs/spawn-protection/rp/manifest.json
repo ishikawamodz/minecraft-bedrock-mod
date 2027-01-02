@@ -6,13 +6,13 @@
     "uuid": "8c2ac0b2-aaff-4967-be8f-90746662df37",
     "version": [
       1,
-      2,
+      3,
       0
     ],
     "min_engine_version": [
       1,
-      21,
-      120
+      26,
+      70
     ]
   },
   "modules": [
@@ -22,7 +22,7 @@
       "uuid": "364e0edd-3b5e-443f-99ab-59edc73ca1c4",
       "version": [
         1,
-        2,
+        3,
         0
       ]
     }
@@ -41,7 +41,7 @@
       "uuid": "81ad2f86-e04e-4c50-8e14-399d48144ab9",
       "version": [
         1,
-        2,
+        3,
         0
       ]
     }

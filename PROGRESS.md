@@ -152,10 +152,10 @@
 | `packs/java-saturation/rp` | RP `resources` Module | `1.1.5` (`[1, 1, 5]`) | `d4a8c1e6-2f79-4b3a-8e5d-97c3b6f0a214` |
 | `packs/no-grief-creeper/bp` | BP Header | `1.1.2` (`[1, 1, 2]`) | `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` |
 | `packs/no-grief-creeper/bp` | BP `script` Module | `1.1.2` (`[1, 1, 2]`) | `8a4d7f1c-2b96-4e83-9d5a-6c1f8b2e47a0` |
-| `packs/spawn-protection/bp` | BP Header | `1.2.0` (`[1, 2, 0]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
-| `packs/spawn-protection/bp` | BP `script` Module | `1.2.0` (`[1, 2, 0]`) | `78793453-598a-4835-80a4-5df089828a30` |
-| `packs/spawn-protection/rp` | RP Header | `1.2.0` (`[1, 2, 0]`) | `8c2ac0b2-aaff-4967-be8f-90746662df37` |
-| `packs/spawn-protection/rp` | RP `resources` Module | `1.2.0` (`[1, 2, 0]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
+| `packs/spawn-protection/bp` | BP Header | `1.3.0` (`[1, 3, 0]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
+| `packs/spawn-protection/bp` | BP `script` Module | `1.3.0` (`[1, 3, 0]`) | `78793453-598a-4835-80a4-5df089828a30` |
+| `packs/spawn-protection/rp` | RP Header | `1.3.0` (`[1, 3, 0]`) | `8c2ac0b2-aaff-4967-be8f-90746662df37` |
+| `packs/spawn-protection/rp` | RP `resources` Module | `1.3.0` (`[1, 3, 0]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
 | `packs/torch-offhand/bp` | BP Header | `1.2.3` (`[1, 2, 3]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
 | `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.2.3` (`[1, 2, 3]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
 | `packs/world-border/bp` | BP Header | `1.0.5` (`[1, 0, 5]`) | `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` |

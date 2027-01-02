@@ -1,10 +1,13 @@
 /**
- * Stable custom command registration (`/sp:unstuck`, `/sp:spawn`, `/sp:rtp`).
+ * Stable `@minecraft/server` `2.12.0` custom command registration for Spawn Protection (`sp:`):
+ * - Player commands (`CommandPermissionLevel.Any`, `cheatsRequired: false`):
+ *   `/sp:gui`, `/sp:help [topic]`, `/sp:unstuck`, `/sp:spawn`, `/sp:rtp`
+ * - Operator/console commands (`CommandPermissionLevel.Admin`, `cheatsRequired: false`):
+ *   `/sp:status`, `/sp:toggle <target> [enabled]`, `/sp:set <dimension> <radius>`,
+ *   `/sp:center <dimension> <x> <z>`, `/sp:allow <player> <enabled>`
  *
- * Bedrock automatically exposes `/unstuck`, `/spawn`, and `/rtp` chat shortcuts
- * for these namespaced commands; duplicate un-namespaced commands are never registered.
- * All commands set `permissionLevel: CommandPermissionLevel.Any` and `cheatsRequired: false`,
- * validate `origin.sourceEntity instanceof Player`, and defer world mutations via `system.run(...)`.
+ * Registers native Bedrock enums (`sp:toggle_target`, `sp:dimension`, `sp:help_topic`)
+ * for tab-autocomplete and defers all world/player mutations via `system.run(...)`.
  */
 
 import {
@@ -15,12 +18,16 @@ import {
   PlayerPermissionLevel,
   system,
 } from "@minecraft/server";
+import { PACK_VERSION } from "../config.js";
 import {
   MAX_ALLOWED_BUILDERS,
   PREFIX_SHORT,
   SPAWN_MAX_CENTER_COORD,
   SPAWN_RADIUS_MAX,
   SPAWN_RADIUS_MIN,
+  SP_DIMENSION_ENUM,
+  SP_HELP_TOPICS,
+  SP_TOGGLE_TARGETS,
   formatSpawnDimensionName,
   normalizeBuilderName,
   normalizeSpawnDimensionArg,
@@ -28,12 +35,70 @@ import {
   validateSpawnRadius,
 } from "../core/protectionRules.js";
 import { NETHER_ID, OVERWORLD_ID, THE_END_ID, resolveDimensionCenter } from "../core/zoneMath.js";
+import { openSpawnProtectionGui } from "./gui.js";
 import {
   executeLocalUnstuck,
   safeReturnToOverworldSpawn,
   startRtpTransfer,
 } from "./safeTeleport.js";
-import { evaluateWorldPosition, getWorldDefaultSpawnSafe } from "./stateStore.js";
+import { evaluateWorldPosition, getWorldDefaultSpawnSafe, isPlayerOperator } from "./stateStore.js";
+
+const HELP_DOCS = Object.freeze({
+  gui: Object.freeze({
+    adminOnly: false,
+    usage: "/sp:gui",
+    description: "Open the interactive icon-backed Spawn Protection menu (role-aware for players & Operators).",
+    examples: ["/sp:gui"],
+  }),
+  rtp: Object.freeze({
+    adminOnly: false,
+    usage: "/sp:rtp",
+    description: "Single-chunk safe random teleport from Overworld spawn into the wilderness.",
+    examples: ["/sp:rtp"],
+  }),
+  spawn: Object.freeze({
+    adminOnly: false,
+    usage: "/sp:spawn",
+    description: "Safely return to Overworld spawn from inside any protected spawn zone.",
+    examples: ["/sp:spawn"],
+  }),
+  unstuck: Object.freeze({
+    adminOnly: false,
+    usage: "/sp:unstuck",
+    description: "Escape to a nearby safe spot if trapped inside a protected spawn zone.",
+    examples: ["/sp:unstuck"],
+  }),
+  status: Object.freeze({
+    adminOnly: true,
+    usage: "/sp:status",
+    description: "Show live Spawn Protection zones, centers, subsystem toggles, and allowed builder count.",
+    examples: ["/sp:status"],
+  }),
+  toggle: Object.freeze({
+    adminOnly: true,
+    usage: "/sp:toggle <target> [enabled]",
+    description: "Enable, disable, or flip a dimension or subsystem live (omit [enabled] to flip).",
+    examples: ["/sp:toggle pvp false", "/sp:toggle buffs", "/sp:toggle the_end true"],
+  }),
+  set: Object.freeze({
+    adminOnly: true,
+    usage: "/sp:set <dimension> <radius>",
+    description: `Set Spawn Protection radius (${SPAWN_RADIUS_MIN}..${SPAWN_RADIUS_MAX}) for a dimension live.`,
+    examples: ["/sp:set overworld 500", "/sp:set nether 64"],
+  }),
+  center: Object.freeze({
+    adminOnly: true,
+    usage: "/sp:center <dimension> <x> <z>",
+    description: "Set Spawn Protection center (x, z) for a dimension live.",
+    examples: ["/sp:center overworld 0 0", "/sp:center nether 0 0"],
+  }),
+  allow: Object.freeze({
+    adminOnly: true,
+    usage: "/sp:allow <player> <enabled>",
+    description: `Grant or revoke spawn build exemption for a player (max ${MAX_ALLOWED_BUILDERS}).`,
+    examples: ["/sp:allow BuilderBob true", "/sp:allow BuilderBob false"],
+  }),
+});
 
 /**
  * Verifies that an admin command origin is either the BDS console/server
@@ -64,6 +129,84 @@ function requireOperatorOrServer(origin) {
     };
   }
   return { ok: true };
+}
+
+/**
+ * Handler for `/sp:gui` (role-aware interactive menu for all players).
+ *
+ * @param {import("@minecraft/server").CustomCommandOrigin} origin
+ * @param {import("./stateStore.js").SpawnProtectionStateStore} stateStore
+ */
+function handleGuiCommand(origin, stateStore) {
+  const source = origin?.sourceEntity;
+  if (!(source instanceof Player)) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX_SHORT} \u00a7c/sp:gui can only be opened by an in-game player.`,
+    };
+  }
+
+  system.run(() => {
+    openSpawnProtectionGui(source, stateStore);
+  });
+
+  return {
+    status: CustomCommandStatus.Success,
+    message: `${PREFIX_SHORT} \u00a77Close chat to open Spawn Protection menu...`,
+  };
+}
+
+/**
+ * Handler for `/sp:help [topic]` (role-aware for players, Operators, and server console).
+ *
+ * @param {import("@minecraft/server").CustomCommandOrigin} origin
+ * @param {unknown} rawTopic
+ */
+function handleHelpCommand(origin, rawTopic) {
+  const source = origin?.sourceEntity;
+  const isOpOrConsole =
+    source === undefined || source === null || (source instanceof Player && isPlayerOperator(source));
+  const topic = typeof rawTopic === "string" ? rawTopic.trim().toLowerCase() : "";
+
+  if (!topic) {
+    const lines = [
+      `${PREFIX_SHORT} \u00a7eSpawn Protection v${PACK_VERSION} Commands:`,
+      "\u00a7a/sp:gui \u00a77- Open the interactive Spawn Protection menu",
+      "\u00a7a/sp:rtp \u00a77- Single-chunk safe teleport to wilderness",
+      "\u00a7a/sp:spawn \u00a77- Safely return to Overworld spawn",
+      "\u00a7a/sp:unstuck \u00a77- Escape trapped blocks inside spawn",
+      `\u00a7a/sp:help [topic] \u00a77- Detailed command usage`,
+    ];
+    if (isOpOrConsole) {
+      lines.push(
+        "\u00a7f/sp:status \u00a77- Show live zones, toggles & builder count",
+        "\u00a7f/sp:toggle <target> [enabled] \u00a77- Set or flip a zone/subsystem",
+        "\u00a7f/sp:set <dimension> <radius> \u00a77- Set zone radius (16..10000)",
+        "\u00a7f/sp:center <dimension> <x> <z> \u00a77- Set zone center",
+        "\u00a7f/sp:allow <player> <enabled> \u00a77- Grant or revoke spawn builder",
+      );
+    }
+    return { status: CustomCommandStatus.Success, message: lines.join("\n") };
+  }
+
+  const doc = HELP_DOCS[topic];
+  if (!doc || (doc.adminOnly && !isOpOrConsole)) {
+    const visibleTopics = isOpOrConsole
+      ? SP_HELP_TOPICS
+      : SP_HELP_TOPICS.filter((t) => !HELP_DOCS[t]?.adminOnly);
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX_SHORT} \u00a7cUnknown help topic "${rawTopic}". Valid topics: \u00a7f${visibleTopics.join(", ")}\u00a7c.`,
+    };
+  }
+
+  const lines = [
+    `${PREFIX_SHORT} \u00a7eCommand Help: \u00a7f/sp:${topic}`,
+    `\u00a77Usage: \u00a7f${doc.usage}`,
+    `\u00a77Description: \u00a7f${doc.description}`,
+    `\u00a77Examples: \u00a7f${doc.examples.join(" \u00a77| \u00a7f")}`,
+  ];
+  return { status: CustomCommandStatus.Success, message: lines.join("\n") };
 }
 
 /**
@@ -357,7 +500,8 @@ function handleStatusCommand(origin, stateStore) {
 }
 
 /**
- * Handler for `/sp:toggle <target> <enabled>` (Operators / server console).
+ * Handler for `/sp:toggle <target> [enabled]` (Operators / server console).
+ * Omits `enabled` to flip the current state.
  *
  * @param {import("@minecraft/server").CustomCommandOrigin} origin
  * @param {import("./stateStore.js").SpawnProtectionStateStore} stateStore
@@ -374,11 +518,12 @@ function handleToggleCommand(origin, stateStore, rawTarget, rawEnabled) {
   if (!target) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `${PREFIX_SHORT} \u00a7cInvalid target. Use: overworld, nether, the_end, buffs, pvp, hostiles, border, adventure_mode.`,
+      message: `${PREFIX_SHORT} \u00a7cInvalid target. Use: ${SP_TOGGLE_TARGETS.join(", ")}.`,
     };
   }
 
-  const enabled = Boolean(rawEnabled);
+  const current = stateStore.getToggle(target);
+  const enabled = typeof rawEnabled === "boolean" ? rawEnabled : !current;
   system.run(() => {
     stateStore.setToggle(target, enabled);
   });
@@ -525,9 +670,9 @@ function handleAllowCommand(origin, stateStore, rawPlayerName, rawEnabled) {
 }
 
 /**
- * Registers player commands (`/sp:unstuck`, `/sp:spawn`, `/sp:rtp`) and Operator/console
- * admin commands (`/sp:status`, `/sp:toggle`, `/sp:set`, `/sp:center`, `/sp:allow`)
- * during `system.beforeEvents.startup`.
+ * Registers player commands (`/sp:gui`, `/sp:help`, `/sp:unstuck`, `/sp:spawn`, `/sp:rtp`)
+ * and Operator/console admin commands (`/sp:status`, `/sp:toggle`, `/sp:set`, `/sp:center`,
+ * `/sp:allow`) with native `sp:*` enums during `system.beforeEvents.startup`.
  *
  * @param {import("@minecraft/server").StartupEvent} startupEvent
  * @param {import("./stateStore.js").SpawnProtectionStateStore} stateStore
@@ -535,7 +680,41 @@ function handleAllowCommand(origin, stateStore, rawPlayerName, rawEnabled) {
  */
 export function registerSpawnProtectionCommands(startupEvent, stateStore, config = stateStore?.config) {
   const registry = startupEvent.customCommandRegistry;
-  const opLevel = CommandPermissionLevel.GameDirectors ?? CommandPermissionLevel.Admin;
+  const opLevel = CommandPermissionLevel.Admin;
+  const hasEnums =
+    typeof registry.registerEnum === "function" &&
+    CustomCommandParamType.Enum !== undefined;
+
+  if (hasEnums) {
+    registry.registerEnum("sp:toggle_target", [...SP_TOGGLE_TARGETS]);
+    registry.registerEnum("sp:dimension", [...SP_DIMENSION_ENUM]);
+    registry.registerEnum("sp:help_topic", [...SP_HELP_TOPICS]);
+  }
+
+  registry.registerCommand(
+    {
+      name: "sp:gui",
+      description: "Open the interactive icon-backed Spawn Protection menu",
+      permissionLevel: CommandPermissionLevel.Any,
+      cheatsRequired: false,
+    },
+    (origin) => handleGuiCommand(origin, stateStore),
+  );
+
+  registry.registerCommand(
+    {
+      name: "sp:help",
+      description: "Show Spawn Protection command usage and examples",
+      permissionLevel: CommandPermissionLevel.Any,
+      cheatsRequired: false,
+      optionalParameters: [
+        hasEnums
+          ? { name: "sp:help_topic", type: CustomCommandParamType.Enum }
+          : { name: "topic", type: CustomCommandParamType.String },
+      ],
+    },
+    (origin, topic) => handleHelpCommand(origin, topic),
+  );
 
   registry.registerCommand(
     {
@@ -580,11 +759,15 @@ export function registerSpawnProtectionCommands(startupEvent, stateStore, config
   registry.registerCommand(
     {
       name: "sp:toggle",
-      description: "Enable or disable a Spawn Protection dimension or subsystem live",
+      description: "Enable, disable, or flip a Spawn Protection dimension or subsystem live",
       permissionLevel: opLevel,
       cheatsRequired: false,
       mandatoryParameters: [
-        { name: "target", type: CustomCommandParamType.String },
+        hasEnums
+          ? { name: "sp:toggle_target", type: CustomCommandParamType.Enum }
+          : { name: "target", type: CustomCommandParamType.String },
+      ],
+      optionalParameters: [
         { name: "enabled", type: CustomCommandParamType.Boolean },
       ],
     },
@@ -598,7 +781,9 @@ export function registerSpawnProtectionCommands(startupEvent, stateStore, config
       permissionLevel: opLevel,
       cheatsRequired: false,
       mandatoryParameters: [
-        { name: "dimension", type: CustomCommandParamType.String },
+        hasEnums
+          ? { name: "sp:dimension", type: CustomCommandParamType.Enum }
+          : { name: "dimension", type: CustomCommandParamType.String },
         { name: "radius", type: CustomCommandParamType.Integer },
       ],
     },
@@ -612,7 +797,9 @@ export function registerSpawnProtectionCommands(startupEvent, stateStore, config
       permissionLevel: opLevel,
       cheatsRequired: false,
       mandatoryParameters: [
-        { name: "dimension", type: CustomCommandParamType.String },
+        hasEnums
+          ? { name: "sp:dimension", type: CustomCommandParamType.Enum }
+          : { name: "dimension", type: CustomCommandParamType.String },
         { name: "x", type: CustomCommandParamType.Integer },
         { name: "z", type: CustomCommandParamType.Integer },
       ],

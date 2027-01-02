@@ -17,6 +17,7 @@ import {
   clusterPlayersZeroMiss,
   computeBorderParticlePoints,
   computeEffectiveRtpBounds,
+  computeSingleChunkBounds,
   evaluateZonePosition,
   generateBoundedZoneSpiral,
   generateExpandingYWindow,
@@ -24,6 +25,7 @@ import {
   isTrustedSpawnY,
   offsetLocationByBlockFace,
   resolveDimensionCenter,
+  resolveSafeFallbackSpawnY,
   sampleRtpCoordinate,
   scanNetherRescueColumns,
 } from "../../packs/spawn-protection/bp/scripts/core/zoneMath.js";
@@ -37,6 +39,9 @@ import {
   PREFIX_WELCOME,
   SAFE_NON_PLACING_ITEMS,
   SAFE_UTILITY_BLOCKS,
+  SP_DIMENSION_ENUM,
+  SP_HELP_TOPICS,
+  SessionWelcomeTracker,
   decideAdventureTransition,
   decideExplosionAction,
   evaluateActionbarHud,
@@ -1216,38 +1221,46 @@ describe("spawn-protection core/protectionRules.js", () => {
 });
 
 describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
-  it("pins stable @minecraft/server >= 2.6.0, links BP -> RP cleanly, and enforces 7-bit ASCII LF across all text files", () => {
+  it("pins stable @minecraft/server 2.12.0 + @minecraft/server-ui 2.0.0, links BP <-> RP 1.3.0 cleanly, and enforces 7-bit ASCII LF across all text files", () => {
     const bpManifest = JSON.parse(fs.readFileSync(path.join(PACK_BP_DIR, "manifest.json"), "utf8"));
     const rpManifest = JSON.parse(fs.readFileSync(path.join(PACK_RP_DIR, "manifest.json"), "utf8"));
 
     const serverDep = bpManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
     assert.ok(serverDep, "BP must declare @minecraft/server dependency");
+    assert.equal(serverDep.version, "2.12.0");
     assert.equal(serverDep.version.toLowerCase().includes("beta"), false);
-    const [major, minor] = serverDep.version.split(".").map(Number);
-    assert.ok(major > 2 || (major === 2 && minor >= 6), `Expected >= 2.6.0, got ${serverDep.version}`);
 
-    assert.deepEqual(bpManifest.header.version, [1, 2, 0]);
-    assert.deepEqual(bpManifest.modules[0].version, [1, 2, 0]);
+    const uiDep = bpManifest.dependencies.find((d) => d.module_name === "@minecraft/server-ui");
+    assert.ok(uiDep, "BP must declare @minecraft/server-ui dependency");
+    assert.equal(uiDep.version, "2.0.0");
+
+    assert.deepEqual(bpManifest.header.version, [1, 3, 0]);
+    assert.deepEqual(bpManifest.header.min_engine_version, [1, 26, 70]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 3, 0]);
 
     const rpDep = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
     assert.ok(rpDep, "BP must depend on paired RP header UUID");
-    assert.deepEqual(rpDep.version, [1, 2, 0]);
+    assert.deepEqual(rpDep.version, [1, 3, 0]);
 
     assert.equal(rpManifest.format_version, 2);
-    assert.deepEqual(rpManifest.header.version, [1, 2, 0]);
-    assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
+    assert.deepEqual(rpManifest.header.version, [1, 3, 0]);
+    assert.deepEqual(rpManifest.header.min_engine_version, [1, 26, 70]);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest.header, false);
     assert.equal("pack_scope" in rpManifest, false);
     const bpDep = rpManifest.dependencies.find((d) => d.uuid === bpManifest.header.uuid);
     assert.ok(bpDep, "RP must declare mutual RP -> BP dependency");
-    assert.deepEqual(bpDep.version, [1, 2, 0]);
+    assert.deepEqual(bpDep.version, [1, 3, 0]);
 
     const commandsSrc = fs.readFileSync(
       path.join(PACK_BP_DIR, "scripts/runtime/commands.js"),
       "utf8",
     );
-    assert.equal((commandsSrc.match(/^\s+cheatsRequired:\s*false,/gm) ?? []).length, 8);
+    assert.equal((commandsSrc.match(/^\s+cheatsRequired:\s*false,/gm) ?? []).length, 10);
+    assert.ok(commandsSrc.includes("CommandPermissionLevel.Admin"));
+    assert.ok(commandsSrc.includes("sp:toggle_target"));
+    assert.ok(commandsSrc.includes("sp:dimension"));
+    assert.ok(commandsSrc.includes("sp:help_topic"));
     assert.ok(commandsSrc.includes("instanceof Player"));
     assert.ok(commandsSrc.includes("executeLocalUnstuck"));
     assert.ok(commandsSrc.includes("safeReturnToOverworldSpawn"));
@@ -1259,6 +1272,7 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
     );
     assert.equal(loopsSrc.includes("removeEffect"), false, "buffs must fade naturally on exit");
     assert.ok(loopsSrc.includes("event.initialSpawn === true"), "join guide must gate strictly on initialSpawn");
+    assert.ok(loopsSrc.includes("sessionWelcome.tryConsumeWelcome"), "join guide must gate through SessionWelcomeTracker");
     assert.ok(loopsSrc.includes("let buffIntervalId = null;"), "buff loop must be demand-driven");
     assert.ok(loopsSrc.includes("stateStore.insideSpawnPlayerIds.size === 0"), "must early-exit buff loop when no non-exempt player is inside spawn");
     assert.ok(loopsSrc.includes("stateStore.activeZonePlayerIds.size === 0"), "must early-exit hostile sweep only when zero players (including Operators) are inside spawn");
@@ -1283,8 +1297,62 @@ describe("spawn-protection paired BP + PBR RP static & asset audit", () => {
       netherFnMatch[0].includes("NETHER_UNSTUCK_MAX_BLOCK_READS"),
       "Nether rescue must enforce NETHER_UNSTUCK_MAX_BLOCK_READS cap",
     );
+    assert.ok(safeTpSrc.includes("world.tickingAreaManager"), "RTP must use world.tickingAreaManager for single-chunk probing");
+    assert.ok(safeTpSrc.includes("resolveSafeFallbackSpawnY"), "safeReturnToOverworldSpawn must use resolveSafeFallbackSpawnY");
     assert.ok(safeTpSrc.includes("stateStore.syncPlayerZone"), "safeTeleport must sync zone membership & entry buffs on landing");
     assert.ok(safeTpSrc.includes("isUnderwater"), "findLoadedSpawnLanding must guard against underwater ocean-floor fallback");
+
+    // Pure 1.3.0 helpers: SessionWelcomeTracker, computeSingleChunkBounds, resolveSafeFallbackSpawnY, 26.70 grief vectors
+    const tracker = new SessionWelcomeTracker();
+    assert.equal(tracker.tryConsumeWelcome("p1", false), false, "outside-zone join must not trigger welcome");
+    assert.equal(tracker.hasWelcomed("p1"), false);
+    assert.equal(tracker.tryConsumeWelcome("p1", true), true, "inside-zone join must trigger welcome once");
+    assert.equal(tracker.hasWelcomed("p1"), true);
+    assert.equal(tracker.tryConsumeWelcome("p1", true), false, "duplicate inside-zone spawn must not re-send");
+    tracker.deletePlayer("p1");
+    assert.equal(tracker.size, 0);
+
+    const posChunk = computeSingleChunkBounds(533, -17);
+    assert.deepEqual(posChunk.from, { x: 528, y: 0, z: -32 });
+    assert.deepEqual(posChunk.to, { x: 543, y: 0, z: -17 });
+    assert.equal(posChunk.to.x - posChunk.from.x, 15);
+    assert.equal(posChunk.to.z - posChunk.from.z, 15);
+
+    assert.equal(resolveSafeFallbackSpawnY({ y: 32767 }, 318, -64), 100);
+    assert.equal(resolveSafeFallbackSpawnY({ y: 72 }, 318, -64), 73);
+    assert.equal(resolveSafeFallbackSpawnY({ y: 320 }, 318, -64), 318);
+    assert.equal(resolveSafeFallbackSpawnY(null, 318, -64), 100);
+
+    assert.deepEqual(SP_DIMENSION_ENUM, ["overworld", "nether", "the_end"]);
+    assert.ok(SP_HELP_TOPICS.includes("gui"));
+    assert.ok(SP_HELP_TOPICS.includes("toggle"));
+
+    // 26.70 sanctuary grief vectors
+    for (const block of [
+      "minecraft:copper_golem_statue",
+      "minecraft:waxed_oxidized_copper_golem_statue",
+      "minecraft:dried_ghast",
+      "minecraft:creaking_heart",
+      "minecraft:heavy_core",
+      "minecraft:calibrated_sculk_sensor",
+      "minecraft:sculk_shrieker",
+    ]) {
+      assert.equal(isBlockedBlockInteraction(block, ""), true, `${block} must be protected inside spawn`);
+    }
+    assert.equal(isProtectedZoneBlockedItemUse("minecraft:iron_spear"), true);
+    assert.equal(isProtectedZoneBlockedItemUse("minecraft:spear"), true);
+    assert.equal(isOuterBufferBlockedItem("minecraft:wind_charge"), true);
+    assert.equal(isOuterBufferBlockedItem("minecraft:splash_potion"), true);
+    assert.equal(isOuterBufferBlockedItem("minecraft:lingering_potion"), true);
+    assert.equal(isProtectedEntityFromDamage({ targetTypeId: "minecraft:copper_golem" }), true);
+    assert.equal(isProtectedEntityFromDamage({ targetTypeId: "minecraft:leash_knot" }), true);
+    assert.equal(isProtectedEntityFromDamage({ targetTypeId: "minecraft:zombie_nautilus" }), true);
+    assert.equal(isProtectedEntityFromDamage({ targetTypeId: "minecraft:camel_husk" }), true);
+    assert.equal(isProtectedEntityFromDamage({ targetTypeId: "minecraft:ender_crystal" }), true);
+    assert.equal(
+      isBlockedEntityInteraction({ targetTypeId: "minecraft:armadillo", itemTypeId: "minecraft:brush" }),
+      true,
+    );
 
     // Enforce strict 7-bit ASCII LF (no literal section sign, no CRLF, no non-ASCII bytes)
     const allFiles = walkFiles(PACK_ROOT_DIR);

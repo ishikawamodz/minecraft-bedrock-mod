@@ -8,6 +8,7 @@ import { createDefaultConfig } from "../config.js";
 import {
   MAX_ALLOWED_BUILDERS,
   SPAWN_MAX_CENTER_COORD,
+  SessionWelcomeTracker,
   applySpawnConfigOverrides,
   decideAdventureTransition,
   deserializeAllowedBuilders,
@@ -78,6 +79,17 @@ export function evaluateWorldPosition(dimensionId, location, config) {
     config,
     defaultSpawn: getWorldDefaultSpawnSafe(),
   });
+}
+
+export function isPlayerOperator(player) {
+  if (!player || !player.isValid) {
+    return false;
+  }
+  try {
+    return player.playerPermissionLevel === PlayerPermissionLevel.Operator;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -164,6 +176,12 @@ export class SpawnProtectionStateStore {
     this.config = createDefaultConfig();
     /** @type {Set<string>} */
     this.allowedBuilders = new Set();
+    /** @type {SessionWelcomeTracker} */
+    this.sessionWelcome = new SessionWelcomeTracker();
+    /** @type {Set<string>} */
+    this.activeGuiPlayers = new Set();
+    /** @type {Map<string, string>} */
+    this.activeRtpTickingAreas = new Map();
     /** @type {Map<string, number>} */
     this.fallGraceUntilTick = new Map();
     /** @type {Map<string, number>} */
@@ -204,6 +222,8 @@ export class SpawnProtectionStateStore {
     this.onPlayerZoneSync = null;
     /** @type {((reason?: string) => void) | null} */
     this.onConfigChanged = null;
+    /** @type {((areaId: string) => void) | null} */
+    this.onRemoveTickingArea = null;
   }
 
   /**
@@ -267,6 +287,28 @@ export class SpawnProtectionStateStore {
         // Isolate transient reconciliation callback errors
       }
     }
+  }
+
+  /**
+   * Reads the current boolean state of a toggleable Spawn Protection dimension or subsystem.
+   *
+   * @param {unknown} rawTarget
+   * @returns {boolean | null}
+   */
+  getToggle(rawTarget) {
+    const target = normalizeSpawnToggleTarget(rawTarget);
+    if (!target) {
+      return null;
+    }
+    if (target === "overworld") return Boolean(this.config.dimensions[OVERWORLD_ID].enabled);
+    if (target === "nether") return Boolean(this.config.dimensions[NETHER_ID].enabled);
+    if (target === "the_end") return Boolean(this.config.dimensions[THE_END_ID].enabled);
+    if (target === "buffs") return Boolean(this.config.buffs.enabled);
+    if (target === "pvp") return Boolean(this.config.pvp.enabled);
+    if (target === "hostiles") return Boolean(this.config.hostileMobs.enabled);
+    if (target === "border") return Boolean(this.config.visualBorder.enabled);
+    if (target === "adventure_mode") return Boolean(this.config.adventureMode.enabled);
+    return null;
   }
 
   /**
@@ -426,6 +468,19 @@ export class SpawnProtectionStateStore {
    */
   deletePlayer(playerId) {
     this.clearJoinGuideTimers(playerId);
+    this.sessionWelcome.deletePlayer(playerId);
+    this.activeGuiPlayers.delete(playerId);
+    const activeAreaId = this.activeRtpTickingAreas.get(playerId);
+    if (activeAreaId) {
+      this.activeRtpTickingAreas.delete(playerId);
+      if (typeof this.onRemoveTickingArea === "function") {
+        try {
+          this.onRemoveTickingArea(activeAreaId);
+        } catch {
+          // Ignore transient ticking-area cleanup errors
+        }
+      }
+    }
     this.insideSpawnPlayerIds.delete(playerId);
     this.activeZonePlayerIds.delete(playerId);
     this.nearBorderPlayerIds.delete(playerId);

@@ -7,8 +7,15 @@ const mockState = {
   players: [],
   nextHandle: 1,
   activeIntervals: new Map(),
+  activeTimeouts: new Map(),
   worldProps: new Map(),
   commands: new Map(),
+  enums: new Map(),
+  dimensions: new Map(),
+  tickingAreas: new Map(),
+  tickingAreaHistory: [],
+  formShowQueue: [],
+  shownForms: [],
   beforeEvents: {
     playerBreakBlock: [],
     playerInteractWithBlock: [],
@@ -23,6 +30,8 @@ const mockState = {
     playerSpawn: [],
     playerDimensionChange: [],
     playerLeave: [],
+    pistonActivate: [],
+    playerPlaceBlock: [],
   },
 };
 
@@ -35,14 +44,112 @@ const makeSignal = (bucket, key) => ({
 
 class MockPlayer {}
 
+class MockActionFormData {
+  constructor() {
+    this._title = "";
+    this._body = "";
+    this._buttons = [];
+  }
+  title(t) {
+    this._title = t;
+    return this;
+  }
+  body(b) {
+    this._body = b;
+    return this;
+  }
+  button(text, icon) {
+    this._buttons.push({ text, icon });
+    return this;
+  }
+  async show(player) {
+    mockState.shownForms.push({ kind: "action", playerId: player.id, title: this._title, body: this._body, buttons: [...this._buttons] });
+    const next = mockState.formShowQueue.shift();
+    return typeof next === "function" ? next(this, player) : (next ?? { canceled: true });
+  }
+}
+
+class MockModalFormData {
+  constructor() {
+    this._title = "";
+    this._fields = [];
+  }
+  title(t) {
+    this._title = t;
+    return this;
+  }
+  toggle(label, opts) {
+    this._fields.push({ type: "toggle", label, opts });
+    return this;
+  }
+  textField(label, placeholder, opts) {
+    this._fields.push({ type: "textField", label, placeholder, opts });
+    return this;
+  }
+  dropdown(label, options, opts) {
+    this._fields.push({ type: "dropdown", label, options, opts });
+    return this;
+  }
+  async show(player) {
+    mockState.shownForms.push({ kind: "modal", playerId: player.id, title: this._title, fields: [...this._fields] });
+    const next = mockState.formShowQueue.shift();
+    return typeof next === "function" ? next(this, player) : (next ?? { canceled: true });
+  }
+}
+
+class MockMessageFormData {
+  constructor() {
+    this._title = "";
+    this._body = "";
+    this._b1 = "";
+    this._b2 = "";
+  }
+  title(t) {
+    this._title = t;
+    return this;
+  }
+  body(b) {
+    this._body = b;
+    return this;
+  }
+  button1(b) {
+    this._b1 = b;
+    return this;
+  }
+  button2(b) {
+    this._b2 = b;
+    return this;
+  }
+  async show(player) {
+    mockState.shownForms.push({ kind: "message", playerId: player.id, title: this._title, body: this._body, b1: this._b1, b2: this._b2 });
+    const next = mockState.formShowQueue.shift();
+    return typeof next === "function" ? next(this, player) : (next ?? { canceled: true });
+  }
+}
+
+globalThis.__SP_MOCK_UI__ = {
+  ActionFormData: MockActionFormData,
+  ModalFormData: MockModalFormData,
+  MessageFormData: MockMessageFormData,
+  FormCancelationReason: { UserBusy: "UserBusy", UserClosed: "UserClosed" },
+};
+
 globalThis.__SP_MOCK_MC__ = {
   Player: MockPlayer,
   GameMode: { Survival: "Survival", Adventure: "Adventure", Creative: "Creative", Spectator: "Spectator" },
   PlayerPermissionLevel: { Visitor: 0, Member: 1, Operator: 2 },
   CommandPermissionLevel: { Any: 0, GameDirectors: 1, Admin: 2 },
-  CustomCommandParamType: { String: "String", Integer: "Integer", Boolean: "Boolean" },
+  CustomCommandParamType: { String: "String", Integer: "Integer", Boolean: "Boolean", Enum: "Enum" },
   CustomCommandStatus: { Success: 0, Failure: 1 },
-  EntityDamageCause: { void: "void", selfDestruct: "selfDestruct", entityAttack: "entityAttack", blockExplosion: "blockExplosion", entityExplosion: "entityExplosion" },
+  EntityDamageCause: {
+    void: "void",
+    selfDestruct: "selfDestruct",
+    entityAttack: "entityAttack",
+    blockExplosion: "blockExplosion",
+    entityExplosion: "entityExplosion",
+    projectile: "projectile",
+    fire: "fire",
+  },
   system: {
     get currentTick() {
       return mockState.currentTick;
@@ -51,8 +158,10 @@ globalThis.__SP_MOCK_MC__ = {
       fn();
       return mockState.nextHandle++;
     },
-    runTimeout() {
-      return mockState.nextHandle++;
+    runTimeout(fn, ticks) {
+      const id = mockState.nextHandle++;
+      mockState.activeTimeouts.set(id, { fn, ticks });
+      return id;
     },
     runInterval(fn, ticks) {
       const id = mockState.nextHandle++;
@@ -61,15 +170,36 @@ globalThis.__SP_MOCK_MC__ = {
     },
     clearRun(id) {
       mockState.activeIntervals.delete(id);
+      mockState.activeTimeouts.delete(id);
     },
   },
   world: {
     getAllPlayers: () => mockState.players,
-    getDefaultSpawnLocation: () => ({ x: 0, y: 64, z: 0 }),
+    getDimension: (id) => mockState.dimensions.get(id),
+    getDefaultSpawnLocation: () => ({ x: 0, y: 32767, z: 0 }),
     getDynamicProperty: (k) => mockState.worldProps.get(k),
     setDynamicProperty(k, v) {
       if (v === undefined) mockState.worldProps.delete(k);
       else mockState.worldProps.set(k, v);
+    },
+    tickingAreaManager: {
+      createTickingArea(identifier, options) {
+        const entry = { identifier, options };
+        mockState.tickingAreas.set(identifier, entry);
+        mockState.tickingAreaHistory.push({ op: "create", identifier, options });
+        return Promise.resolve(entry);
+      },
+      removeTickingArea(identifier) {
+        const id = typeof identifier === "string" ? identifier : identifier?.identifier;
+        mockState.tickingAreas.delete(id);
+        mockState.tickingAreaHistory.push({ op: "remove", identifier: id });
+      },
+      hasTickingArea(identifier) {
+        return mockState.tickingAreas.has(identifier);
+      },
+      getAllTickingAreas() {
+        return [...mockState.tickingAreas.values()];
+      },
     },
     beforeEvents: {
       playerBreakBlock: makeSignal("beforeEvents", "playerBreakBlock"),
@@ -85,6 +215,8 @@ globalThis.__SP_MOCK_MC__ = {
       playerSpawn: makeSignal("events", "playerSpawn"),
       playerDimensionChange: makeSignal("events", "playerDimensionChange"),
       playerLeave: makeSignal("events", "playerLeave"),
+      pistonActivate: makeSignal("events", "pistonActivate"),
+      playerPlaceBlock: makeSignal("events", "playerPlaceBlock"),
     },
   },
 };
@@ -93,6 +225,9 @@ module.registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === "@minecraft/server") {
       return { url: "mock:@minecraft/server-sp", shortCircuit: true };
+    }
+    if (specifier === "@minecraft/server-ui") {
+      return { url: "mock:@minecraft/server-ui-sp", shortCircuit: true };
     }
     return nextResolve(specifier, context);
   },
@@ -112,6 +247,19 @@ module.registerHooks({
           export const EntityDamageCause = m.EntityDamageCause;
           export const system = m.system;
           export const world = m.world;
+        `,
+      };
+    }
+    if (url === "mock:@minecraft/server-ui-sp") {
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: `
+          const u = globalThis.__SP_MOCK_UI__;
+          export const ActionFormData = u.ActionFormData;
+          export const ModalFormData = u.ModalFormData;
+          export const MessageFormData = u.MessageFormData;
+          export const FormCancelationReason = u.FormCancelationReason;
         `,
       };
     }
@@ -144,12 +292,20 @@ const { registerWorldLoops } = await import(
 const { registerSpawnProtectionCommands } = await import(
   "../../packs/spawn-protection/bp/scripts/runtime/commands.js"
 );
+const { cleanupOrphanedRtpTickingAreas, startRtpTransfer } = await import(
+  "../../packs/spawn-protection/bp/scripts/runtime/safeTeleport.js"
+);
+const { openSpawnProtectionGui } = await import(
+  "../../packs/spawn-protection/bp/scripts/runtime/gui.js"
+);
 
 function makePlayer(id, dim, loc, options = {}) {
   let mode = options.mode ?? "Survival";
   const props = new Map();
   const effects = new Map();
   const appliedEffects = [];
+  const messages = [];
+  const teleports = [];
   return Object.assign(new MockPlayer(), {
     id,
     name: options.name ?? id,
@@ -171,11 +327,20 @@ function makePlayer(id, dim, loc, options = {}) {
       effects.set(effectId, { duration, amplifier: opts?.amplifier ?? 0 });
       appliedEffects.push({ effectId, duration, amplifier: opts?.amplifier ?? 0 });
     },
+    teleport(dest, opts) {
+      teleports.push({ dest: { ...dest }, opts });
+      this.location = { ...dest };
+      if (opts?.dimension) this.dimension = opts.dimension;
+    },
     _appliedEffects: appliedEffects,
     _effects: effects,
+    _messages: messages,
+    _teleports: teleports,
     onScreenDisplay: { setActionBar() {} },
     playSound() {},
-    sendMessage() {},
+    sendMessage(msg) {
+      messages.push(msg);
+    },
   });
 }
 
@@ -183,8 +348,15 @@ function resetMockState() {
   mockState.currentTick = 100;
   mockState.players = [];
   mockState.activeIntervals.clear();
+  mockState.activeTimeouts.clear();
   mockState.worldProps.clear();
   mockState.commands.clear();
+  mockState.enums.clear();
+  mockState.dimensions.clear();
+  mockState.tickingAreas.clear();
+  mockState.tickingAreaHistory.length = 0;
+  mockState.formShowQueue.length = 0;
+  mockState.shownForms.length = 0;
   for (const k of Object.keys(mockState.events)) mockState.events[k].length = 0;
   for (const k of Object.keys(mockState.beforeEvents)) mockState.beforeEvents[k].length = 0;
 }
@@ -436,5 +608,269 @@ describe("Spawn Protection worldLoops runtime — 0-player sleep, clustered host
     const manyNames = Array.from({ length: 80 }, (_, i) => `Player_${i}`);
     const capped = deserializeAllowedBuilders(serializeAllowedBuilders(manyNames));
     assert.equal(capped.size, MAX_ALLOWED_BUILDERS);
+  });
+
+  it("eliminates the outside-zone join alert bug via SessionWelcomeTracker and cleans up on playerLeave", () => {
+    resetMockState();
+    const overworld = {
+      id: "minecraft:overworld",
+      heightRange: { min: -64, max: 320 },
+      getEntities: () => [],
+      spawnParticle() {},
+    };
+    const store = new SpawnProtectionStateStore();
+    registerWorldLoops(store, store.config);
+    const onSpawn = mockState.events.playerSpawn[0];
+    const onLeave = mockState.events.playerLeave[0];
+
+    // 1. Player joins OUTSIDE spawn (x = 1200) with initialSpawn: true -> ZERO join guide timers/messages
+    const wildPlayer = makePlayer("wild1", overworld, { x: 1200, y: 70, z: 0 }, { name: "WildUser" });
+    mockState.players = [wildPlayer];
+    onSpawn({ player: wildPlayer, initialSpawn: true });
+    assert.equal(mockState.activeTimeouts.size, 0, "outside-zone initialSpawn must NOT schedule join guide");
+    assert.equal(store.sessionWelcome.hasWelcomed("wild1"), false);
+    assert.equal(wildPlayer._messages.length, 0);
+
+    // 2. Player joins INSIDE spawn (x = 10) with initialSpawn: true -> schedules 2-part guide once
+    const spawnPlayer = makePlayer("spawn1", overworld, { x: 10, y: 70, z: 0 }, { name: "SpawnUser" });
+    mockState.players = [wildPlayer, spawnPlayer];
+    onSpawn({ player: spawnPlayer, initialSpawn: true });
+    assert.equal(mockState.activeTimeouts.size, 2, "inside-zone initialSpawn must schedule 2-part join guide");
+    assert.equal(store.sessionWelcome.hasWelcomed("spawn1"), true);
+
+    // Fire both timeouts while still inside spawn -> receives Part 1 & Part 2
+    for (const [id, entry] of [...mockState.activeTimeouts.entries()]) {
+      mockState.activeTimeouts.delete(id);
+      entry.fn();
+    }
+    assert.equal(spawnPlayer._messages.length, 2);
+    assert.ok(spawnPlayer._messages[0].includes("Welcome!"));
+    assert.ok(spawnPlayer._messages[1].includes("/sp:gui"));
+
+    // 3. Duplicate initialSpawn in same session does NOT re-send
+    onSpawn({ player: spawnPlayer, initialSpawn: true });
+    assert.equal(mockState.activeTimeouts.size, 0, "SessionWelcomeTracker must suppress duplicate welcome");
+
+    // 4. Leaving spawn before timeout fires suppresses delivery
+    onLeave({ playerId: "spawn1" });
+    assert.equal(store.sessionWelcome.hasWelcomed("spawn1"), false, "playerLeave must clear SessionWelcomeTracker");
+    onSpawn({ player: spawnPlayer, initialSpawn: true });
+    assert.equal(mockState.activeTimeouts.size, 2);
+    spawnPlayer.location = { x: 900, y: 70, z: 0 };
+    const beforeCount = spawnPlayer._messages.length;
+    for (const [id, entry] of [...mockState.activeTimeouts.entries()]) {
+      mockState.activeTimeouts.delete(id);
+      entry.fn();
+    }
+    assert.equal(spawnPlayer._messages.length, beforeCount, "leaving spawn before timeout must suppress welcome chat");
+  });
+
+  it("probes single 16x16 chunks via world.tickingAreaManager during /sp:rtp without sky-hold and cleans up orphaned areas", async () => {
+    resetMockState();
+    const overworld = {
+      id: "minecraft:overworld",
+      heightRange: { min: -64, max: 320 },
+      isChunkLoaded: () => true,
+      getTopmostBlock: ({ x, z }) => ({
+        x,
+        y: 72,
+        z,
+        typeId: "minecraft:grass_block",
+        isLiquid: false,
+        above: (offset) => ({ typeId: "minecraft:air", isAir: true, isLiquid: false, y: 72 + offset }),
+      }),
+      getEntities: () => [],
+      spawnParticle() {},
+    };
+    mockState.dimensions.set("minecraft:overworld", overworld);
+
+    const store = new SpawnProtectionStateStore();
+    registerWorldLoops(store, store.config);
+
+    // Pre-seed an orphaned RTP ticking area and an unrelated user ticking area
+    mockState.tickingAreas.set("ishisp_rtp_crashed_player", { identifier: "ishisp_rtp_crashed_player" });
+    mockState.tickingAreas.set("server_hub_area", { identifier: "server_hub_area" });
+    const removed = cleanupOrphanedRtpTickingAreas();
+    assert.equal(removed, 1);
+    assert.equal(mockState.tickingAreas.has("ishisp_rtp_crashed_player"), false);
+    assert.equal(mockState.tickingAreas.has("server_hub_area"), true, "must never remove unrelated ticking areas");
+
+    // Start RTP for a player inside Overworld spawn
+    const player = makePlayer("rtp_user", overworld, { x: 0, y: 70, z: 0 }, { name: "RtpUser" });
+    mockState.players = [player];
+    startRtpTransfer(player, store, store.config);
+
+    // Flush microtasks so createTickingArea promise resolves
+    await new Promise((r) => setImmediate(r));
+
+    // Verify single-chunk bounds (16x16), single direct teleport (zero sky-hold at Y=318), and unconditional cleanup
+    const creates = mockState.tickingAreaHistory.filter((e) => e.op === "create");
+    assert.equal(creates.length, 1, "must create exactly 1 single-chunk ticking area");
+    const { from, to } = creates[0].options;
+    assert.equal(to.x - from.x, 15, "ticking area X span must be strictly 1 chunk (16 blocks)");
+    assert.equal(to.z - from.z, 15, "ticking area Z span must be strictly 1 chunk (16 blocks)");
+
+    assert.equal(player._teleports.length, 1, "player must teleport ONCE directly to ground without sky-hold");
+    assert.equal(player._teleports[0].dest.y, 73, "landing Y must be topBlock.y + 1");
+    assert.equal(mockState.tickingAreas.has("ishisp_rtp_rtp_user"), false, "ticking area must be removed in finally");
+    assert.equal(store.activeRtpTickingAreas.size, 0);
+  });
+
+  it("hardens 26.70 sanctuary grief vectors: non-player entityHurt, entity effectAdd, cross-border pistonActivate & playerPlaceBlock", () => {
+    resetMockState();
+    const overworld = {
+      id: "minecraft:overworld",
+      heightRange: { min: -64, max: 320 },
+      getEntities: () => [],
+      spawnParticle() {},
+    };
+    const store = new SpawnProtectionStateStore();
+    registerProtectionHandlers(store, store.config);
+
+    // 1. Dispenser projectile / fire damage against copper_golem inside spawn is cancelled
+    const copperGolem = {
+      id: "cg1",
+      typeId: "minecraft:copper_golem",
+      isValid: true,
+      dimension: overworld,
+      location: { x: 10, y: 64, z: 10 },
+      getComponent: () => null,
+    };
+    const hurtEv = {
+      hurtEntity: copperGolem,
+      damageSource: { cause: "projectile", damagingEntity: undefined },
+      cancel: false,
+    };
+    mockState.beforeEvents.entityHurt[0](hurtEv);
+    assert.equal(hurtEv.cancel, true, "dispenser/environmental damage to protected spawn entity must be cancelled");
+
+    // 2. Negative splash potion effectAdd on villager inside spawn is cancelled
+    const villager = {
+      id: "v1",
+      typeId: "minecraft:villager_v2",
+      isValid: true,
+      dimension: overworld,
+      location: { x: 12, y: 64, z: 10 },
+      getComponent: () => null,
+    };
+    const effectEv = { entity: villager, effectType: "minecraft:poison", cancel: false };
+    mockState.beforeEvents.effectAdd[0](effectEv);
+    assert.equal(effectEv.cancel, true, "negative debuff on protected spawn entity must be cancelled");
+
+    // 3. Cross-border piston pushing attached blocks into spawn is neutralized
+    let pistonSetType = null;
+    mockState.events.pistonActivate[0]({
+      block: {
+        dimension: overworld,
+        location: { x: 505, y: 64, z: 0 },
+        setType(t) {
+          pistonSetType = t;
+        },
+      },
+      piston: {
+        getAttachedBlocksLocations: () => [
+          { x: 502, y: 64, z: 0 },
+          { x: 500, y: 64, z: 0 },
+        ],
+      },
+    });
+    assert.equal(pistonSetType, "minecraft:air", "cross-border piston breaching spawn must be neutralized");
+
+    // 4. afterEvents.playerPlaceBlock safety net reverts unauthorized placement inside spawn
+    const member = makePlayer("m1", overworld, { x: 10, y: 64, z: 10 }, { perm: 1 });
+    let placedSetType = null;
+    mockState.events.playerPlaceBlock[0]({
+      player: member,
+      block: {
+        dimension: overworld,
+        location: { x: 11, y: 64, z: 10 },
+        setType(t) {
+          placedSetType = t;
+        },
+      },
+    });
+    assert.equal(placedSetType, "minecraft:air", "unauthorized playerPlaceBlock inside spawn must be reverted");
+  });
+
+  it("registers native sp:* Enums, Admin Op permissions, /sp:help, /sp:toggle flip, and role-aware icon-backed /sp:gui", async () => {
+    resetMockState();
+    const overworld = {
+      id: "minecraft:overworld",
+      heightRange: { min: -64, max: 320 },
+      getEntities: () => [],
+      spawnParticle() {},
+    };
+    const store = new SpawnProtectionStateStore();
+    const startupEvent = {
+      customCommandRegistry: {
+        registerEnum(name, values) {
+          mockState.enums.set(name, values);
+        },
+        registerCommand(meta, handler) {
+          mockState.commands.set(meta.name, { meta, handler });
+        },
+      },
+    };
+    registerSpawnProtectionCommands(startupEvent, store);
+
+    // All 3 native sp:* enums registered
+    assert.ok(mockState.enums.has("sp:toggle_target"));
+    assert.ok(mockState.enums.has("sp:dimension"));
+    assert.ok(mockState.enums.has("sp:help_topic"));
+
+    // All 10 commands registered with cheatsRequired: false; 5 Op commands use CommandPermissionLevel.Admin (2)
+    assert.equal(mockState.commands.size, 10);
+    for (const [name, entry] of mockState.commands.entries()) {
+      assert.equal(entry.meta.cheatsRequired, false, `${name} must set cheatsRequired: false`);
+    }
+    for (const adminCmd of ["sp:status", "sp:toggle", "sp:set", "sp:center", "sp:allow"]) {
+      assert.equal(
+        mockState.commands.get(adminCmd).meta.permissionLevel,
+        2,
+        `${adminCmd} must require CommandPermissionLevel.Admin`,
+      );
+    }
+
+    // /sp:toggle <target> without boolean flips current value
+    assert.equal(store.getToggle("pvp"), true);
+    const flipRes = mockState.commands.get("sp:toggle").handler({}, "pvp", undefined);
+    assert.equal(flipRes.status, 0);
+    assert.equal(store.getToggle("pvp"), false);
+
+    // Role-aware /sp:help
+    const member = makePlayer("m1", overworld, { x: 0, y: 64, z: 0 }, { perm: 1 });
+    const op = makePlayer("op1", overworld, { x: 0, y: 64, z: 0 }, { perm: 2 });
+    const memberHelp = mockState.commands.get("sp:help").handler({ sourceEntity: member });
+    assert.equal(memberHelp.status, 0);
+    assert.ok(memberHelp.message.includes("/sp:gui"));
+    assert.equal(memberHelp.message.includes("/sp:allow"), false, "member help must hide Op commands");
+    const opHelp = mockState.commands.get("sp:help").handler({ sourceEntity: op });
+    assert.equal(opHelp.status, 0);
+    assert.ok(opHelp.message.includes("/sp:allow"), "Op help must include Op commands");
+    const topicHelp = mockState.commands.get("sp:help").handler({ sourceEntity: op }, "rtp");
+    assert.equal(topicHelp.status, 0);
+    assert.ok(topicHelp.message.includes("/sp:rtp"));
+
+    // Role-aware icon-backed /sp:gui: Member gets 4 icon buttons; Operator gets 8 icon buttons
+    mockState.formShowQueue.push({ canceled: true });
+    openSpawnProtectionGui(member, store);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(mockState.shownForms.length, 1);
+    assert.equal(mockState.shownForms[0].buttons.length, 4, "member GUI must have 4 buttons (RTP, Spawn, Unstuck, Help)");
+    for (const btn of mockState.shownForms[0].buttons) {
+      assert.ok(typeof btn.icon === "string" && btn.icon.startsWith("textures/"), "every GUI button must have a vanilla icon");
+    }
+    assert.equal(store.activeGuiPlayers.size, 0, "GUI concurrency lock must release in finally");
+
+    mockState.shownForms.length = 0;
+    mockState.formShowQueue.push({ canceled: true });
+    openSpawnProtectionGui(op, store);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(mockState.shownForms.length, 1);
+    assert.equal(mockState.shownForms[0].buttons.length, 8, "Operator GUI must include 4 admin buttons (total 8)");
+    for (const btn of mockState.shownForms[0].buttons) {
+      assert.ok(typeof btn.icon === "string" && btn.icon.startsWith("textures/"), "every Op GUI button must have a vanilla icon");
+    }
+    assert.equal(store.activeGuiPlayers.size, 0);
   });
 });

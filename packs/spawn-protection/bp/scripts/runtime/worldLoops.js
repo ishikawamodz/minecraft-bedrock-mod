@@ -28,7 +28,7 @@ import {
   clusterPlayersZeroMiss,
   computeBorderParticlePoints,
 } from "../core/zoneMath.js";
-import { safeReturnToOverworldSpawn } from "./safeTeleport.js";
+import { safeRemoveTickingArea, safeReturnToOverworldSpawn } from "./safeTeleport.js";
 import {
   PROP_RTP_PENDING,
   PROP_SPAWN_PENDING,
@@ -226,6 +226,10 @@ function scheduleJoinGuide(player, stateStore, config) {
       return;
     }
     try {
+      const liveCfg = stateStore?.config ?? config;
+      if (!evaluateWorldPosition(player.dimension.id, player.location, liveCfg).inside) {
+        return;
+      }
       player.sendMessage(formatJoinGuidePart1(overworldRadius));
     } catch {
       // Ignore transient chat errors
@@ -238,6 +242,10 @@ function scheduleJoinGuide(player, stateStore, config) {
       return;
     }
     try {
+      const liveCfg = stateStore?.config ?? config;
+      if (!evaluateWorldPosition(player.dimension.id, player.location, liveCfg).inside) {
+        return;
+      }
       player.sendMessage(formatJoinGuidePart2());
     } catch {
       // Ignore transient chat errors
@@ -572,6 +580,7 @@ export function registerWorldLoops(stateStore, config) {
   }
 
   stateStore.onConfigChanged = reconcileAllOnlinePlayers;
+  stateStore.onRemoveTickingArea = safeRemoveTickingArea;
 
   stateStore.onPlayerZoneSync = (player, _dimId, zone, nowTick) => {
     if (!player || !player.isValid) {
@@ -613,8 +622,9 @@ export function registerWorldLoops(stateStore, config) {
     }
   });
 
-  // 2. Player spawn: staggered join onboarding on `initialSpawn`, disconnect recovery first,
-  //    then Adventure Mode reconciliation, immediate buffs, and Phase 1 hotbar HUD if inside spawn.
+  // 2. Player spawn: disconnect recovery first, then Adventure Mode reconciliation,
+  //    immediate buffs, Phase 1 hotbar HUD, and staggered join onboarding strictly
+  //    when `initialSpawn === true` AND inside a protected zone (`SessionWelcomeTracker`).
   world.afterEvents.playerSpawn.subscribe((event) => {
     try {
       const player = event.player;
@@ -624,10 +634,6 @@ export function registerWorldLoops(stateStore, config) {
 
       const liveConfig = getConfig();
       ensureActiveLoopsRunning();
-
-      if (event.initialSpawn === true) {
-        scheduleJoinGuide(player, stateStore, liveConfig);
-      }
 
       const rtpPending = readPlayerBoolProperty(player, PROP_RTP_PENDING);
       const spawnPending = readPlayerBoolProperty(player, PROP_SPAWN_PENDING);
@@ -653,6 +659,12 @@ export function registerWorldLoops(stateStore, config) {
 
       const nowTick = system.currentTick;
       if (zone.inside) {
+        if (
+          event.initialSpawn === true &&
+          stateStore.sessionWelcome.tryConsumeWelcome(player.id, zone.inside)
+        ) {
+          scheduleJoinGuide(player, stateStore, liveConfig);
+        }
         stateStore.activeZonePlayerIds.add(player.id);
         trackPlayerEnterSpawn(player, nowTick);
         updatePlayerActionbar(player, stateStore, liveConfig, {
