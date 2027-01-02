@@ -16,56 +16,51 @@ export const ICICLE_BLOCK_ID = "minecraft:icicle";
 export const POWDER_SNOW_BLOCK_ID = "minecraft:powder_snow";
 export const ICICLE_MELT_LIGHT_THRESHOLD = 5;
 export const ICICLE_SAFE_LIGHT_LEVEL = 4;
+export const ICICLE_MAX_MELT_RADIUS = 10;
 
 /**
- * Compact overhead-first localized offsets around a dynamic light cell for detecting
- * nearby Bedrock 26.70 `minecraft:icicle` blocks without scanning full chunks.
- * Ordered so the highest-probability hanging ceiling positions are probed first.
+ * Computes the clamped 3D bounding box `{ from, to }` covering the full Manhattan light-melt
+ * radius (`max(1, min(10, round(lightLevel) - 5))`) around `coord` for a single native
+ * `dimension.containsBlock(new BlockVolume(from, to), { includeTypes: ["minecraft:icicle"] }, true)` check.
+ * Returns `null` when `lightLevel < ICICLE_MELT_LIGHT_THRESHOLD` (zero scan needed).
+ *
+ * @param {{ x: number, y: number, z: number } | null | undefined} coord
+ * @param {number} lightLevel
+ * @param {number} minY
+ * @param {number} maxY
+ * @returns {{
+ *   radius: number,
+ *   from: { x: number, y: number, z: number },
+ *   to: { x: number, y: number, z: number }
+ * } | null}
  */
-export const ICICLE_PROBE_OFFSETS = Object.freeze([
-  // Directly overhead column (1..4 blocks up)
-  Object.freeze([0, 1, 0]),
-  Object.freeze([0, 2, 0]),
-  Object.freeze([0, 3, 0]),
-  Object.freeze([0, 4, 0]),
-  // Remaining immediate 6-neighbors
-  Object.freeze([0, -1, 0]),
-  Object.freeze([1, 0, 0]),
-  Object.freeze([-1, 0, 0]),
-  Object.freeze([0, 0, 1]),
-  Object.freeze([0, 0, -1]),
-  // 3x3 ceiling ring at dy = 1
-  Object.freeze([1, 1, 0]),
-  Object.freeze([-1, 1, 0]),
-  Object.freeze([0, 1, 1]),
-  Object.freeze([0, 1, -1]),
-  Object.freeze([1, 1, 1]),
-  Object.freeze([1, 1, -1]),
-  Object.freeze([-1, 1, 1]),
-  Object.freeze([-1, 1, -1]),
-  // 3x3 ceiling ring at dy = 2
-  Object.freeze([1, 2, 0]),
-  Object.freeze([-1, 2, 0]),
-  Object.freeze([0, 2, 1]),
-  Object.freeze([0, 2, -1]),
-  Object.freeze([1, 2, 1]),
-  Object.freeze([1, 2, -1]),
-  Object.freeze([-1, 2, 1]),
-  Object.freeze([-1, 2, -1]),
-  // Cardinal radius-2 probes at dy = 0..2
-  Object.freeze([2, 0, 0]),
-  Object.freeze([-2, 0, 0]),
-  Object.freeze([0, 0, 2]),
-  Object.freeze([0, 0, -2]),
-  Object.freeze([2, 1, 0]),
-  Object.freeze([-2, 1, 0]),
-  Object.freeze([0, 1, 2]),
-  Object.freeze([0, 1, -2]),
-  Object.freeze([2, 2, 0]),
-  Object.freeze([-2, 2, 0]),
-  Object.freeze([0, 2, 2]),
-  Object.freeze([0, 2, -2]),
-]);
+export function computeIcicleMeltVolumeBounds(coord, lightLevel, minY, maxY) {
+  if (
+    !coord ||
+    typeof coord !== "object" ||
+    !Number.isFinite(coord.x) ||
+    !Number.isFinite(coord.y) ||
+    !Number.isFinite(coord.z) ||
+    !Number.isFinite(lightLevel) ||
+    lightLevel < ICICLE_MELT_LIGHT_THRESHOLD
+  ) {
+    return null;
+  }
+  const radius = Math.max(
+    1,
+    Math.min(ICICLE_MAX_MELT_RADIUS, Math.round(lightLevel) - ICICLE_MELT_LIGHT_THRESHOLD),
+  );
+  const cx = Math.floor(coord.x);
+  const cy = Math.floor(coord.y);
+  const cz = Math.floor(coord.z);
+  const lowY = Number.isFinite(minY) ? Math.max(minY, cy - radius) : cy - radius;
+  const highY = Number.isFinite(maxY) ? Math.min(maxY, cy + radius) : cy + radius;
+  return {
+    radius,
+    from: { x: cx - radius, y: lowY, z: cz - radius },
+    to: { x: cx + radius, y: highY, z: cz + radius },
+  };
+}
 
 export const CLEANUP_OUTCOME = Object.freeze({
   CLEARED: "cleared",
@@ -228,6 +223,24 @@ export function hasProtectedMetadata(item) {
     try {
       const enchants = ench.getEnchantments();
       if (!Array.isArray(enchants) || enchants.length > 0) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+  let dur = undefined;
+  try {
+    if (typeof item.getComponent === "function") {
+      dur = item.getComponent("minecraft:durability");
+    }
+  } catch {
+    // Non-durable items may throw on getComponent; treat as no durability
+    dur = undefined;
+  }
+  if (dur && typeof dur === "object") {
+    try {
+      if (typeof dur.damage === "number" && dur.damage > 0) {
         return true;
       }
     } catch {

@@ -7,8 +7,8 @@ import {
   ACTIVE_LIGHTS_PROPERTY,
   CLEANUP_OUTCOME,
   ICICLE_BLOCK_ID,
+  ICICLE_MAX_MELT_RADIUS,
   ICICLE_MELT_LIGHT_THRESHOLD,
-  ICICLE_PROBE_OFFSETS,
   ICICLE_SAFE_LIGHT_LEVEL,
   LIGHT_LEVELS,
   LIGHT_YIELD_TICKS,
@@ -24,6 +24,7 @@ import {
   buildPersistedLightCoords,
   clampYToRange,
   classifyGetBlockError,
+  computeIcicleMeltVolumeBounds,
   deserializeLightCoords,
   getDimensionFallbackYBounds,
   getItemLightLevel,
@@ -567,7 +568,25 @@ describe("torch-offhand torchLightLogic (v1.3.0 sneak+hit/break offhand auto-equ
     assert.equal(POWDER_SNOW_BLOCK_ID, "minecraft:powder_snow");
     assert.equal(ICICLE_MELT_LIGHT_THRESHOLD, 5);
     assert.equal(ICICLE_SAFE_LIGHT_LEVEL, 4);
-    assert.ok(ICICLE_PROBE_OFFSETS.length > 0);
+    assert.equal(ICICLE_MAX_MELT_RADIUS, 10);
+
+    // Full melt-radius BlockVolume bounds computation
+    assert.equal(computeIcicleMeltVolumeBounds({ x: 0, y: 65, z: 0 }, 4, -64, 319), null);
+    assert.deepEqual(computeIcicleMeltVolumeBounds({ x: 0, y: 65, z: 0 }, 15, -64, 319), {
+      radius: 10,
+      from: { x: -10, y: 55, z: -10 },
+      to: { x: 10, y: 75, z: 10 },
+    });
+    assert.deepEqual(computeIcicleMeltVolumeBounds({ x: 0, y: 315, z: 0 }, 14, -64, 319), {
+      radius: 9,
+      from: { x: -9, y: 306, z: -9 },
+      to: { x: 9, y: 319, z: 9 },
+    });
+    assert.deepEqual(computeIcicleMeltVolumeBounds({ x: 0, y: 2, z: 0 }, 5, 0, 127), {
+      radius: 1,
+      from: { x: -1, y: 1, z: -1 },
+      to: { x: 1, y: 3, z: 1 },
+    });
 
     // Replaceable block guards
     assert.equal(isReplaceableForLightBlock({ isValid: true, isAir: true, typeId: "minecraft:air" }), true);
@@ -651,11 +670,39 @@ describe("torch-offhand torchLightLogic (v1.3.0 sneak+hit/break offhand auto-equ
     assert.equal(hasProtectedMetadata(throwingNameTag), true);
     assert.equal(
       hasProtectedMetadata({
-        getComponent: () => ({
-          getEnchantments() {
-            throw new Error("corrupt enchantments");
-          },
-        }),
+        getComponent: (id) =>
+          id === "minecraft:enchantable"
+            ? {
+                getEnchantments() {
+                  throw new Error("corrupt enchantments");
+                },
+              }
+            : undefined,
+      }),
+      true,
+    );
+    assert.equal(
+      hasProtectedMetadata({
+        getComponent: (id) => (id === "minecraft:durability" ? { damage: 0, maxDurability: 100 } : undefined),
+      }),
+      false,
+    );
+    assert.equal(
+      hasProtectedMetadata({
+        getComponent: (id) => (id === "minecraft:durability" ? { damage: 5, maxDurability: 100 } : undefined),
+      }),
+      true,
+    );
+    assert.equal(
+      hasProtectedMetadata({
+        getComponent: (id) =>
+          id === "minecraft:durability"
+            ? {
+                get damage() {
+                  throw new Error("corrupt durability");
+                },
+              }
+            : undefined,
       }),
       true,
     );

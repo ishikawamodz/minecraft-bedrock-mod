@@ -8,12 +8,20 @@ import {
   SELF_HEAL_INTERVAL_TICKS,
 } from "../../packs/torch-offhand/bp/scripts/core/torchLightLogic.js";
 
+class MockBlockVolume {
+  constructor(from, to) {
+    this.from = { ...from };
+    this.to = { ...to };
+  }
+}
+
 const EquipmentSlot = {
   Mainhand: "Mainhand",
   Offhand: "Offhand",
 };
 
 globalThis.__TORCH_OFFHAND_MOCK_SERVER__ = {
+  BlockVolume: MockBlockVolume,
   EquipmentSlot,
   system: {},
   world: {},
@@ -33,6 +41,7 @@ module.registerHooks({
         shortCircuit: true,
         source: `
           const mock = globalThis.__TORCH_OFFHAND_MOCK_SERVER__;
+          export const BlockVolume = mock.BlockVolume;
           export const EquipmentSlot = mock.EquipmentSlot;
           export const system = mock.system;
           export const world = mock.world;
@@ -96,6 +105,7 @@ function createHarness(opts = {}) {
   const waterloggedKeys = new Set();
   const failSetTypeKeys = new Set();
   const blockQueries = [];
+  const containsBlockCalls = [];
   const unloadedKeys = new Set();
 
   function coordKey(dimId, x, y, z) {
@@ -110,6 +120,32 @@ function createHarness(opts = {}) {
           return heightRange();
         }
         return heightRange;
+      },
+      containsBlock(volume, filter, allowUnloadedChunks) {
+        containsBlockCalls.push({ dimId, volume, filter, allowUnloadedChunks });
+        const includeTypes = Array.isArray(filter?.includeTypes) ? filter.includeTypes : [];
+        const minX = Math.min(volume.from.x, volume.to.x);
+        const maxX = Math.max(volume.from.x, volume.to.x);
+        const minY = Math.min(volume.from.y, volume.to.y);
+        const maxY = Math.max(volume.from.y, volume.to.y);
+        const minZ = Math.min(volume.from.z, volume.to.z);
+        const maxZ = Math.max(volume.from.z, volume.to.z);
+        for (const [key, typeId] of blocks.entries()) {
+          if (!includeTypes.includes(typeId)) {
+            continue;
+          }
+          const [kDim, sx, sy, sz] = key.split("|");
+          if (kDim !== dimId) {
+            continue;
+          }
+          const x = Number(sx);
+          const y = Number(sy);
+          const z = Number(sz);
+          if (x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ) {
+            return true;
+          }
+        }
+        return false;
       },
       getBlock({ x, y, z }) {
         blockQueries.push({ dimId, x, y, z });
@@ -213,6 +249,9 @@ function createHarness(opts = {}) {
               return slots[slot];
             },
             setEquipment(slot, item) {
+              if (pOpts.onSetEquipment) {
+                pOpts.onSetEquipment(slot, item, slots);
+              }
               slots[slot] = item;
             },
           };
@@ -226,6 +265,10 @@ function createHarness(opts = {}) {
         commands.push(cmd);
         if (pOpts.onRunCommand) {
           return pOpts.onRunCommand(cmd, slots);
+        }
+        if (cmd === "replaceitem entity @s slot.weapon.offhand 0 air 1") {
+          slots[EquipmentSlot.Offhand] = undefined;
+          return { successCount: 1 };
         }
         const match = cmd.match(
           /^replaceitem entity @s slot\.weapon\.offhand 0 keep (minecraft:[a-z0-9_]+) (\d+)$/,
@@ -291,7 +334,12 @@ function createHarness(opts = {}) {
     },
   };
 
-  const controller = createTorchOffhandController({ world, system, EquipmentSlot });
+  const controller = createTorchOffhandController({
+    world,
+    system,
+    EquipmentSlot,
+    BlockVolume: MockBlockVolume,
+  });
 
   return {
     controller,
@@ -304,6 +352,7 @@ function createHarness(opts = {}) {
     waterloggedKeys,
     failSetTypeKeys,
     blockQueries,
+    containsBlockCalls,
     unloadedKeys,
     dynamicProps,
     dimensions,
@@ -652,42 +701,52 @@ describe("torch-offhand runtime controller (v1.3.0)", () => {
     assert.equal(h.blocks.get(headKey), "minecraft:stone");
   });
 
-  it("caps dynamic light to level 4 near hanging minecraft:icicle and skips probes for <= 4 items", () => {
+  it("uses 1 native BlockVolume containsBlock call across full melt radius and skips calls for <= 4 items", () => {
     const h = createHarness();
-    const icicleKey = h.coordKey("minecraft:overworld", 0, 68, 0);
-    h.blocks.set(icicleKey, "minecraft:icicle");
+    // Place icicle 9 blocks away (within torch radius 9, outside redstone_torch radius 2)
+    const farIcicleKey = h.coordKey("minecraft:overworld", 9, 65, 0);
+    h.blocks.set(farIcicleKey, "minecraft:icicle");
 
     const p = h.addPlayer({
       id: "pIce",
       location: { x: 0, y: 64, z: 0 },
-      mainhand: makeItem("minecraft:torch", 16),
+      mainhand: makeItem("minecraft:redstone_torch", 16),
     });
     h.emit("playerSpawn", { player: p, initialSpawn: true });
 
-    // Under icicle -> torch (14) capped to level 4 (safe from melting icicles)
+    // Redstone torch (level 7, radius 2) does not reach x=9 -> full level 7 in 1 containsBlock call
+    h.containsBlockCalls.length = 0;
     h.runPoll();
     const headKey = h.coordKey("minecraft:overworld", 0, 65, 0);
+    assert.equal(h.containsBlockCalls.length, 1);
+    assert.equal(h.containsBlockCalls[0].allowUnloadedChunks, true);
+    assert.equal(h.blocks.get(headKey), "minecraft:light_block_7");
+
+    // Switching stationary to torch (level 14, radius 9) invalidates radius cache and caps to level 4
+    p.getComponent("minecraft:equippable").setEquipment(
+      EquipmentSlot.Mainhand,
+      makeItem("minecraft:torch", 16),
+    );
+    h.containsBlockCalls.length = 0;
+    h.runPoll();
+    assert.equal(h.containsBlockCalls.length, 1);
     assert.equal(h.blocks.get(headKey), "minecraft:light_block_4");
 
-    // Move away from icicle -> full level 14 restored
-    p.location = { x: 10, y: 64, z: 10 };
+    // Move far away from icicle -> full level 14 restored
+    p.location = { x: -20, y: 64, z: -20 };
     h.runPoll();
-    assert.equal(h.blocks.get(h.coordKey("minecraft:overworld", 10, 65, 10)), "minecraft:light_block_14");
+    assert.equal(h.blocks.get(h.coordKey("minecraft:overworld", -20, 65, -20)), "minecraft:light_block_14");
 
-    // Holding ice_crystal (level 4 < 5) performs zero icicle probe queries
+    // Holding ice_crystal (level 4 < 5) performs zero containsBlock calls
     p.location = { x: 0, y: 64, z: 0 };
     p.getComponent("minecraft:equippable").setEquipment(
       EquipmentSlot.Mainhand,
       makeItem("minecraft:ice_crystal", 4),
     );
-    h.blockQueries.length = 0;
+    h.containsBlockCalls.length = 0;
     h.runPoll();
     assert.equal(h.blocks.get(headKey), "minecraft:light_block_4");
-    assert.equal(
-      h.blockQueries.some((q) => q.y === 68),
-      false,
-      "level <= 4 items must not probe for icicles",
-    );
+    assert.equal(h.containsBlockCalls.length, 0, "level <= 4 items must not call containsBlock");
   });
 
   it("suppresses dynamic light immediately on minecraft:invisibility and restores when expired", () => {
@@ -793,5 +852,66 @@ describe("torch-offhand runtime controller (v1.3.0)", () => {
       false,
     );
     assert.equal(h.blocks.get(h.coordKey("minecraft:nether", 2, 127, 2)), "minecraft:light_block_14");
+  });
+
+  it("rolls back Offhand on Mainhand-clear throw, prunes expired yieldedCoords, and drains orphaned holders at 0 players", () => {
+    const h = createHarness();
+
+    // 1. Mainhand-clear throw -> rolls back Offhand via setEquipment(Offhand, undefined) (zero dupe)
+    const pThrow1 = h.addPlayer({
+      id: "pThrow1",
+      isSneaking: true,
+      mainhand: makeItem("minecraft:torch", 16),
+      onSetEquipment(slot, item) {
+        if (slot === EquipmentSlot.Mainhand && item === undefined) {
+          throw new Error("mainhand locked");
+        }
+      },
+    });
+    h.emit("entityHitBlock", { damagingEntity: pThrow1 });
+    h.flushRuns();
+    assert.equal(pThrow1.getComponent("minecraft:equippable").getEquipment(EquipmentSlot.Mainhand)?.amount, 16);
+    assert.equal(pThrow1.getComponent("minecraft:equippable").getEquipment(EquipmentSlot.Offhand), undefined);
+
+    // 2. Both Mainhand and Offhand setEquipment throw -> falls back to replaceitem air command
+    const pThrow2 = h.addPlayer({
+      id: "pThrow2",
+      isSneaking: true,
+      mainhand: makeItem("minecraft:lantern", 4),
+      onSetEquipment(_slot, item) {
+        if (item === undefined) {
+          throw new Error("slot API unavailable");
+        }
+      },
+    });
+    h.emit("entityHitBlock", { damagingEntity: pThrow2 });
+    h.flushRuns();
+    assert.equal(pThrow2.commands.includes("replaceitem entity @s slot.weapon.offhand 0 air 1"), true);
+    assert.equal(pThrow2.getComponent("minecraft:equippable").getEquipment(EquipmentSlot.Offhand), undefined);
+
+    // 3. Expired yieldedCoords entries are pruned on 40-tick retry pass without revisiting coord
+    h.emit("playerSpawn", { player: pThrow1, initialSpawn: true });
+    h.runPoll();
+    h.emit("beforeInteractBlock", {
+      player: pThrow1,
+      block: { dimension: pThrow1.dimension, location: { x: 0, y: 64, z: 0 } },
+      blockFace: "Up",
+    });
+    assert.equal(h.controller.yieldedCoords.size, 1);
+    h.advanceTick(10);
+    h.runRetry();
+    assert.equal(h.controller.yieldedCoords.size, 0);
+
+    // 4. Orphaned holders left when players array empties without playerLeave are drained & loops sleep
+    h.runPoll();
+    const headKey = h.coordKey("minecraft:overworld", 0, 65, 0);
+    assert.equal(h.blocks.get(headKey), "minecraft:light_block_15");
+    assert.equal(h.controller.registry.holders.size > 0, true);
+    h.players.length = 0; // simulate abrupt empty player list without playerLeave event
+    h.runPoll();
+    assert.equal(h.controller.registry.holders.size, 0);
+    assert.equal(h.blocks.get(headKey), "minecraft:air");
+    assert.equal(h.controller.isRunning(), false);
+    assert.equal(h.intervals.size, 0);
   });
 });

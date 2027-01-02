@@ -1,9 +1,8 @@
-import { EquipmentSlot, system, world } from "@minecraft/server";
+import { BlockVolume, EquipmentSlot, system, world } from "@minecraft/server";
 import {
   ACTIVE_LIGHTS_PROPERTY,
   ICICLE_BLOCK_ID,
   ICICLE_MELT_LIGHT_THRESHOLD,
-  ICICLE_PROBE_OFFSETS,
   LIGHT_YIELD_TICKS,
   LightRegistry,
   PERSIST_INTERVAL_TICKS,
@@ -14,6 +13,7 @@ import {
   buildOffhandReplaceItemCommand,
   buildPersistedLightCoords,
   clampYToRange,
+  computeIcicleMeltVolumeBounds,
   deserializeLightCoords,
   getDimensionFallbackYBounds,
   getItemLightLevel,
@@ -39,13 +39,15 @@ let started = false;
  * @param {{
  *   world?: any,
  *   system?: any,
- *   EquipmentSlot?: any
+ *   EquipmentSlot?: any,
+ *   BlockVolume?: any
  * }} [deps]
  */
 export function createTorchOffhandController(deps = {}) {
   const worldApi = deps.world ?? world;
   const systemApi = deps.system ?? system;
   const slotEnum = deps.EquipmentSlot ?? EquipmentSlot;
+  const BlockVolumeCtor = deps.BlockVolume ?? BlockVolume;
 
   const registry = new LightRegistry();
   const pendingCleanups = new PendingCleanupQueue();
@@ -59,7 +61,7 @@ export function createTorchOffhandController(deps = {}) {
   const lastEquipAttemptTick = new Map();
   /** @type {Map<string, number>} */
   const yieldedCoords = new Map();
-  /** @type {Map<string, { coordKey: string, hasIcicle: boolean, checkedTick: number }>} */
+  /** @type {Map<string, { coordKey: string, radius: number, hasIcicle: boolean, checkedTick: number }>} */
   const icicleGuardCache = new Map();
 
   let dirty = false;
@@ -207,6 +209,30 @@ export function createTorchOffhandController(deps = {}) {
     return true;
   }
 
+  function pruneExpiredYields(tick) {
+    if (yieldedCoords.size === 0) {
+      return;
+    }
+    for (const [key, expiry] of yieldedCoords.entries()) {
+      if (tick >= expiry) {
+        yieldedCoords.delete(key);
+      }
+    }
+  }
+
+  function drainAllHolders() {
+    if (registry.holders.size === 0) {
+      return;
+    }
+    const holderIds = Array.from(registry.holders.keys());
+    for (let i = 0; i < holderIds.length; i++) {
+      const holderId = holderIds[i];
+      spectatorCache.delete(holderId);
+      lastEquipAttemptTick.delete(holderId);
+      clearPlayerLight(holderId);
+    }
+  }
+
   function retryPendingCleanups() {
     if (pendingCleanups.size === 0) {
       return;
@@ -240,37 +266,43 @@ export function createTorchOffhandController(deps = {}) {
     return getDimensionFallbackYBounds(dimId);
   }
 
-  function hasNearbyIcicle(dim, coord, minY, maxY) {
-    for (let i = 0; i < ICICLE_PROBE_OFFSETS.length; i++) {
-      const [dx, dy, dz] = ICICLE_PROBE_OFFSETS[i];
-      const ny = coord.y + dy;
-      if (ny < minY || ny > maxY) {
-        continue;
-      }
-      try {
-        const block = dim.getBlock({ x: coord.x + dx, y: ny, z: coord.z + dz });
-        if (block && block.isValid && block.typeId === ICICLE_BLOCK_ID) {
-          return true;
-        }
-      } catch {
-        // Ignore unloaded/OOB probe cells
-      }
+  function hasNearbyIcicle(dim, bounds) {
+    if (!bounds || typeof dim?.containsBlock !== "function" || typeof BlockVolumeCtor !== "function") {
+      return false;
     }
-    return false;
+    try {
+      return dim.containsBlock(
+        new BlockVolumeCtor(bounds.from, bounds.to),
+        { includeTypes: [ICICLE_BLOCK_ID] },
+        true,
+      ) === true;
+    } catch {
+      return false;
+    }
   }
 
-  function checkNearbyIcicleCached(playerId, dim, coord, minY, maxY, tick) {
+  function checkNearbyIcicleCached(playerId, dim, coord, lightLevel, minY, maxY, tick) {
+    const bounds = computeIcicleMeltVolumeBounds(coord, lightLevel, minY, maxY);
+    if (!bounds) {
+      return false;
+    }
     const coordKey = makeCoordKey(coord);
     const cached = icicleGuardCache.get(playerId);
     if (
       cached &&
       cached.coordKey === coordKey &&
+      cached.radius === bounds.radius &&
       tick - cached.checkedTick < SELF_HEAL_INTERVAL_TICKS
     ) {
       return cached.hasIcicle;
     }
-    const found = hasNearbyIcicle(dim, coord, minY, maxY);
-    icicleGuardCache.set(playerId, { coordKey, hasIcicle: found, checkedTick: tick });
+    const found = hasNearbyIcicle(dim, bounds);
+    icicleGuardCache.set(playerId, {
+      coordKey,
+      radius: bounds.radius,
+      hasIcicle: found,
+      checkedTick: tick,
+    });
     return found;
   }
 
@@ -406,12 +438,12 @@ export function createTorchOffhandController(deps = {}) {
 
     const { coord: targetCoord, block: targetBlock, dim: targetDim, minY, maxY } = target;
 
-    // Localized Bedrock 26.70 Ice Caves icicle melt guard (0 probes when rawLevel < 5)
+    // Localized Bedrock 26.70 Ice Caves icicle melt guard (1 native C++ BlockVolume call; 0 calls when rawLevel < 5)
     const level =
       rawLevel >= ICICLE_MELT_LIGHT_THRESHOLD
         ? resolveIcicleSafeLightLevel(
             rawLevel,
-            checkNearbyIcicleCached(player.id, targetDim, targetCoord, minY, maxY, tick),
+            checkNearbyIcicleCached(player.id, targetDim, targetCoord, rawLevel, minY, maxY, tick),
           )
         : rawLevel;
 
@@ -562,18 +594,36 @@ export function createTorchOffhandController(deps = {}) {
         return;
       }
 
+      let res;
       try {
-        const res = player.runCommand(cmd);
-        if (res && res.successCount > 0) {
-          equip.setEquipment(slotEnum.Mainhand, undefined);
-        }
+        res = player.runCommand(cmd);
       } catch {
         // Leave mainhand intact if replaceitem fails
+        return;
+      }
+      if (!res || res.successCount <= 0) {
+        return;
+      }
+      try {
+        equip.setEquipment(slotEnum.Mainhand, undefined);
+      } catch {
+        // Roll back the offhand placement so a failed Mainhand clear can never duplicate items
+        try {
+          equip.setEquipment(slotEnum.Offhand, undefined);
+        } catch {
+          try {
+            player.runCommand("replaceitem entity @s slot.weapon.offhand 0 air 1");
+          } catch {
+            // Best-effort rollback exhausted
+          }
+        }
       }
     });
   }
 
   function stopLoopsIfEmpty() {
+    drainAllHolders();
+    yieldedCoords.clear();
     flushPersistedLights(false);
     if (pollRunId !== null) {
       systemApi.clearRun(pollRunId);
@@ -600,9 +650,7 @@ export function createTorchOffhandController(deps = {}) {
           return;
         }
         if (players.length === 0) {
-          if (registry.holders.size === 0) {
-            stopLoopsIfEmpty();
-          }
+          stopLoopsIfEmpty();
           return;
         }
         for (let i = 0; i < players.length; i++) {
@@ -627,6 +675,7 @@ export function createTorchOffhandController(deps = {}) {
 
     if (retryRunId === null) {
       retryRunId = systemApi.runInterval(() => {
+        pruneExpiredYields(systemApi.currentTick);
         retryPendingCleanups();
       }, SELF_HEAL_INTERVAL_TICKS);
     }
@@ -673,7 +722,11 @@ export function createTorchOffhandController(deps = {}) {
           z: Math.floor(loc.z),
         });
 
-        const expiry = systemApi.currentTick + LIGHT_YIELD_TICKS;
+        const now = systemApi.currentTick;
+        if (yieldedCoords.size >= 64) {
+          pruneExpiredYields(now);
+        }
+        const expiry = now + LIGHT_YIELD_TICKS;
         for (let i = 0; i < candidates.length; i++) {
           const coord = candidates[i];
           if (registry.getCellLevel(coord) > 0) {
