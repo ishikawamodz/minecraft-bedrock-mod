@@ -1,12 +1,13 @@
 /**
- * Stable `@minecraft/server` `2.6.0` custom command registration for World Border:
- * - `/wb:status` (Any player, `cheatsRequired: false`, `origin.sourceEntity instanceof Player` guard)
- * - `/wb:set <dimension> <diameter>` (Operators + BDS console, `cheatsRequired: false`)
- * - `/wb:center <dimension> <x> <z>` (Operators + BDS console, `cheatsRequired: false`)
- * - `/wb:toggle <dimension> <enabled>` (Operators + BDS console, `cheatsRequired: false`)
+ * Stable `@minecraft/server` `2.12.0` custom command registration for World Border (`wb:`):
+ * - Player commands (`CommandPermissionLevel.Any`, `cheatsRequired: false`):
+ *   `/wb:status`, `/wb:help [topic]` (role-aware)
+ * - Operator / console commands (`CommandPermissionLevel.Admin`, `cheatsRequired: false`):
+ *   `/wb:gui` (in-game Operators only), `/wb:set <dimension> <diameter>`,
+ *   `/wb:center <dimension> <x> <z>`, `/wb:toggle <dimension> [enabled]`
  *
- * All world-state mutations are deferred via `system.run(...)` out of the `before`
- * command execution context.
+ * Registers native Bedrock enums (`wb:dimension`, `wb:help_topic`) for tab-autocomplete
+ * and defers all world-state / UI mutations via `system.run(...)`.
  */
 
 import {
@@ -17,16 +18,54 @@ import {
   PlayerPermissionLevel,
   system,
 } from "@minecraft/server";
+import { PACK_VERSION } from "../config.js";
 import {
   MAX_CENTER_COORD,
   OVERWORLD_ID,
   PREFIX_SHORT,
+  WB_DIMENSION_ENUM,
+  WB_HELP_TOPICS,
   evaluateBorderPosition,
   formatDimensionName,
   normalizeDimensionArg,
 } from "../core/borderMath.js";
+import { isPlayerOperator } from "./borderStore.js";
+import { openWorldBorderGui } from "./gui.js";
 
 const SPAWN_PROTECTION_RTP_OVERLAP_DIAMETER = 2000;
+
+const HELP_DOCS = Object.freeze({
+  status: Object.freeze({
+    adminOnly: false,
+    usage: "/wb:status",
+    description: "Show your current dimension's world border state, size, center, and distance to edge.",
+    examples: ["/wb:status"],
+  }),
+  gui: Object.freeze({
+    adminOnly: true,
+    usage: "/wb:gui",
+    description: "Open the icon-backed Operator World Border menu (presets, 8:1 Nether sync, radius/center editor).",
+    examples: ["/wb:gui"],
+  }),
+  set: Object.freeze({
+    adminOnly: true,
+    usage: "/wb:set <dimension> <diameter>",
+    description: "Set the world border diameter (64..60000000) for a dimension live.",
+    examples: ["/wb:set overworld 24000", "/wb:set nether 3000", "/wb:set the_end 4000"],
+  }),
+  center: Object.freeze({
+    adminOnly: true,
+    usage: "/wb:center <dimension> <x> <z>",
+    description: "Set the world border center (x, z) for a dimension live.",
+    examples: ["/wb:center overworld 0 0", "/wb:center nether 0 0"],
+  }),
+  toggle: Object.freeze({
+    adminOnly: true,
+    usage: "/wb:toggle <dimension> [enabled]",
+    description: "Enable, disable, or flip a dimension's world border live (omit [enabled] to flip).",
+    examples: ["/wb:toggle the_end true", "/wb:toggle nether false", "/wb:toggle overworld"],
+  }),
+});
 
 /**
  * Verifies that an admin command origin is either the BDS console/server
@@ -118,6 +157,86 @@ function handleStatusCommand(origin, store) {
 }
 
 /**
+ * Handler for `/wb:help [topic]` (role-aware for players, Operators, and console).
+ *
+ * @param {import("@minecraft/server").CustomCommandOrigin} origin
+ * @param {unknown} rawTopic
+ */
+function handleHelpCommand(origin, rawTopic) {
+  const source = origin?.sourceEntity;
+  const isOpOrConsole =
+    source === undefined || source === null || (source instanceof Player && isPlayerOperator(source));
+  const topic = typeof rawTopic === "string" ? rawTopic.trim().toLowerCase() : "";
+
+  if (!topic) {
+    const lines = [
+      `${PREFIX_SHORT} \u00a7eWorld Border v${PACK_VERSION} Commands:`,
+      "\u00a7a/wb:status \u00a77- Show current dimension border size, center & edge distance",
+      "\u00a7a/wb:help [topic] \u00a77- Detailed command usage & examples",
+    ];
+    if (isOpOrConsole) {
+      lines.push(
+        "\u00a7f/wb:gui \u00a77- Open the Operator World Border menu (presets & editor)",
+        "\u00a7f/wb:set <dimension> <diameter> \u00a77- Set border diameter (64..60000000)",
+        "\u00a7f/wb:center <dimension> <x> <z> \u00a77- Set border center coordinates",
+        "\u00a7f/wb:toggle <dimension> [enabled] \u00a77- Enable, disable, or flip border",
+      );
+    }
+    return { status: CustomCommandStatus.Success, message: lines.join("\n") };
+  }
+
+  const doc = HELP_DOCS[topic];
+  if (!doc || (doc.adminOnly && !isOpOrConsole)) {
+    const visibleTopics = isOpOrConsole
+      ? WB_HELP_TOPICS
+      : WB_HELP_TOPICS.filter((t) => !HELP_DOCS[t]?.adminOnly);
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX_SHORT} \u00a7cUnknown help topic "${rawTopic}". Valid topics: \u00a7f${visibleTopics.join(", ")}\u00a7c.`,
+    };
+  }
+
+  const lines = [
+    `${PREFIX_SHORT} \u00a7eCommand Help: \u00a7f/wb:${topic}`,
+    `\u00a77Usage: \u00a7f${doc.usage}`,
+    `\u00a77Description: \u00a7f${doc.description}`,
+    `\u00a77Examples: \u00a7f${doc.examples.join(" \u00a77| \u00a7f")}`,
+  ];
+  return { status: CustomCommandStatus.Success, message: lines.join("\n") };
+}
+
+/**
+ * Handler for `/wb:gui` (in-game Operators only).
+ *
+ * @param {import("@minecraft/server").CustomCommandOrigin} origin
+ * @param {import("./borderStore.js").WorldBorderStore} store
+ */
+function handleGuiCommand(origin, store) {
+  const source = origin?.sourceEntity;
+  if (!(source instanceof Player)) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX_SHORT} \u00a7c/wb:gui can only be opened by an in-game Operator.`,
+    };
+  }
+  if (!isPlayerOperator(source)) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX_SHORT} \u00a7cOnly Operators can open /wb:gui.`,
+    };
+  }
+
+  system.run(() => {
+    openWorldBorderGui(source, store);
+  });
+
+  return {
+    status: CustomCommandStatus.Success,
+    message: `${PREFIX_SHORT} \u00a77Close chat to open World Border menu...`,
+  };
+}
+
+/**
  * Handler for `/wb:set <dimension> <diameter>`.
  *
  * @param {import("@minecraft/server").CustomCommandOrigin} origin
@@ -135,7 +254,7 @@ function handleSetCommand(origin, store, rawDimension, rawDiameter) {
   if (!dimId) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `${PREFIX_SHORT} \u00a7cInvalid dimension. Use overworld, nether, or end.`,
+      message: `${PREFIX_SHORT} \u00a7cInvalid dimension. Use overworld, nether, or the_end.`,
     };
   }
 
@@ -189,7 +308,7 @@ function handleCenterCommand(origin, store, rawDimension, rawX, rawZ) {
   if (!dimId) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `${PREFIX_SHORT} \u00a7cInvalid dimension. Use overworld, nether, or end.`,
+      message: `${PREFIX_SHORT} \u00a7cInvalid dimension. Use overworld, nether, or the_end.`,
     };
   }
 
@@ -222,7 +341,8 @@ function handleCenterCommand(origin, store, rawDimension, rawX, rawZ) {
 }
 
 /**
- * Handler for `/wb:toggle <dimension> <enabled>`.
+ * Handler for `/wb:toggle <dimension> [enabled]`.
+ * Omits `enabled` to flip the current dimension state.
  *
  * @param {import("@minecraft/server").CustomCommandOrigin} origin
  * @param {import("./borderStore.js").WorldBorderStore} store
@@ -239,11 +359,12 @@ function handleToggleCommand(origin, store, rawDimension, rawEnabled) {
   if (!dimId) {
     return {
       status: CustomCommandStatus.Failure,
-      message: `${PREFIX_SHORT} \u00a7cInvalid dimension. Use overworld, nether, or end.`,
+      message: `${PREFIX_SHORT} \u00a7cInvalid dimension. Use overworld, nether, or the_end.`,
     };
   }
 
-  const enabled = Boolean(rawEnabled);
+  const current = Boolean(store.getDimension(dimId)?.enabled);
+  const enabled = typeof rawEnabled === "boolean" ? rawEnabled : !current;
   const dimName = formatDimensionName(dimId);
 
   system.run(() => {
@@ -258,14 +379,23 @@ function handleToggleCommand(origin, store, rawDimension, rawEnabled) {
 }
 
 /**
- * Registers `/wb:status`, `/wb:set`, `/wb:center`, and `/wb:toggle` during
- * `system.beforeEvents.startup`.
+ * Registers `/wb:status`, `/wb:help`, `/wb:gui`, `/wb:set`, `/wb:center`, and `/wb:toggle`
+ * with native `wb:*` enums during `system.beforeEvents.startup`.
  *
  * @param {import("@minecraft/server").StartupEvent} startupEvent
  * @param {import("./borderStore.js").WorldBorderStore} store
  */
 export function registerWorldBorderCommands(startupEvent, store) {
   const registry = startupEvent.customCommandRegistry;
+  const opLevel = CommandPermissionLevel.Admin;
+  const hasEnums =
+    typeof registry.registerEnum === "function" &&
+    CustomCommandParamType.Enum !== undefined;
+
+  if (hasEnums) {
+    registry.registerEnum("wb:dimension", [...WB_DIMENSION_ENUM]);
+    registry.registerEnum("wb:help_topic", [...WB_HELP_TOPICS]);
+  }
 
   registry.registerCommand(
     {
@@ -279,12 +409,39 @@ export function registerWorldBorderCommands(startupEvent, store) {
 
   registry.registerCommand(
     {
+      name: "wb:help",
+      description: "Show World Border command usage and examples",
+      permissionLevel: CommandPermissionLevel.Any,
+      cheatsRequired: false,
+      optionalParameters: [
+        hasEnums
+          ? { name: "wb:help_topic", type: CustomCommandParamType.Enum }
+          : { name: "topic", type: CustomCommandParamType.String },
+      ],
+    },
+    (origin, topic) => handleHelpCommand(origin, topic),
+  );
+
+  registry.registerCommand(
+    {
+      name: "wb:gui",
+      description: "Open the interactive icon-backed World Border menu (Operators)",
+      permissionLevel: opLevel,
+      cheatsRequired: false,
+    },
+    (origin) => handleGuiCommand(origin, store),
+  );
+
+  registry.registerCommand(
+    {
       name: "wb:set",
       description: "Set the world border diameter for a dimension (Operators / console)",
-      permissionLevel: CommandPermissionLevel.Admin,
+      permissionLevel: opLevel,
       cheatsRequired: false,
       mandatoryParameters: [
-        { name: "dimension", type: CustomCommandParamType.String },
+        hasEnums
+          ? { name: "wb:dimension", type: CustomCommandParamType.Enum }
+          : { name: "dimension", type: CustomCommandParamType.String },
         { name: "diameter", type: CustomCommandParamType.Integer },
       ],
     },
@@ -295,10 +452,12 @@ export function registerWorldBorderCommands(startupEvent, store) {
     {
       name: "wb:center",
       description: "Set the world border center (x, z) for a dimension (Operators / console)",
-      permissionLevel: CommandPermissionLevel.Admin,
+      permissionLevel: opLevel,
       cheatsRequired: false,
       mandatoryParameters: [
-        { name: "dimension", type: CustomCommandParamType.String },
+        hasEnums
+          ? { name: "wb:dimension", type: CustomCommandParamType.Enum }
+          : { name: "dimension", type: CustomCommandParamType.String },
         { name: "x", type: CustomCommandParamType.Integer },
         { name: "z", type: CustomCommandParamType.Integer },
       ],
@@ -309,11 +468,15 @@ export function registerWorldBorderCommands(startupEvent, store) {
   registry.registerCommand(
     {
       name: "wb:toggle",
-      description: "Enable or disable the world border for a dimension (Operators / console)",
-      permissionLevel: CommandPermissionLevel.Admin,
+      description: "Enable, disable, or flip the world border for a dimension (Operators / console)",
+      permissionLevel: opLevel,
       cheatsRequired: false,
       mandatoryParameters: [
-        { name: "dimension", type: CustomCommandParamType.String },
+        hasEnums
+          ? { name: "wb:dimension", type: CustomCommandParamType.Enum }
+          : { name: "dimension", type: CustomCommandParamType.String },
+      ],
+      optionalParameters: [
         { name: "enabled", type: CustomCommandParamType.Boolean },
       ],
     },

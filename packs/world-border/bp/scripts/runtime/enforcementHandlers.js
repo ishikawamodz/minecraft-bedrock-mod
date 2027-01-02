@@ -3,6 +3,10 @@
  * - `playerBreakBlock`: cancels block breaking outside an enabled border.
  * - `playerInteractWithBlock`: cancels interaction/placement if either the clicked
  *   block or its `blockFace`-offset target block lies outside an enabled border.
+ * - `playerInteractWithEntity`: cancels mounting or interacting with entities
+ *   positioned outside an enabled border (prevents boat/mount edge-clipping).
+ * - `itemUse`: blocks outward Ender Pearl throws near an enabled border and
+ *   Chorus Fruit / Ender Pearl use when already outside an enabled border.
  * - `explosion`: filters out impacted blocks outside an enabled border only when
  *   at least one block is removed (composing cleanly with `no-grief-creeper` and
  *   `spawn-protection`).
@@ -15,9 +19,11 @@
 
 import { Player, system, world } from "@minecraft/server";
 import {
+  EDGE_CLIP_ITEMS,
   PREFIX_SHORT,
   evaluateBorderPosition,
   isBorderExemptMode,
+  isFacingOutwardNearBorder,
   offsetLocationByBlockFace,
   shouldCancelFallGraceDamage,
 } from "../core/borderMath.js";
@@ -203,6 +209,105 @@ export function registerEnforcementHandlers(store) {
       }
     }
   });
+
+  if (world.beforeEvents.playerInteractWithEntity?.subscribe) {
+    world.beforeEvents.playerInteractWithEntity.subscribe((event) => {
+      const player = event.player;
+      const target = event.target;
+      if (!player || !target || isPlayerBorderExempt(player)) {
+        return;
+      }
+
+      let dimId = "";
+      let targetLoc = null;
+      try {
+        dimId = target.dimension.id;
+        targetLoc = target.location;
+      } catch {
+        return;
+      }
+
+      const res = evaluateBorderPosition({
+        dimensionId: dimId,
+        location: targetLoc,
+        config: store.config,
+      });
+      if (res.enabled && res.outside) {
+        event.cancel = true;
+        scheduleBorderWarning(
+          player,
+          store,
+          `${PREFIX_SHORT} \u00a7eYou cannot interact with or mount entities beyond the world border.`,
+        );
+      }
+    });
+  }
+
+  if (world.beforeEvents.itemUse?.subscribe) {
+    world.beforeEvents.itemUse.subscribe((event) => {
+      const source = event.source;
+      if (!(source instanceof Player) || isPlayerBorderExempt(source)) {
+        return;
+      }
+      const itemTypeId = event.itemStack?.typeId ?? "";
+      if (!EDGE_CLIP_ITEMS.has(itemTypeId)) {
+        return;
+      }
+
+      let dimId = "";
+      let loc = null;
+      let viewDir = null;
+      try {
+        dimId = source.dimension.id;
+        loc = source.location;
+        if (typeof source.getViewDirection === "function") {
+          viewDir = source.getViewDirection();
+        }
+      } catch {
+        return;
+      }
+
+      const evalRes = evaluateBorderPosition({
+        dimensionId: dimId,
+        location: loc,
+        config: store.config,
+      });
+      if (!evalRes.enabled) {
+        return;
+      }
+
+      if (itemTypeId === "minecraft:ender_pearl") {
+        const proximity = store.config.limits.pearlEdgeGuardDistance ?? 8;
+        if (
+          evalRes.outside ||
+          isFacingOutwardNearBorder({
+            location: loc,
+            viewDirection: viewDir,
+            center: evalRes.center,
+            halfWidth: evalRes.halfWidth,
+            proximityBlocks: proximity,
+          })
+        ) {
+          event.cancel = true;
+          scheduleBorderWarning(
+            source,
+            store,
+            `${PREFIX_SHORT} \u00a7eYou cannot throw Ender Pearls across the world border.`,
+          );
+        }
+        return;
+      }
+
+      if (itemTypeId === "minecraft:chorus_fruit" && evalRes.outside) {
+        event.cancel = true;
+        scheduleBorderWarning(
+          source,
+          store,
+          `${PREFIX_SHORT} \u00a7eYou cannot use Chorus Fruit beyond the world border.`,
+        );
+      }
+    });
+  }
 
   if (world.beforeEvents.entityHurt?.subscribe) {
     world.beforeEvents.entityHurt.subscribe((event) => {

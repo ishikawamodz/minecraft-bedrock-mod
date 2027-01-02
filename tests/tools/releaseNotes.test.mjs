@@ -178,13 +178,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("world-border").bp, {
       uuid: "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c",
-      version: [1, 0, 5],
-      versionString: "1.0.5",
+      version: [1, 1, 0],
+      versionString: "1.1.0",
     });
     assert.deepEqual(bySlug.get("world-border").rp, {
       uuid: "bc81ce71-74d9-44a0-8d53-f9fd080c35ba",
-      version: [1, 0, 5],
-      versionString: "1.0.5",
+      version: [1, 1, 0],
+      versionString: "1.1.0",
     });
 
     const expectedNames = expectedArtifactNames(records);
@@ -200,7 +200,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "no-grief-creeper-v1.1.2.mcpack",
       "spawn-protection-v1.3.0.mcaddon",
       "torch-offhand-v1.2.3.mcpack",
-      "world-border-v1.0.5.mcaddon",
+      "world-border-v1.1.0.mcaddon",
     ]);
   });
 
@@ -322,7 +322,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldBehaviorPacks[9], {
       pack_id: "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c",
-      version: [1, 0, 5],
+      version: [1, 1, 0],
     });
     assert.deepEqual(worldResourcePacks[0], {
       pack_id: "f2a1f36c-53ff-42ee-88e3-0a212df4888f",
@@ -347,7 +347,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldResourcePacks[6], {
       pack_id: "bc81ce71-74d9-44a0-8d53-f9fd080c35ba",
-      version: [1, 0, 5],
+      version: [1, 1, 0],
     });
   });
 

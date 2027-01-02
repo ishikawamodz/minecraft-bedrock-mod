@@ -6,23 +6,36 @@ import { fileURLToPath } from "node:url";
 import { validatePngFile } from "../../tools/checks/xref.mjs";
 import {
   DEFAULT_WORLD_BORDER_CONFIG,
+  PACK_VERSION,
   createDefaultConfig,
 } from "../../packs/world-border/bp/scripts/config.js";
 import {
   NETHER_ID,
   OVERWORLD_ID,
   THE_END_ID,
+  WB_DIMENSION_ENUM,
+  WB_HELP_TOPICS,
   computeBorderWallPoints,
   computeClampedPosition,
+  computeEffectiveClampInset,
+  computeLinkedNetherCenter,
+  computeLinkedNetherDiameter,
   deserializeBorderOverrides,
   evaluateBorderPosition,
+  evaluateDimensionChangeArrival,
   isBorderExemptMode,
+  isFacingOutwardNearBorder,
   isSafeStandingColumn,
+  isValidLastSafeLocation,
   normalizeDimensionArg,
   offsetLocationByBlockFace,
+  parseWholeNumberInput,
+  projectPortalArrivalLocation,
   scanNetherSafeLanding,
   serializeBorderOverrides,
   shouldCancelFallGraceDamage,
+  validateCenterCoordInput,
+  validateRadiusInput,
 } from "../../packs/world-border/bp/scripts/core/borderMath.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -297,34 +310,154 @@ describe("world-border — default config & pure border math", () => {
     );
     assert.equal(uniqueKeys.size, cornerPts.length, "Wall points must be deduplicated at corners");
   });
+
+  it("computes 8:1 linked Nether diameter/center and evaluates portal arrivals accurately", () => {
+    assert.equal(PACK_VERSION, "1.1.0");
+    assert.deepEqual(WB_DIMENSION_ENUM, ["overworld", "nether", "the_end"]);
+    assert.deepEqual(WB_HELP_TOPICS, ["status", "gui", "set", "center", "toggle"]);
+
+    assert.equal(computeLinkedNetherDiameter(24000), 3000);
+    assert.equal(computeLinkedNetherDiameter(200), 64); // clamped to minDiameter
+    assert.deepEqual(computeLinkedNetherCenter({ x: 800, z: -400 }), { x: 100, z: -50 });
+
+    const cfg = createDefaultConfig();
+    const directArrival = evaluateDimensionChangeArrival({
+      fromDimensionId: OVERWORLD_ID,
+      fromLocation: { x: 12000, y: 70, z: 0 },
+      toDimensionId: NETHER_ID,
+      toLocation: { x: 1520, y: 64, z: 0 },
+      config: cfg,
+    });
+    assert.equal(directArrival.isNetherCrossing, true);
+    assert.equal(directArrival.needsClamp, true);
+    assert.deepEqual(directArrival.arrivalLocation, { x: 1520, y: 64, z: 0 });
+
+    // Missing toLocation falls back to 8:1 projection from fromLocation
+    const projected = projectPortalArrivalLocation({
+      fromDimensionId: OVERWORLD_ID,
+      fromLocation: { x: 16000, y: 150, z: -800 },
+      toDimensionId: NETHER_ID,
+      toLocation: null,
+    });
+    assert.deepEqual(projected, { x: 2000, y: 120, z: -100 });
+
+    const projectedBack = projectPortalArrivalLocation({
+      fromDimensionId: NETHER_ID,
+      fromLocation: { x: 2000, y: 64, z: 0 },
+      toDimensionId: OVERWORLD_ID,
+      toLocation: undefined,
+    });
+    assert.deepEqual(projectedBack, { x: 16000, y: 64, z: 0 });
+  });
+
+  it("guards outward Ender Pearl throws near border while allowing inward throws", () => {
+    // Near +X border (12000), facing +X (outward) -> blocked
+    assert.equal(
+      isFacingOutwardNearBorder({
+        location: { x: 11995, z: 0 },
+        viewDirection: { x: 0.9, z: 0 },
+        center: { x: 0, z: 0 },
+        halfWidth: 12000,
+        proximityBlocks: 8,
+      }),
+      true,
+    );
+    // Near +X border, facing -X (inward) -> allowed
+    assert.equal(
+      isFacingOutwardNearBorder({
+        location: { x: 11995, z: 0 },
+        viewDirection: { x: -0.9, z: 0 },
+        center: { x: 0, z: 0 },
+        halfWidth: 12000,
+        proximityBlocks: 8,
+      }),
+      false,
+    );
+    // Far from border -> allowed
+    assert.equal(
+      isFacingOutwardNearBorder({
+        location: { x: 1000, z: 0 },
+        viewDirection: { x: 1, z: 0 },
+        center: { x: 0, z: 0 },
+        halfWidth: 12000,
+        proximityBlocks: 8,
+      }),
+      false,
+    );
+    // Already outside border -> blocked regardless of viewDirection
+    assert.equal(
+      isFacingOutwardNearBorder({
+        location: { x: 12005, z: 0 },
+        viewDirection: { x: -1, z: 0 },
+        center: { x: 0, z: 0 },
+        halfWidth: 12000,
+        proximityBlocks: 8,
+      }),
+      true,
+    );
+  });
+
+  it("computes mount clamp inset, validates lastSafe locations, and validates GUI integer textFields", () => {
+    assert.equal(computeEffectiveClampInset(0.75, false, 1.5), 0.75);
+    assert.equal(computeEffectiveClampInset(0.75, true, 1.5), 1.5);
+
+    const cfg = createDefaultConfig();
+    assert.equal(
+      isValidLastSafeLocation({ dimensionId: OVERWORLD_ID, x: 100, y: 64, z: 100 }, OVERWORLD_ID, cfg),
+      true,
+    );
+    assert.equal(
+      isValidLastSafeLocation({ dimensionId: NETHER_ID, x: 100, y: 64, z: 100 }, OVERWORLD_ID, cfg),
+      false,
+    );
+    assert.equal(
+      isValidLastSafeLocation({ dimensionId: OVERWORLD_ID, x: 15000, y: 64, z: 0 }, OVERWORLD_ID, cfg),
+      false,
+    );
+
+    assert.equal(parseWholeNumberInput("  -250 "), -250);
+    assert.equal(parseWholeNumberInput("12.5"), null);
+    assert.equal(parseWholeNumberInput("100abc"), null);
+    assert.equal(parseWholeNumberInput(""), null);
+
+    assert.deepEqual(validateRadiusInput("5000", 64, 60000000), { radius: 5000, diameter: 10000 });
+    assert.equal(validateRadiusInput("10", 64, 60000000), null);
+    assert.equal(validateRadiusInput("30000001", 64, 60000000), null);
+
+    assert.equal(validateCenterCoordInput("-1000"), -1000);
+    assert.equal(validateCenterCoordInput("30000001"), null);
+    assert.equal(validateCenterCoordInput("abc"), null);
+  });
 });
 
 describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", () => {
-  it("enforces @minecraft/server 2.6.0, mutual BP <-> RP link, product_type addon, and PBR capability", () => {
+  it("enforces @minecraft/server 2.12.0 + @minecraft/server-ui 2.0.0, 1.26.70, mutual BP <-> RP link, product_type addon, and PBR capability", () => {
     const bpManifest = JSON.parse(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"));
     const rpManifest = JSON.parse(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"));
 
     assert.equal(bpManifest.format_version, 2);
     assert.equal(rpManifest.format_version, 2);
-    assert.deepEqual(bpManifest.header.version, [1, 0, 5]);
-    assert.deepEqual(rpManifest.header.version, [1, 0, 5]);
-    assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
-    assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
+    assert.deepEqual(bpManifest.header.version, [1, 1, 0]);
+    assert.deepEqual(rpManifest.header.version, [1, 1, 0]);
+    assert.deepEqual(bpManifest.header.min_engine_version, [1, 26, 70]);
+    assert.deepEqual(rpManifest.header.min_engine_version, [1, 26, 70]);
     assert.equal(bpManifest.metadata?.product_type, "addon");
     assert.equal(rpManifest.metadata?.product_type, "addon");
 
     const scriptDep = bpManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
-    assert.deepEqual(scriptDep, { module_name: "@minecraft/server", version: "2.6.0" });
+    assert.deepEqual(scriptDep, { module_name: "@minecraft/server", version: "2.12.0" });
+    const uiDep = bpManifest.dependencies.find((d) => d.module_name === "@minecraft/server-ui");
+    assert.deepEqual(uiDep, { module_name: "@minecraft/server-ui", version: "2.0.0" });
     assert.equal(
       bpManifest.dependencies.some((d) => typeof d.version === "string" && d.version.includes("-beta")),
       false,
     );
 
     const rpLink = bpManifest.dependencies.find((d) => d.uuid === rpManifest.header.uuid);
-    assert.deepEqual(rpLink, { uuid: rpManifest.header.uuid, version: [1, 0, 5] });
+    assert.deepEqual(rpLink, { uuid: rpManifest.header.uuid, version: [1, 1, 0] });
 
     const bpLink = rpManifest.dependencies.find((d) => d.uuid === bpManifest.header.uuid);
-    assert.deepEqual(bpLink, { uuid: bpManifest.header.uuid, version: [1, 0, 5] });
+    assert.deepEqual(bpLink, { uuid: bpManifest.header.uuid, version: [1, 1, 0] });
 
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
@@ -334,6 +467,10 @@ describe("world-border — static manifest, PBR RP, PNG & ASCII hygiene audit", 
     assert.ok(loopsSrc.includes("function stopLoopsIfEmpty()"), "must define idempotent stopLoopsIfEmpty");
     assert.ok(loopsSrc.includes("world.afterEvents.playerLeave.subscribe"), "must subscribe playerLeave for cleanup and sleep");
     assert.ok(loopsSrc.includes("store.nearBorderPlayerIds.delete(event.playerId)"), "must clean up nearBorderPlayerIds on playerLeave");
+
+    const guiSrc = fs.readFileSync(path.join(BP_DIR, "scripts", "runtime", "gui.js"), "utf8");
+    assert.equal(guiSrc.includes(".slider("), false, "GUI must use textField inputs, never huge sliders");
+    assert.ok(guiSrc.includes(".textField("), "GUI must use textField for radius/center editor");
   });
 
   it("validates PNG assets, [0, 200, 255] PBR texture set, and calm static border_wall particle", () => {

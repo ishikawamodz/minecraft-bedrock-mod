@@ -20,9 +20,35 @@ export const PREFIX_SHORT = "\u00a78[\u00a7cWorld Border\u00a78]";
 
 export const CONFIG_SCHEMA_VERSION = 1;
 export const MAX_CENTER_COORD = 30000000;
+export const NETHER_PORTAL_SCALE = 8;
 export const NETHER_MAX_SAFE_FLOOR_Y = 120;
 export const NETHER_RESCUE_MAX_BLOCK_READS = 400;
 export const NETHER_RESCUE_PRIORITY_Y_RADIUS = 16;
+
+export const WB_DIMENSION_ENUM = Object.freeze([
+  "overworld",
+  "nether",
+  "the_end",
+]);
+
+export const WB_HELP_TOPICS = Object.freeze([
+  "status",
+  "gui",
+  "set",
+  "center",
+  "toggle",
+]);
+
+export const WB_DIMENSION_PRESETS = Object.freeze({
+  [OVERWORLD_ID]: Object.freeze([1000, 2000, 5000, 10000, 24000, 50000]),
+  [NETHER_ID]: Object.freeze([128, 256, 625, 1250, 3000, 6250]),
+  [THE_END_ID]: Object.freeze([1000, 2000, 4000, 10000, 20000]),
+});
+
+export const EDGE_CLIP_ITEMS = new Set([
+  "minecraft:ender_pearl",
+  "minecraft:chorus_fruit",
+]);
 
 export const DANGEROUS_FLOOR_BLOCKS = new Set([
   "minecraft:lava",
@@ -819,3 +845,338 @@ export function computeBorderWallPoints({
   }
   return result;
 }
+
+/**
+ * Computes the exact 8:1 linked Nether diameter for a given Overworld diameter,
+ * clamped to `[minDiameter, maxDiameter]`.
+ *
+ * @param {number} overworldDiameter
+ * @param {number} [minDiameter=64]
+ * @param {number} [maxDiameter=60000000]
+ * @returns {number}
+ */
+export function computeLinkedNetherDiameter(
+  overworldDiameter,
+  minDiameter = 64,
+  maxDiameter = 60000000,
+) {
+  const raw = Math.round((Number(overworldDiameter) || minDiameter) / NETHER_PORTAL_SCALE);
+  return Math.min(maxDiameter, Math.max(minDiameter, raw));
+}
+
+/**
+ * Computes the exact 8:1 linked Nether center `{ x, z }` for a given Overworld center.
+ *
+ * @param {{ x: number, z: number }} overworldCenter
+ * @returns {{ x: number, z: number }}
+ */
+export function computeLinkedNetherCenter(overworldCenter) {
+  const rawX = Math.trunc((Number(overworldCenter?.x) || 0) / NETHER_PORTAL_SCALE);
+  const rawZ = Math.trunc((Number(overworldCenter?.z) || 0) / NETHER_PORTAL_SCALE);
+  return {
+    x: Math.min(MAX_CENTER_COORD, Math.max(-MAX_CENTER_COORD, rawX)),
+    z: Math.min(MAX_CENTER_COORD, Math.max(-MAX_CENTER_COORD, rawZ)),
+  };
+}
+
+/**
+ * Resolves the effective arrival coordinates on `playerDimensionChange`.
+ * Uses `toLocation` when valid; otherwise projects `fromLocation` across the
+ * Overworld <-> Nether 8:1 portal coordinate scale so arrival clamping never misses
+ * a dimension transition even if `toLocation` is transiently unavailable.
+ *
+ * @param {{
+ *   fromDimensionId?: string,
+ *   fromLocation?: { x: number, y: number, z: number } | null,
+ *   toDimensionId?: string,
+ *   toLocation?: { x: number, y: number, z: number } | null,
+ * }} params
+ * @returns {{ x: number, y: number, z: number } | null}
+ */
+export function projectPortalArrivalLocation({
+  fromDimensionId,
+  fromLocation,
+  toDimensionId,
+  toLocation,
+}) {
+  if (
+    toLocation &&
+    typeof toLocation.x === "number" &&
+    Number.isFinite(toLocation.x) &&
+    typeof toLocation.y === "number" &&
+    Number.isFinite(toLocation.y) &&
+    typeof toLocation.z === "number" &&
+    Number.isFinite(toLocation.z)
+  ) {
+    return { x: toLocation.x, y: toLocation.y, z: toLocation.z };
+  }
+
+  if (
+    !fromLocation ||
+    typeof fromLocation.x !== "number" ||
+    !Number.isFinite(fromLocation.x) ||
+    typeof fromLocation.y !== "number" ||
+    !Number.isFinite(fromLocation.y) ||
+    typeof fromLocation.z !== "number" ||
+    !Number.isFinite(fromLocation.z)
+  ) {
+    return null;
+  }
+
+  if (fromDimensionId === OVERWORLD_ID && toDimensionId === NETHER_ID) {
+    return {
+      x: fromLocation.x / NETHER_PORTAL_SCALE,
+      y: Math.min(NETHER_MAX_SAFE_FLOOR_Y, Math.max(32, fromLocation.y)),
+      z: fromLocation.z / NETHER_PORTAL_SCALE,
+    };
+  }
+  if (fromDimensionId === NETHER_ID && toDimensionId === OVERWORLD_ID) {
+    return {
+      x: fromLocation.x * NETHER_PORTAL_SCALE,
+      y: fromLocation.y,
+      z: fromLocation.z * NETHER_PORTAL_SCALE,
+    };
+  }
+  return { x: fromLocation.x, y: fromLocation.y, z: fromLocation.z };
+}
+
+/**
+ * Evaluates a `playerDimensionChange` arrival against the destination dimension's
+ * border, preserving Overworld <-> Nether 8:1 portal semantics.
+ *
+ * @param {{
+ *   fromDimensionId?: string,
+ *   fromLocation?: { x: number, y: number, z: number } | null,
+ *   toDimensionId?: string,
+ *   toLocation?: { x: number, y: number, z: number } | null,
+ *   config: any,
+ * }} params
+ * @returns {{
+ *   arrivalLocation: { x: number, y: number, z: number } | null,
+ *   evaluation: ReturnType<typeof evaluateBorderPosition> | null,
+ *   needsClamp: boolean,
+ *   isNetherCrossing: boolean,
+ * }}
+ */
+export function evaluateDimensionChangeArrival({
+  fromDimensionId,
+  fromLocation,
+  toDimensionId,
+  toLocation,
+  config,
+}) {
+  const isNetherCrossing =
+    (fromDimensionId === OVERWORLD_ID && toDimensionId === NETHER_ID) ||
+    (fromDimensionId === NETHER_ID && toDimensionId === OVERWORLD_ID);
+
+  if (typeof toDimensionId !== "string" || toDimensionId.length === 0) {
+    return {
+      arrivalLocation: null,
+      evaluation: null,
+      needsClamp: false,
+      isNetherCrossing,
+    };
+  }
+
+  const arrivalLocation = projectPortalArrivalLocation({
+    fromDimensionId,
+    fromLocation,
+    toDimensionId,
+    toLocation,
+  });
+  if (!arrivalLocation) {
+    return {
+      arrivalLocation: null,
+      evaluation: null,
+      needsClamp: false,
+      isNetherCrossing,
+    };
+  }
+
+  const evaluation = evaluateBorderPosition({
+    dimensionId: toDimensionId,
+    location: arrivalLocation,
+    config,
+  });
+
+  return {
+    arrivalLocation,
+    evaluation,
+    needsClamp: evaluation.enabled && evaluation.outside,
+    isNetherCrossing,
+  };
+}
+
+/**
+ * Returns true if a player is already outside the border OR within `proximityBlocks`
+ * of a border edge while looking outward toward that edge (e.g. throwing an Ender
+ * Pearl through the border wall). Allows throwing pearls inward toward the world.
+ *
+ * @param {{
+ *   location: { x: number, z: number },
+ *   viewDirection?: { x: number, z: number } | null,
+ *   center: { x: number, z: number },
+ *   halfWidth: number,
+ *   proximityBlocks?: number,
+ * }} params
+ * @returns {boolean}
+ */
+export function isFacingOutwardNearBorder({
+  location,
+  viewDirection,
+  center,
+  halfWidth,
+  proximityBlocks = 8,
+}) {
+  if (!location || !center || halfWidth <= 0) {
+    return false;
+  }
+  const dist = chebyshevDistance(location, center);
+  if (dist > halfWidth) {
+    return true;
+  }
+  const prox = Math.max(0, Number(proximityBlocks) || 0);
+  if (halfWidth - dist > prox) {
+    return false;
+  }
+
+  const hasView =
+    viewDirection &&
+    typeof viewDirection.x === "number" &&
+    Number.isFinite(viewDirection.x) &&
+    typeof viewDirection.z === "number" &&
+    Number.isFinite(viewDirection.z);
+
+  if (!hasView) {
+    return halfWidth - dist <= 2;
+  }
+
+  const nearPosX = center.x + halfWidth - location.x <= prox;
+  const nearNegX = location.x - (center.x - halfWidth) <= prox;
+  const nearPosZ = center.z + halfWidth - location.z <= prox;
+  const nearNegZ = location.z - (center.z - halfWidth) <= prox;
+
+  if (nearPosX && viewDirection.x > 0.05) {
+    return true;
+  }
+  if (nearNegX && viewDirection.x < -0.05) {
+    return true;
+  }
+  if (nearPosZ && viewDirection.z > 0.05) {
+    return true;
+  }
+  if (nearNegZ && viewDirection.z < -0.05) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Computes the inward clamp inset for foot vs mounted-rider enforcement.
+ * Mounted riders use a wider inset (`mountInset`, default 1.5 blocks) so wider
+ * mount hitboxes (boats, horses, camels, happy ghasts) and dismount offsets stay
+ * strictly inside the border.
+ *
+ * @param {number} baseInset
+ * @param {boolean} isMounted
+ * @param {number} [mountInset=1.5]
+ * @returns {number}
+ */
+export function computeEffectiveClampInset(baseInset, isMounted, mountInset = 1.5) {
+  const base = Math.max(0.25, Number(baseInset) || 0.75);
+  if (!isMounted) {
+    return base;
+  }
+  return Math.max(base, Number(mountInset) || 1.5);
+}
+
+/**
+ * Returns true if a cached `lastSafe` location belongs to `dimensionId`, has finite
+ * coordinates, and lies strictly inside the current border for `dimensionId`.
+ *
+ * @param {{ dimensionId?: string, x?: number, y?: number, z?: number } | null | undefined} lastSafe
+ * @param {string} dimensionId
+ * @param {any} config
+ * @returns {boolean}
+ */
+export function isValidLastSafeLocation(lastSafe, dimensionId, config) {
+  if (!lastSafe || lastSafe.dimensionId !== dimensionId) {
+    return false;
+  }
+  if (
+    typeof lastSafe.x !== "number" ||
+    !Number.isFinite(lastSafe.x) ||
+    typeof lastSafe.y !== "number" ||
+    !Number.isFinite(lastSafe.y) ||
+    typeof lastSafe.z !== "number" ||
+    !Number.isFinite(lastSafe.z)
+  ) {
+    return false;
+  }
+  const evalRes = evaluateBorderPosition({
+    dimensionId,
+    location: lastSafe,
+    config,
+  });
+  return evalRes.inside;
+}
+
+/**
+ * Parses a strict whole-number input from either a finite integer or a trimmed
+ * decimal string (`/^-?\d+$/`). Rejects partial parses, decimals, and empty strings.
+ *
+ * @param {unknown} raw
+ * @returns {number | null}
+ */
+export function parseWholeNumberInput(raw) {
+  if (typeof raw === "number") {
+    return Number.isInteger(raw) && Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (!/^-?\d+$/.test(trimmed)) {
+    return null;
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+/**
+ * Validates a radius `textField` input against `[ceil(minDiameter/2), floor(maxDiameter/2)]`
+ * and returns `{ radius, diameter }` or `null` if invalid.
+ *
+ * @param {unknown} raw
+ * @param {number} [minDiameter=64]
+ * @param {number} [maxDiameter=60000000]
+ * @returns {{ radius: number, diameter: number } | null}
+ */
+export function validateRadiusInput(raw, minDiameter = 64, maxDiameter = 60000000) {
+  const radius = parseWholeNumberInput(raw);
+  if (radius === null) {
+    return null;
+  }
+  const minRadius = Math.ceil(minDiameter / 2);
+  const maxRadius = Math.floor(maxDiameter / 2);
+  if (radius < minRadius || radius > maxRadius) {
+    return null;
+  }
+  const diameter = Math.min(maxDiameter, Math.max(minDiameter, radius * 2));
+  return { radius, diameter };
+}
+
+/**
+ * Validates a border center coordinate `textField` input against `[-MAX_CENTER_COORD, MAX_CENTER_COORD]`.
+ *
+ * @param {unknown} raw
+ * @returns {number | null}
+ */
+export function validateCenterCoordInput(raw) {
+  const value = parseWholeNumberInput(raw);
+  if (value === null || Math.abs(value) > MAX_CENTER_COORD) {
+    return null;
+  }
+  return value;
+}
+

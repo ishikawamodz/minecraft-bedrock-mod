@@ -5,6 +5,8 @@
  * into world dynamic property `ishiwb:config_v1` and layered on top of these defaults.
  */
 
+export const PACK_VERSION = "1.1.0";
+
 export const DEFAULT_WORLD_BORDER_CONFIG = Object.freeze({
   dimensions: Object.freeze({
     "minecraft:overworld": Object.freeze({
@@ -27,6 +29,9 @@ export const DEFAULT_WORLD_BORDER_CONFIG = Object.freeze({
     minDiameter: 64,
     maxDiameter: 60000000,
     clampInset: 0.75,
+    mountClampInset: 1.5,
+    pearlEdgeGuardDistance: 8,
+    portalVerifyDelayTicks: 4,
     largeOvershootThreshold: 4,
     fallGraceTicks: 60,
     denyCooldownTicks: 40,

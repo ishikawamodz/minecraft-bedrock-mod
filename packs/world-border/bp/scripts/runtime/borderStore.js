@@ -5,21 +5,48 @@
  * and tracks `nearBorderPlayerIds`, `fallGraceUntilTick`, and `lastWarnTick`.
  */
 
-import { world } from "@minecraft/server";
+import { Player, PlayerPermissionLevel, world } from "@minecraft/server";
 import { createDefaultConfig } from "../config.js";
 import {
   MAX_CENTER_COORD,
+  NETHER_ID,
+  OVERWORLD_ID,
+  computeLinkedNetherCenter,
+  computeLinkedNetherDiameter,
   deserializeBorderOverrides,
   serializeBorderOverrides,
 } from "../core/borderMath.js";
 
 export const CONFIG_PROPERTY_KEY = "ishiwb:config_v1";
 
+/**
+ * Throw-safe Operator permission check for a Player instance.
+ *
+ * @param {unknown} player
+ * @returns {boolean}
+ */
+export function isPlayerOperator(player) {
+  if (!(player instanceof Player)) {
+    return false;
+  }
+  try {
+    return player.isValid && player.playerPermissionLevel === PlayerPermissionLevel.Operator;
+  } catch {
+    return false;
+  }
+}
+
 export class WorldBorderStore {
   constructor() {
     this.config = createDefaultConfig();
     /** @type {Set<string>} */
     this.nearBorderPlayerIds = new Set();
+    /** @type {Set<string>} */
+    this.activeGuiPlayers = new Set();
+    /** @type {Set<string>} */
+    this.wasRidingPlayers = new Set();
+    /** @type {Map<string, { dimensionId: string, x: number, y: number, z: number }>} */
+    this.lastSafeLocations = new Map();
     /** @type {Map<string, number>} */
     this.fallGraceUntilTick = new Map();
     /** @type {Map<string, number>} */
@@ -193,12 +220,74 @@ export class WorldBorderStore {
   }
 
   /**
+   * Synchronizes the Nether border diameter and center to the exact 8:1 ratio
+   * of the current Overworld border and persists the update.
+   *
+   * @returns {{ diameter: number, center: { x: number, z: number } }}
+   */
+  syncNetherFromOverworld() {
+    const ow = this.getDimension(OVERWORLD_ID);
+    const nether = this.getDimension(NETHER_ID);
+    const diameter = computeLinkedNetherDiameter(
+      ow?.diameter ?? 24000,
+      this.config.limits.minDiameter,
+      this.config.limits.maxDiameter,
+    );
+    const center = computeLinkedNetherCenter(ow?.center ?? { x: 0, z: 0 });
+    if (nether) {
+      nether.diameter = diameter;
+      nether.center = center;
+      this.saveToWorld();
+    }
+    return { diameter, center };
+  }
+
+  /**
+   * Records a verified in-border safe location for End Void / portal rescue fallback.
+   *
+   * @param {string} playerId
+   * @param {string} dimensionId
+   * @param {{ x: number, y: number, z: number }} location
+   */
+  recordSafeLocation(playerId, dimensionId, location) {
+    if (
+      !location ||
+      typeof location.x !== "number" ||
+      !Number.isFinite(location.x) ||
+      typeof location.y !== "number" ||
+      !Number.isFinite(location.y) ||
+      typeof location.z !== "number" ||
+      !Number.isFinite(location.z)
+    ) {
+      return;
+    }
+    this.lastSafeLocations.set(playerId, {
+      dimensionId,
+      x: location.x,
+      y: location.y,
+      z: location.z,
+    });
+  }
+
+  /**
+   * Returns the player's last recorded safe in-border location, if any.
+   *
+   * @param {string} playerId
+   */
+  getLastSafeLocation(playerId) {
+    return this.lastSafeLocations.get(playerId) ?? null;
+  }
+
+  /**
    * Removes all transient per-player tracking on `playerLeave`.
    *
    * @param {string} playerId
    */
   clearPlayer(playerId) {
     this.nearBorderPlayerIds.delete(playerId);
+    this.activeGuiPlayers.delete(playerId);
+    this.wasRidingPlayers.delete(playerId);
+    this.lastSafeLocations.delete(playerId);
     this.fallGraceUntilTick.delete(playerId);
     this.lastWarnTick.delete(playerId);
   }
