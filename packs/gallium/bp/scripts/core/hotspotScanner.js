@@ -48,7 +48,7 @@ export function rankEntityHotspots(samples, options = {}) {
   const topTypes = options.topTypes ?? HOTSPOT_TOP_TYPES;
   const flagThreshold = options.flagThreshold ?? HOTSPOT_FLAG_THRESHOLD;
 
-  /** @type {Map<string, { chunkKey: string, dimId: string, cx: number, cz: number, total: number, byType: Map<string, number> }>} */
+  /** @type {Map<string, { chunkKey: string, dimId: string, cx: number, cz: number, total: number, sumY: number, countY: number, byType: Map<string, number> }>} */
   const chunks = new Map();
 
   for (const s of samples) {
@@ -65,11 +65,17 @@ export function rankEntityHotspots(samples, options = {}) {
         cx,
         cz,
         total: 0,
+        sumY: 0,
+        countY: 0,
         byType: new Map(),
       };
       chunks.set(key, entry);
     }
     entry.total += 1;
+    if (Number.isFinite(s.y)) {
+      entry.sumY += s.y;
+      entry.countY += 1;
+    }
     const typeKey = typeof s.typeId === "string" ? s.typeId : "unknown";
     entry.byType.set(typeKey, (entry.byType.get(typeKey) ?? 0) + 1);
   }
@@ -99,6 +105,7 @@ export function rankEntityHotspots(samples, options = {}) {
       cz: entry.cz,
       approxX: entry.cx * 16 + 8,
       approxZ: entry.cz * 16 + 8,
+      sampleY: entry.countY > 0 ? Math.round(entry.sumY / entry.countY) : 64,
       total: entry.total,
       flagged: entry.total >= flagThreshold,
       topTypes: sortedTypes,

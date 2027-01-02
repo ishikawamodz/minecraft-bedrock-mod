@@ -19,7 +19,10 @@ import {
   deduplicateAnchors,
   evaluateExplosionCascade,
   evaluatePistonActivation,
+  hasEquippedItems,
+  isProtectedEntity,
   runSweepWithIdleGate,
+  selectExcessArmorStands,
   selectExcessFallingBlocks,
   selectExcessProjectiles,
   selectExcessVehicles,
@@ -169,14 +172,84 @@ describe("Gallium lag-machine guards, TPS tracker, hotspots, and /ga:* command c
     const ranked = rankEntityHotspots(samples);
     assert.equal(ranked.length, 1);
     assert.equal(ranked[0].flagged, true);
+    assert.equal(ranked[0].sampleY, 64);
     assert.ok(formatHotspotReport(ranked, 65).includes("[HOT]"));
   });
 
-  it("registers all 6 /ga:* commands via startup and uses a single scheduler in main.js", () => {
+  it("preserves equipped, nametagged, and tagged armor stands in lag-machine circuit breakers while trimming naked 1x1 excess", () => {
+    const makeStand = ({ nameTag = "", tags = [], equippedSlot = null, throwEquip = false } = {}) => ({
+      typeId: "minecraft:armor_stand",
+      location: { x: 5, y: 64, z: 5 },
+      nameTag,
+      getTags: () => tags,
+      getComponent(id) {
+        if (id !== "minecraft:equippable") return undefined;
+        if (throwEquip) throw new Error("Component unavailable");
+        return {
+          getEquipment(slot) {
+            return slot === equippedSlot ? { typeId: "minecraft:diamond_helmet" } : undefined;
+          },
+        };
+      },
+    });
+
+    const equippedStand = makeStand({ equippedSlot: "Head" });
+    const namedStand = makeStand({ nameTag: "Display Stand" });
+    const taggedStand = makeStand({ tags: ["shop_prop"] });
+    const throwingStand = makeStand({ throwEquip: true });
+    const nakedStand = makeStand();
+
+    assert.equal(hasEquippedItems(equippedStand), true);
+    assert.equal(hasEquippedItems(nakedStand), false);
+    assert.equal(hasEquippedItems(throwingStand), true, "throwing equippable must fail closed");
+    assert.equal(isProtectedEntity(equippedStand), true);
+    assert.equal(isProtectedEntity(namedStand), true);
+    assert.equal(isProtectedEntity(taggedStand), true);
+    assert.equal(isProtectedEntity(throwingStand), true);
+    assert.equal(isProtectedEntity(nakedStand), false);
+
+    // 18 naked + 3 protected = 21 in one 1x1x1 block (cap 16 -> 5 excess trimmed, all 3 protected preserved)
+    const mixed = [
+      ...Array.from({ length: 18 }, () => makeStand()),
+      equippedStand,
+      namedStand,
+      taggedStand,
+    ];
+    const mixedRes = selectExcessArmorStands(mixed, { dimId: "minecraft:overworld" });
+    assert.equal(mixedRes.toRemove.length, 5);
+    assert.ok(!mixedRes.toRemove.includes(equippedStand));
+    assert.ok(!mixedRes.toRemove.includes(namedStand));
+    assert.ok(!mixedRes.toRemove.includes(taggedStand));
+    assert.equal(mixedRes.alerts.length, 1);
+    assert.equal(mixedRes.alerts[0].alertOnly, false);
+
+    // 20 equipped stands in one 1x1 -> 0 removed, alertOnly: true
+    const allProtected = Array.from({ length: 20 }, () => makeStand({ equippedSlot: "Chest" }));
+    const protRes = selectExcessArmorStands(allProtected, { dimId: "minecraft:overworld" });
+    assert.equal(protRes.toRemove.length, 0);
+    assert.equal(protRes.alerts.length, 1);
+    assert.equal(protRes.alerts[0].alertOnly, true);
+  });
+
+  it("registers all 8 /ga:* commands with native ga:* Enums, Admin permission, and a single scheduler in main.js", () => {
     const cmdSrc = fs.readFileSync(path.join(ROOT, "packs/gallium/bp/scripts/runtime/commands.js"), "utf8");
-    for (const name of ["ga:tps", "ga:status", "ga:hotspots", "ga:toggle", "ga:culling", "ga:crowd"]) {
+    for (const name of [
+      "ga:tps",
+      "ga:help",
+      "ga:gui",
+      "ga:status",
+      "ga:hotspots",
+      "ga:toggle",
+      "ga:culling",
+      "ga:crowd",
+    ]) {
       assert.ok(cmdSrc.includes(`name: "${name}"`), `missing command ${name}`);
     }
+    assert.ok(cmdSrc.includes('registerEnum("ga:toggle_target"'), "missing ga:toggle_target enum");
+    assert.ok(cmdSrc.includes('registerEnum("ga:help_topic"'), "missing ga:help_topic enum");
+    assert.ok(cmdSrc.includes("CommandPermissionLevel.Admin"), "Op commands must use CommandPermissionLevel.Admin");
+    assert.ok(!cmdSrc.includes("CommandPermissionLevel.GameDirectors"), "must not use legacy GameDirectors level");
+
     const mainSrc = fs.readFileSync(path.join(ROOT, "packs/gallium/bp/scripts/main.js"), "utf8");
     const intervalCalls = mainSrc.match(/system\.runInterval\(/g) ?? [];
     assert.equal(intervalCalls.length, 1, "Gallium main.js must use exactly ONE unified system.runInterval");
@@ -184,3 +257,4 @@ describe("Gallium lag-machine guards, TPS tracker, hotspots, and /ga:* command c
     assert.ok(mainSrc.includes("world.afterEvents.worldLoad.subscribe"));
   });
 });
+

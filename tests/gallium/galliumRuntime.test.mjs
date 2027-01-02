@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import module from "node:module";
 import { describe, it } from "node:test";
 
-// In-memory @minecraft/server 2.6.0 mock injected via Node 22 module.registerHooks
+// In-memory @minecraft/server 2.12.0 + @minecraft/server-ui 2.0.0 mock injected via Node 22 module.registerHooks
 const mockState = {
   currentTick: 100,
   players: [],
   entitiesById: new Map(),
+  dimensionsById: new Map(),
   events: {
     playerBreakBlock: [],
     playerPlaceBlock: [],
@@ -14,10 +15,14 @@ const mockState = {
     pistonActivate: [],
     entityHurt: [],
     playerLeave: [],
+    playerDimensionChange: [],
+    playerSpawn: [],
     playerGameModeChange: [],
     scriptEventReceive: [],
   },
   scheduledRuns: [],
+  formResponses: [],
+  shownForms: [],
 };
 
 const makeEventSignal = (key) => ({
@@ -29,7 +34,7 @@ const makeEventSignal = (key) => ({
 
 const mockServerModule = {
   CommandPermissionLevel: { Any: 0, GameDirectors: 1, Admin: 2, Host: 3, Owner: 4 },
-  CustomCommandParamType: { String: "String", Boolean: "Boolean", Integer: "Integer" },
+  CustomCommandParamType: { String: "String", Boolean: "Boolean", Integer: "Integer", Enum: "Enum" },
   CustomCommandStatus: { Success: 0, Failure: 1 },
   PlayerPermissionLevel: { Visitor: 0, Member: 1, Operator: 2 },
   dynamicProperties: new Map(),
@@ -42,6 +47,11 @@ const mockServerModule = {
       fn();
       return mockState.scheduledRuns.length;
     },
+    runTimeout(fn) {
+      mockState.scheduledRuns.push(fn);
+      fn();
+      return mockState.scheduledRuns.length;
+    },
     afterEvents: {
       scriptEventReceive: makeEventSignal("scriptEventReceive"),
     },
@@ -50,6 +60,7 @@ const mockServerModule = {
     getPlayers: () => mockState.players,
     getAllPlayers: () => mockState.players,
     getEntity: (id) => mockState.entitiesById.get(id),
+    getDimension: (id) => mockState.dimensionsById.get(id) ?? { id },
     getDynamicProperty: (k) => mockServerModule.dynamicProperties.get(k),
     setDynamicProperty: (k, v) => {
       if (v === undefined) mockServerModule.dynamicProperties.delete(k);
@@ -62,17 +73,86 @@ const mockServerModule = {
       pistonActivate: makeEventSignal("pistonActivate"),
       entityHurt: makeEventSignal("entityHurt"),
       playerLeave: makeEventSignal("playerLeave"),
+      playerDimensionChange: makeEventSignal("playerDimensionChange"),
+      playerSpawn: makeEventSignal("playerSpawn"),
       playerGameModeChange: makeEventSignal("playerGameModeChange"),
     },
   },
 };
 
+class MockActionFormData {
+  constructor() {
+    this.kind = "action";
+    this._title = "";
+    this._body = "";
+    this._buttons = [];
+  }
+  title(t) { this._title = t; return this; }
+  body(b) { this._body = b; return this; }
+  button(text, iconPath) { this._buttons.push({ text, iconPath }); return this; }
+  async show(player) {
+    mockState.shownForms.push({ kind: this.kind, title: this._title, body: this._body, buttons: this._buttons, playerId: player?.id });
+    return mockState.formResponses.shift() ?? { canceled: true, cancelationReason: "UserClosed" };
+  }
+}
+
+class MockModalFormData {
+  constructor() {
+    this.kind = "modal";
+    this._title = "";
+    this._fields = [];
+  }
+  title(t) { this._title = t; return this; }
+  toggle(label, opts) { this._fields.push({ type: "toggle", label, opts }); return this; }
+  textField(label, placeholder, opts) { this._fields.push({ type: "textField", label, placeholder, opts }); return this; }
+  async show(player) {
+    mockState.shownForms.push({ kind: this.kind, title: this._title, fields: this._fields, playerId: player?.id });
+    return mockState.formResponses.shift() ?? { canceled: true, cancelationReason: "UserClosed" };
+  }
+}
+
+class MockMessageFormData {
+  constructor() {
+    this.kind = "message";
+    this._title = "";
+    this._body = "";
+    this._button1 = "";
+    this._button2 = "";
+  }
+  title(t) { this._title = t; return this; }
+  body(b) { this._body = b; return this; }
+  button1(b) { this._button1 = b; return this; }
+  button2(b) { this._button2 = b; return this; }
+  async show(player) {
+    mockState.shownForms.push({
+      kind: this.kind,
+      title: this._title,
+      body: this._body,
+      button1: this._button1,
+      button2: this._button2,
+      playerId: player?.id,
+    });
+    return mockState.formResponses.shift() ?? { canceled: true, cancelationReason: "UserClosed" };
+  }
+}
+
+const mockUiModule = {
+  ActionFormData: MockActionFormData,
+  MessageFormData: MockMessageFormData,
+  ModalFormData: MockModalFormData,
+  FormCancelationReason: { UserBusy: "UserBusy", UserClosed: "UserClosed" },
+};
+
 globalThis.__GALLIUM_MOCK_MC__ = mockServerModule;
+globalThis.__GALLIUM_MOCK_UI__ = mockUiModule;
 
 module.registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === "@minecraft/server") {
       return { url: "mock:@minecraft/server-gallium", shortCircuit: true };
+    }
+    if (specifier === "@minecraft/server-ui") {
+      return { url: "mock:@minecraft/server-ui-gallium", shortCircuit: true };
     }
     return nextResolve(specifier, context);
   },
@@ -92,6 +172,19 @@ module.registerHooks({
         `,
       };
     }
+    if (url === "mock:@minecraft/server-ui-gallium") {
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: `
+          const u = globalThis.__GALLIUM_MOCK_UI__;
+          export const ActionFormData = u.ActionFormData;
+          export const MessageFormData = u.MessageFormData;
+          export const ModalFormData = u.ModalFormData;
+          export const FormCancelationReason = u.FormCancelationReason;
+        `,
+      };
+    }
     return nextLoad(url, context);
   },
 });
@@ -101,11 +194,15 @@ const { GalliumStore } = await import("../../packs/gallium/bp/scripts/runtime/st
 const {
   handleCrowdCommand,
   handleCullingCommand,
+  handleGuiCommand,
+  handleHelpCommand,
   handleHotspotsCommand,
   handleStatusCommand,
   handleToggleCommand,
   handleTpsCommand,
+  registerGalliumCommands,
 } = await import("../../packs/gallium/bp/scripts/runtime/commands.js");
+const { openGalliumGui } = await import("../../packs/gallium/bp/scripts/runtime/gui.js");
 const { WallCache } = await import("../../packs/gallium/bp/scripts/runtime/wallCache.js");
 const { BARE_REVEAL_TICKS, LEASE_TICKS, RENEW_TICKS } = await import(
   "../../packs/gallium/bp/scripts/core/occlusionLogic.js"
@@ -723,4 +820,333 @@ describe("Gallium runtime engine & /ga:* command authorization", () => {
     assert.equal(reloaded.isSubsystemEnabled("xp"), false);
     assert.equal(reloaded.isSubsystemEnabled("fog"), true);
   });
+
+  it("invalidates occlusion leases within 24m on playerDimensionChange and playerSpawn without disturbing distant watchers", () => {
+    mockState.events.playerDimensionChange.length = 0;
+    mockState.events.playerSpawn.length = 0;
+    mockState.entitiesById.clear();
+
+    const engine = new OcclusionEngine();
+    engine.subscribeEvents();
+
+    const dim = { id: "minecraft:overworld" };
+    const traveler = makeMockPlayer("p_travel", dim, { x: 100, y: 64, z: 100 }, { x: 0, y: 0, z: 1 });
+    const nearWatcher = makeMockPlayer("p_near", dim, { x: 112, y: 64, z: 100 }, { x: 0, y: 0, z: 1 }); // 12m <= 24m
+    const farWatcher = makeMockPlayer("p_far", dim, { x: 140, y: 64, z: 100 }, { x: 0, y: 0, z: 1 }); // 40m > 24m
+    mockState.entitiesById.set(traveler.id, traveler);
+    mockState.entitiesById.set(nearWatcher.id, nearWatcher);
+    mockState.entitiesById.set(farWatcher.id, farWatcher);
+
+    const makeHiddenState = (eye, mobId) => {
+      const mobEntity = makeMockMob(mobId, { x: eye.x, y: 64, z: eye.z + 15 });
+      const mob = {
+        e: mobEntity,
+        hidden: true,
+        due: 999,
+        until: 999,
+        seen: 0,
+        soon: false,
+        off: false,
+        told: 15,
+        sure: 5,
+        was: mobEntity.location,
+        at: mobEntity.location,
+        body: { x: 0.45, y: 0.7, z: 0.45 },
+        looks: "cow",
+        pile: false,
+        over: false,
+        bare: 0,
+        keep: false,
+      };
+      const st = makePlayerState(eye, { x: 0, y: 0, z: 1 });
+      st.mobs.set(mobEntity.id, mob);
+      st.list = [mob];
+      return { st, mob, mobEntity };
+    };
+
+    const nearData = makeHiddenState({ x: 112, y: 64, z: 100 }, "mob_near");
+    const farData = makeHiddenState({ x: 140, y: 64, z: 100 }, "mob_far");
+    engine.watching.set(nearWatcher.id, nearData.st);
+    engine.watching.set(farWatcher.id, farData.st);
+
+    // Portal arrival at (100, 64, 100) invalidates nearWatcher (12m) and leaves farWatcher (40m) intact
+    mockState.events.playerDimensionChange[0]({
+      player: traveler,
+      fromDimension: { id: "minecraft:nether" },
+      fromLocation: { x: 12, y: 64, z: 12 },
+      toDimension: dim,
+      toLocation: { x: 100, y: 64, z: 100 },
+    });
+
+    assert.equal(nearData.mob.hidden, false, "watcher within 24m of portal arrival must reveal hidden mobs");
+    assert.equal(nearData.mobEntity.animations.at(-1)?.name, "animation.ishiga.show");
+    assert.equal(nearData.st.list.length, 0);
+    assert.equal(farData.mob.hidden, true, "watcher beyond 24m must remain untouched");
+
+    // Re-hide and test playerSpawn at (145, 64, 100) -> 5m from farWatcher
+    const spawner = {
+      ...makeMockPlayer("p_spawn", dim, { x: 145, y: 64, z: 100 }, { x: 0, y: 0, z: 1 }),
+      location: { x: 145, y: 64, z: 100 },
+    };
+    mockState.events.playerSpawn[0]({ player: spawner });
+    assert.equal(farData.mob.hidden, false, "watcher within 24m of playerSpawn must reveal hidden mobs");
+    assert.equal(farData.mobEntity.animations.at(-1)?.name, "animation.ishiga.show");
+  });
+
+  it("registers native ga:* Enums, Admin permission, role-aware /ga:help, and optional [enabled] flip on /ga:toggle", () => {
+    const store = new GalliumStore();
+    const engine = new OcclusionEngine();
+    const registeredEnums = new Map();
+    const registeredCommands = new Map();
+
+    registerGalliumCommands(
+      {
+        customCommandRegistry: {
+          registerEnum(name, values) {
+            registeredEnums.set(name, values);
+          },
+          registerCommand(def, cb) {
+            registeredCommands.set(def.name, { def, cb });
+          },
+        },
+      },
+      store,
+      engine,
+    );
+
+    assert.ok(registeredEnums.has("ga:toggle_target"));
+    assert.ok(registeredEnums.has("ga:help_topic"));
+    assert.equal(registeredCommands.size, 8);
+    assert.equal(registeredCommands.get("ga:tps").def.permissionLevel, mockServerModule.CommandPermissionLevel.Any);
+    assert.equal(registeredCommands.get("ga:help").def.permissionLevel, mockServerModule.CommandPermissionLevel.Any);
+    for (const opCmd of ["ga:gui", "ga:status", "ga:hotspots", "ga:toggle", "ga:culling", "ga:crowd"]) {
+      assert.equal(
+        registeredCommands.get(opCmd).def.permissionLevel,
+        mockServerModule.CommandPermissionLevel.Admin,
+        `${opCmd} must require CommandPermissionLevel.Admin`,
+      );
+      assert.equal(registeredCommands.get(opCmd).def.cheatsRequired, false);
+    }
+
+    // Role-aware /ga:help
+    const memberOrigin = {
+      sourceEntity: {
+        isValid: true,
+        typeId: "minecraft:player",
+        playerPermissionLevel: mockServerModule.PlayerPermissionLevel.Member,
+        commandPermissionLevel: mockServerModule.CommandPermissionLevel.Any,
+      },
+    };
+    const opOrigin = {
+      sourceEntity: {
+        isValid: true,
+        typeId: "minecraft:player",
+        playerPermissionLevel: mockServerModule.PlayerPermissionLevel.Operator,
+        commandPermissionLevel: mockServerModule.CommandPermissionLevel.Admin,
+      },
+    };
+
+    const memberHelp = handleHelpCommand(memberOrigin);
+    assert.equal(memberHelp.status, mockServerModule.CustomCommandStatus.Success);
+    assert.ok(memberHelp.message.includes("/ga:tps"));
+    assert.ok(!memberHelp.message.includes("/ga:gui"));
+
+    const memberAdminTopic = handleHelpCommand(memberOrigin, "gui");
+    assert.equal(memberAdminTopic.status, mockServerModule.CustomCommandStatus.Failure);
+
+    const opHelp = handleHelpCommand(opOrigin);
+    assert.equal(opHelp.status, mockServerModule.CustomCommandStatus.Success);
+    assert.ok(opHelp.message.includes("/ga:gui"));
+    assert.ok(opHelp.message.includes("/ga:crowd"));
+
+    const opTopic = handleHelpCommand(opOrigin, "crowd");
+    assert.equal(opTopic.status, mockServerModule.CustomCommandStatus.Success);
+    assert.ok(opTopic.message.includes("/ga:crowd <cap>"));
+
+    // /ga:toggle <target> without [enabled] flips current state
+    assert.equal(store.isGuardEnabled("piston"), true);
+    const flippedOff = handleToggleCommand(opOrigin, store, "piston", undefined);
+    assert.equal(flippedOff.status, mockServerModule.CustomCommandStatus.Success);
+    assert.equal(store.isGuardEnabled("piston"), false);
+    const flippedOn = handleToggleCommand(opOrigin, store, "piston", undefined);
+    assert.equal(flippedOn.status, mockServerModule.CustomCommandStatus.Success);
+    assert.equal(store.isGuardEnabled("piston"), true);
+  });
+
+  it("enforces Operator-only /ga:gui with UserBusy retry, subsystems, crowd cap, guards, hotspots one-tap teleport, and help", async () => {
+    mockServerModule.dynamicProperties.clear();
+    mockState.shownForms.length = 0;
+    mockState.formResponses.length = 0;
+
+    const store = new GalliumStore();
+    store.tpsTracker.recordSample(1000);
+    store.tpsTracker.recordSample(2000);
+    const engine = new OcclusionEngine();
+
+    // Console & non-Op rejected on /ga:gui
+    assert.equal(handleGuiCommand({}, store, engine).status, mockServerModule.CustomCommandStatus.Failure);
+    const memberOrigin = {
+      sourceEntity: {
+        id: "m1",
+        isValid: true,
+        typeId: "minecraft:player",
+        playerPermissionLevel: mockServerModule.PlayerPermissionLevel.Member,
+      },
+    };
+    assert.equal(handleGuiCommand(memberOrigin, store, engine).status, mockServerModule.CustomCommandStatus.Failure);
+
+    const teleports = [];
+    const messages = [];
+    const hotspotEntities = Array.from({ length: 12 }, (_, i) => ({
+      id: `cow_${i}`,
+      typeId: "minecraft:cow",
+      isValid: true,
+      location: { x: 40, y: 70, z: 40 },
+    }));
+    const overworldDim = {
+      id: "minecraft:overworld",
+      getEntities: () => hotspotEntities,
+    };
+    mockState.dimensionsById.set("minecraft:overworld", overworldDim);
+
+    const opPlayer = {
+      id: "op_gui",
+      typeId: "minecraft:player",
+      isValid: true,
+      dimension: overworldDim,
+      playerPermissionLevel: mockServerModule.PlayerPermissionLevel.Operator,
+      commandPermissionLevel: mockServerModule.CommandPermissionLevel.Admin,
+      sendMessage: (m) => messages.push(m),
+      playSound: () => {},
+      teleport: (loc, opts) => teleports.push({ loc, opts }),
+    };
+    mockState.players = [opPlayer];
+
+    const fogStates = [];
+    const hooks = {
+      fogManager: { setEnabled: (v) => fogStates.push(v) },
+      xpClumper: { resetIdle: () => {} },
+    };
+
+    // Scripted GUI sequence:
+    // 1. UserBusy retry on main menu -> Main Menu selection 0 (Subsystems)
+    // 2. Subsystems Modal -> disable fog ([true, true, true, false])
+    // 3. Back to Main Menu -> selection 1 (Crowd Cap)
+    // 4. Crowd Cap -> selection 2 (Preset 40) -> MessageFormData Cancel (0) -> returns to Crowd Cap
+    // 5. Crowd Cap -> selection 2 (Preset 40) -> MessageFormData Confirm (1) -> applies 40
+    // 6. Back to Main Menu -> selection 2 (Lag-Machine Guards)
+    // 7. Guards Modal -> disable explosion ([true, false, true, true, true])
+    // 8. Back to Main Menu -> selection 3 (Entity Hotspots)
+    // 9. Hotspots Menu -> selection 0 (First hotspot) -> Detail selection 0 (Teleport)
+    // 10. Hotspot Teleport MessageFormData Cancel (0) -> returns to Hotspots Menu
+    // 11. Hotspots Menu -> selection 0 -> Detail selection 0 -> MessageFormData Confirm (1) -> teleports!
+    mockState.formResponses.push(
+      { canceled: true, cancelationReason: "UserBusy" },
+      { canceled: false, selection: 0 },
+      { canceled: false, formValues: [true, true, true, false] },
+      { canceled: false, selection: 1 },
+      { canceled: false, selection: 2 },
+      { canceled: false, selection: 0 }, // Cancel aggressive crowd cap 40
+      { canceled: false, selection: 2 },
+      { canceled: false, selection: 1 }, // Confirm aggressive crowd cap 40
+      { canceled: false, selection: 2 },
+      { canceled: false, formValues: [true, false, true, true, true] },
+      { canceled: false, selection: 3 },
+      { canceled: false, selection: 0 },
+      { canceled: false, selection: 0 },
+      { canceled: false, selection: 0 }, // Cancel hotspot teleport
+      { canceled: false, selection: 0 },
+      { canceled: false, selection: 0 },
+      { canceled: false, selection: 1 }, // Confirm hotspot teleport
+    );
+
+    const guiRes = handleGuiCommand({ sourceEntity: opPlayer }, store, engine, hooks);
+    assert.equal(guiRes.status, mockServerModule.CustomCommandStatus.Success);
+
+    // Wait for async GUI coroutine to settle
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.equal(store.activeGuiPlayers.has(opPlayer.id), false, "activeGuiPlayers lock must release on exit");
+    assert.equal(store.isSubsystemEnabled("fog"), false, "Subsystems modal must persist fog=false");
+    assert.deepEqual(fogStates, [false], "fogManager.setEnabled(false) must fire live");
+    assert.equal(store.getCrowdCap(), 40, "Crowd Cap preset 40 must persist after confirmation");
+    assert.equal(engine.crowdCap, 40, "Crowd Cap preset 40 must apply to engine");
+    assert.equal(store.isGuardEnabled("explosion"), false, "Guards modal must persist explosion=false");
+    assert.equal(teleports.length, 1, "Hotspot teleport must execute only after Confirm=1 (not on Cancel=0)");
+    assert.equal(teleports[0].opts.dimension.id, "minecraft:overworld");
+    assert.equal(teleports[0].loc.y, 71);
+
+    const confirmForms = mockState.shownForms.filter((f) => f.kind === "message");
+    assert.equal(confirmForms.length, 4, "must show MessageFormData for both crowd cap <= 40 and hotspot teleport");
+
+    // Verify every ActionFormData button carries an icon path
+    const actionForms = mockState.shownForms.filter((f) => f.kind === "action");
+    assert.ok(actionForms.length >= 4);
+    for (const f of actionForms) {
+      for (const btn of f.buttons) {
+        assert.ok(
+          typeof btn.iconPath === "string" && btn.iconPath.startsWith("textures/"),
+          `GUI button "${btn.text}" missing verified texture icon`,
+        );
+      }
+    }
+
+    // Verify Cancel=0 on aggressive custom crowd cap (30) aborts cleanly without mutating cap
+    mockState.shownForms.length = 0;
+    mockState.formResponses.length = 0;
+    store.setCrowdCap(0);
+    engine.crowdCap = 0;
+    mockState.formResponses.push(
+      { canceled: false, selection: 1 }, // Crowd Cap menu
+      { canceled: false, selection: 3 }, // Custom Cap modal
+      { canceled: false, formValues: ["30"] }, // Aggressive custom cap <= 40
+      { canceled: false, selection: 0 }, // Cancel (button1)
+      { canceled: true, cancelationReason: "UserClosed" },
+    );
+    openGalliumGui(opPlayer, store, engine, hooks);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(store.getCrowdCap(), 0, "Cancel=0 on custom crowd cap <= 40 must not mutate crowd cap");
+    assert.equal(engine.crowdCap, 0);
+
+    // Verify Cancel=0 on Hotspot Teleport aborts cleanly without calling player.teleport
+    mockState.shownForms.length = 0;
+    mockState.formResponses.length = 0;
+    mockState.formResponses.push(
+      { canceled: false, selection: 3 }, // Hotspots menu
+      { canceled: false, selection: 0 }, // First hotspot
+      { canceled: false, selection: 0 }, // Teleport button
+      { canceled: false, selection: 0 }, // Cancel (button1)
+      { canceled: true, cancelationReason: "UserClosed" },
+    );
+    openGalliumGui(opPlayer, store, engine, hooks);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(teleports.length, 1, "Cancel=0 on Hotspot Teleport must not teleport player");
+
+    // Verify direct openGalliumGui Help screen
+    mockState.shownForms.length = 0;
+    mockState.formResponses.push(
+      { canceled: false, selection: 5 }, // Built-in Help
+      { canceled: true, cancelationReason: "UserClosed" },
+    );
+    openGalliumGui(opPlayer, store, engine, hooks);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(
+      mockState.shownForms.some((f) => f.title.includes("Help") && f.body.includes("/ga:gui")),
+      "Built-in Help screen must list /ga:* commands",
+    );
+  });
+
+  it("clears store.activeGuiPlayers on playerLeave via store.subscribeLifecycle()", () => {
+    mockState.events.playerLeave.length = 0;
+    const store = new GalliumStore();
+    store.subscribeLifecycle();
+    store.activeGuiPlayers.add("op_dc");
+    assert.equal(store.activeGuiPlayers.has("op_dc"), true);
+    assert.equal(mockState.events.playerLeave.length, 1);
+
+    mockState.events.playerLeave[0]({ playerId: "op_dc" });
+    assert.equal(store.activeGuiPlayers.has("op_dc"), false, "playerLeave must clear activeGuiPlayers lock");
+  });
 });
+
+

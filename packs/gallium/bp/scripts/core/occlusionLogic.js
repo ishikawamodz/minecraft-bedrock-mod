@@ -145,6 +145,8 @@ export const DEFAULT_HOLD_TICKS = 200;
 export const MAX_HOLD_TICKS = 72000;
 export const MAX_WALL_CACHE_ENTRIES = 192;
 export const SPECTATOR_RECONCILE_TICKS = 40;
+export const MAX_RAY_MAX_DISTANCE = 128;
+export const PORTAL_SPAWN_INVALIDATION_RADIUS = 24;
 
 const CLEAR_BLOCK_REGEX =
   /glass|leaves|door|bars|grate|fence|_wall$|stairs|slab|carpet|rail|repeater|comparator|pressure_plate|button|torch|sapling|fern|flower|mushroom|seagrass|vine|spawner|vault|beacon|slime|honey_block|scaffold|chain|roots|azalea|dripleaf|chorus|cactus|hopper|cauldron|brewing|campfire|(?<!sea_|_o_)lantern|anvil|bell|lectern|grindstone|stonecutter|enchanting|conduit|rod|barrier|structure_void|light_block|border|invisible|allow|deny|piston|moving|skull|head|bed$|chest|(?<!book)shelf|frame|cake|egg|candle|pot$|sensor|shrieker|bamboo|coral|pickle|sign|banner|golem|heart|daylight_detector|^minecraft:(ice|frosted_ice|web|air|unknown|farmland|grass_path|dirt_path|wheat|carrots|potatoes|beetroot|sweet_berry_bush|sugar_cane|snow_layer|composter|barrel|ladder|soul_sand|mud|lever|redstone_wire|tallgrass|short_grass|dandelion|poppy|kelp|lily_pad|nether_wart|cocoa|tripwire|string|glow_lichen|sculk_vein|pink_petals|leaf_litter|wildflowers)$/;
@@ -218,7 +220,8 @@ export function getLeaseAnimationName(hideDistance) {
 }
 
 /**
- * Clamps getBlockFromRay maxDistance to an integer >= 1 (Bedrock floors maxDistance).
+ * Clamps getBlockFromRay maxDistance to an integer in [1, MAX_RAY_MAX_DISTANCE]
+ * (Bedrock 26.70 floors maxDistance and enforces an upper bound).
  *
  * @param {number} rawDistance
  * @returns {number}
@@ -227,7 +230,7 @@ export function clampRayMaxDistance(rawDistance) {
   if (typeof rawDistance !== "number" || !Number.isFinite(rawDistance)) {
     return 1;
   }
-  return Math.max(1, Math.ceil(rawDistance));
+  return Math.min(MAX_RAY_MAX_DISTANCE, Math.max(1, Math.ceil(rawDistance)));
 }
 
 /**
@@ -545,11 +548,16 @@ export function castTransparentRay(dim, from, way, budget) {
   for (let i = 0; i < MAX_TRANSPARENT_STEPS; i++) {
     budget.left -= 1;
     const maxDistance = clampRayMaxDistance((far - gone) * crossed + 2);
-    const hit = dim.getBlockFromRay(vecAdd(from, dir, gone), dir, {
-      maxDistance,
-      includeLiquidBlocks: false,
-      includePassableBlocks: false,
-    });
+    let hit;
+    try {
+      hit = dim.getBlockFromRay(vecAdd(from, dir, gone), dir, {
+        maxDistance,
+        includeLiquidBlocks: false,
+        includePassableBlocks: false,
+      });
+    } catch {
+      return Infinity;
+    }
     if (!hit) {
       return Infinity;
     }

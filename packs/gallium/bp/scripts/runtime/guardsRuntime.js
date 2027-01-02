@@ -10,6 +10,7 @@
 import { system, world } from "@minecraft/server";
 import {
   ANCHOR_DEDUP_DISTANCE,
+  ARMOR_STAND_TYPE,
   FALLING_BLOCK_TYPE,
   PISTON_BLOCK_TYPES,
   PREFIX,
@@ -22,6 +23,7 @@ import {
   evaluateExplosionCascade,
   evaluatePistonActivation,
   runSweepWithIdleGate,
+  selectExcessArmorStands,
   selectExcessFallingBlocks,
   selectExcessProjectiles,
   selectExcessVehicles,
@@ -206,6 +208,33 @@ export function runPeriodicSweep(store, phase = "all", onlinePlayers) {
               "vehicles",
               alert.blockKey,
               `${PREFIX} \u00a7eTrimmed \u00a7f${alert.removed} \u00a7eplain empty vehicles (${alert.total} stacked in 1x1) at \u00a7f${dimName} (${alert.x}, ${alert.y}, ${alert.z})\u00a7e.`,
+            );
+          }
+        }
+
+        const standCandidates = queryUniqueEntitiesNearAnchors(dimension, dimAnchors, [ARMOR_STAND_TYPE]);
+        const standRes = selectExcessArmorStands(standCandidates, { dimId });
+        let standsRemoved = 0;
+        for (const entity of standRes.toRemove) {
+          if (safeRemoveEntity(entity)) {
+            standsRemoved += 1;
+          }
+        }
+        if (standsRemoved > 0) {
+          store.recordIntervention("vehicles", standsRemoved);
+        }
+        for (const alert of standRes.alerts) {
+          if (alert.alertOnly) {
+            store.notifyOps(
+              "vehicles",
+              `stand:${alert.blockKey}`,
+              `${PREFIX} \u00a76Armor stand stack alert: \u00a7f${alert.total} \u00a76protected stands (equipped/named/tagged) at \u00a7f${dimName} (${alert.x}, ${alert.y}, ${alert.z})\u00a76 - none removed.`,
+            );
+          } else {
+            store.notifyOps(
+              "vehicles",
+              `stand:${alert.blockKey}`,
+              `${PREFIX} \u00a7eTrimmed \u00a7f${alert.removed} \u00a7enaked armor stands (${alert.total} stacked in 1x1) at \u00a7f${dimName} (${alert.x}, ${alert.y}, ${alert.z})\u00a7e.`,
             );
           }
         }

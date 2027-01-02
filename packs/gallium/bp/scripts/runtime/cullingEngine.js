@@ -26,6 +26,7 @@ import {
   MAX_RAYS,
   MIN_RAYS,
   NEAR,
+  PORTAL_SPAWN_INVALIDATION_RADIUS,
   RENEW_TICKS,
   SPECTATOR_RECONCILE_TICKS,
   TURN_COS,
@@ -619,6 +620,73 @@ export class OcclusionEngine {
     }
   }
 
+  /**
+   * Immediately reveals all hidden mobs and invalidates wall caches for a single
+   * player (used on dimension change and spawn/respawn so stale leases never persist).
+   *
+   * @param {import("@minecraft/server").Player | undefined | null} player
+   * @param {string | null} [nextDimId=null]
+   */
+  invalidatePlayer(player, nextDimId = null) {
+    if (!player?.id) {
+      return;
+    }
+    const state = this.watching.get(player.id);
+    if (!state) {
+      return;
+    }
+    if (player.isValid) {
+      this.showAll(player, state);
+    } else {
+      state.mobs.clear();
+      state.soon.length = 0;
+    }
+    state.list = [];
+    this.invalidateWalls(state);
+    if (nextDimId) {
+      state.dim = nextDimId;
+    }
+  }
+
+  /**
+   * Portal & spawn 24m occlusion-lease invalidation: immediately reveals hidden mobs
+   * and clears wall caches for every watching player in `dimId` within `radius` (24m)
+   * of `location`.
+   *
+   * @param {string | null | undefined} dimId
+   * @param {{ x: number, y: number, z: number } | null | undefined} location
+   * @param {number} [radius=PORTAL_SPAWN_INVALIDATION_RADIUS]
+   */
+  invalidateNear(dimId, location, radius = PORTAL_SPAWN_INVALIDATION_RADIUS) {
+    if (!this.enabled || !location) {
+      return;
+    }
+    const lx = location.x;
+    const ly = location.y;
+    const lz = location.z;
+    if (!Number.isFinite(lx) || !Number.isFinite(ly) || !Number.isFinite(lz)) {
+      return;
+    }
+    const radiusSq = radius * radius;
+    for (const [playerId, state] of this.watching) {
+      if (
+        state.eye &&
+        (!dimId || state.dim === dimId) &&
+        distSq3(lx, ly, lz, state.eye.x, state.eye.y, state.eye.z) <= radiusSq
+      ) {
+        const watcher = resolvePlayerById(playerId, null);
+        if (watcher?.isValid) {
+          this.showAll(watcher, state);
+        } else {
+          state.mobs.clear();
+          state.soon.length = 0;
+        }
+        state.list = [];
+        this.invalidateWalls(state);
+      }
+    }
+  }
+
   getDiagnostics() {
     let trackedMobs = 0;
     let culledMobs = 0;
@@ -756,6 +824,37 @@ export class OcclusionEngine {
 
     world.afterEvents.playerLeave.subscribe(({ playerId }) => {
       this.watching.delete(playerId);
+    });
+
+    world.afterEvents.playerDimensionChange?.subscribe((event) => {
+      const player = event?.player;
+      const toDimId = event?.toDimension?.id ?? null;
+      this.invalidatePlayer(player, toDimId);
+      if (event?.fromDimension?.id && event?.fromLocation) {
+        this.invalidateNear(event.fromDimension.id, event.fromLocation, PORTAL_SPAWN_INVALIDATION_RADIUS);
+      }
+      if (toDimId && event?.toLocation) {
+        this.invalidateNear(toDimId, event.toLocation, PORTAL_SPAWN_INVALIDATION_RADIUS);
+      }
+    });
+
+    world.afterEvents.playerSpawn?.subscribe((event) => {
+      const player = event?.player;
+      let dimId = null;
+      let loc = null;
+      try {
+        if (player?.isValid) {
+          dimId = player.dimension?.id ?? null;
+          loc = player.location ?? null;
+        }
+      } catch {
+        dimId = null;
+        loc = null;
+      }
+      this.invalidatePlayer(player, dimId);
+      if (dimId && loc) {
+        this.invalidateNear(dimId, loc, PORTAL_SPAWN_INVALIDATION_RADIUS);
+      }
     });
 
     world.afterEvents.playerGameModeChange?.subscribe((event) => {

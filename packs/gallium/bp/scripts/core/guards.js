@@ -9,6 +9,8 @@
 
 import {
   ANCHOR_DEDUP_DISTANCE,
+  ARMOR_STAND_BLOCK_CAP,
+  ARMOR_STAND_TYPE,
   EXPLOSION_MAX_PER_WINDOW,
   EXPLOSION_WINDOW_TICKS,
   FALLING_BLOCK_CHUNK_CAP,
@@ -263,11 +265,61 @@ export function runSweepWithIdleGate({
   return true;
 }
 
+export const ARMOR_STAND_EQUIPMENT_SLOTS = Object.freeze([
+  "Head",
+  "Chest",
+  "Legs",
+  "Feet",
+  "Mainhand",
+  "Offhand",
+]);
+
 /**
- * Returns true if an entity has a custom nameTag or any gameplay tags,
- * protecting it from automated trimming.
+ * Returns true if an entity (such as an armor stand) holds any equipped item in
+ * `minecraft:equippable` or any non-empty slot in `minecraft:inventory`.
+ * Fails closed (`true`) if component queries throw so gear is never lost.
  *
- * @param {{ nameTag?: string, getTags?: () => string[] }} entity
+ * @param {{ getComponent?: (id: string) => any }} entity
+ * @returns {boolean}
+ */
+export function hasEquippedItems(entity) {
+  if (!entity || typeof entity.getComponent !== "function") {
+    return false;
+  }
+  try {
+    const equippable = entity.getComponent("minecraft:equippable");
+    if (equippable && typeof equippable.getEquipment === "function") {
+      for (let i = 0; i < ARMOR_STAND_EQUIPMENT_SLOTS.length; i++) {
+        if (equippable.getEquipment(ARMOR_STAND_EQUIPMENT_SLOTS[i])) {
+          return true;
+        }
+      }
+    }
+  } catch {
+    return true;
+  }
+  try {
+    const inv = entity.getComponent("minecraft:inventory");
+    const container = inv?.container;
+    if (
+      container &&
+      typeof container.size === "number" &&
+      typeof container.emptySlotsCount === "number" &&
+      container.emptySlotsCount < container.size
+    ) {
+      return true;
+    }
+  } catch {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns true if an entity has a custom nameTag, any gameplay tags, or
+ * (for armor stands) any equipped/held items, protecting it from automated trimming.
+ *
+ * @param {{ typeId?: string, nameTag?: string, getTags?: () => string[], getComponent?: (id: string) => any }} entity
  * @returns {boolean}
  */
 export function isProtectedEntity(entity) {
@@ -289,6 +341,9 @@ export function isProtectedEntity(entity) {
       }
     }
   } catch {
+    return true;
+  }
+  if (entity.typeId === ARMOR_STAND_TYPE && hasEquippedItems(entity)) {
     return true;
   }
   return false;
@@ -592,3 +647,76 @@ export function selectExcessFallingBlocks(
 
   return { toRemove, alerts };
 }
+
+/**
+ * Selects excess naked, unnamed, untagged `minecraft:armor_stand` entities when
+ * a single 1x1x1 block holds `> cap` (default 16). Strictly preserves any armor
+ * stand with equipped items (`hasEquippedItems`), a custom `nameTag`, or gameplay
+ * tags (emitting an alert-only entry when the cap is exceeded solely by protected
+ * armor stands).
+ *
+ * @template {{ typeId: string, location: { x: number, y: number, z: number }, nameTag?: string, getTags?: () => string[], getComponent?: (id: string) => any }} T
+ * @param {T[]} entities
+ * @param {{ dimId: string, cap?: number }} options
+ * @returns {{
+ *   toRemove: T[],
+ *   alerts: Array<{ blockKey: string, chunkKey: string, x: number, y: number, z: number, total: number, removed: number, alertOnly: boolean }>
+ * }}
+ */
+export function selectExcessArmorStands(
+  entities,
+  { dimId, cap = ARMOR_STAND_BLOCK_CAP },
+) {
+  /** @type {Map<string, T[]>} */
+  const cells = new Map();
+
+  for (const entity of entities) {
+    if (!entity || entity.typeId !== ARMOR_STAND_TYPE || !entity.location) {
+      continue;
+    }
+    const loc = entity.location;
+    const key = makeBlockKey(dimId, loc.x, loc.y, loc.z);
+    let list = cells.get(key);
+    if (!list) {
+      list = [];
+      cells.set(key, list);
+    }
+    list.push(entity);
+  }
+
+  /** @type {T[]} */
+  const toRemove = [];
+  const alerts = [];
+
+  for (const [blockKey, list] of cells) {
+    if (list.length <= cap) {
+      continue;
+    }
+    const excessCount = list.length - cap;
+    let removedHere = 0;
+
+    for (let i = list.length - 1; i >= 0 && removedHere < excessCount; i--) {
+      const candidate = list[i];
+      if (isProtectedEntity(candidate)) {
+        continue;
+      }
+      toRemove.push(candidate);
+      removedHere += 1;
+    }
+
+    const sampleLoc = list[0].location;
+    alerts.push({
+      blockKey,
+      chunkKey: makeChunkKey(dimId, sampleLoc.x, sampleLoc.z),
+      x: Math.floor(sampleLoc.x),
+      y: Math.floor(sampleLoc.y),
+      z: Math.floor(sampleLoc.z),
+      total: list.length,
+      removed: removedHere,
+      alertOnly: removedHere === 0,
+    });
+  }
+
+  return { toRemove, alerts };
+}
+

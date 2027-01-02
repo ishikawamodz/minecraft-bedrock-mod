@@ -3,6 +3,8 @@
  * Gallium (`ishiga:`). Zero `@minecraft/server` runtime imports.
  */
 
+export const PACK_VERSION = "1.3.0";
+
 export const PREFIX = "\u00a78[\u00a7bGallium\u00a78]\u00a7r";
 
 export const GUARD_NAMES = Object.freeze([
@@ -40,6 +42,21 @@ export const CROWD_CAP_PROPERTY_KEY = "ishiga:crowd_cap";
 export const TOGGLE_TARGET_NAMES = Object.freeze([
   ...GUARD_NAMES,
   ...SUBSYSTEM_NAMES,
+]);
+
+export const GA_TOGGLE_TARGET_ENUM = Object.freeze([
+  ...SUBSYSTEM_NAMES,
+  ...GUARD_NAMES,
+]);
+
+export const GA_HELP_TOPICS = Object.freeze([
+  "tps",
+  "gui",
+  "status",
+  "culling",
+  "hotspots",
+  "toggle",
+  "crowd",
 ]);
 
 export const LEGACY_PRESET_PROPERTY = "rvperf:preset";
@@ -102,6 +119,9 @@ export const VEHICLE_TRIMMABLE_TYPES = new Set([
   "minecraft:boat",
 ]);
 export const VEHICLE_BLOCK_CAP = 24;
+
+export const ARMOR_STAND_TYPE = "minecraft:armor_stand";
+export const ARMOR_STAND_BLOCK_CAP = 16;
 
 export const FALLING_BLOCK_TYPE = "minecraft:falling_block";
 export const FALLING_BLOCK_CHUNK_CAP = 64;

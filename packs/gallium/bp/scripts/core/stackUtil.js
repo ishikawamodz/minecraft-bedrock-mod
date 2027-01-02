@@ -332,3 +332,76 @@ export function clusterPlayersZeroMiss(points, mergeDistance) {
   return internal.map(({ anchor, members, maxOffset }) => ({ anchor, members, maxOffset }));
 }
 
+export const XP_SPAWN_MIN = 1;
+export const XP_SPAWN_MAX = 12000;
+
+/**
+ * Clamps a single `dimension.spawnXp` amount to Bedrock 26.70's valid `[1, 12000]`
+ * integer range. Returns `0` for non-finite or `<= 0` inputs.
+ *
+ * @param {number} amount
+ * @returns {number}
+ */
+export function clampXpSpawnAmount(amount) {
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+    return 0;
+  }
+  const floored = Math.floor(amount);
+  if (floored < XP_SPAWN_MIN) {
+    return XP_SPAWN_MIN;
+  }
+  return Math.min(XP_SPAWN_MAX, floored);
+}
+
+/**
+ * Splits a positive XP total into an array of integer chunks each within `[1, 12000]`
+ * so large XP bursts never exceed Bedrock 26.70's `dimension.spawnXp` ceiling.
+ *
+ * @param {number} total
+ * @returns {number[]}
+ */
+export function splitXpSpawnAmounts(total) {
+  if (typeof total !== "number" || !Number.isFinite(total) || total <= 0) {
+    return [];
+  }
+  const intTotal = Math.floor(total);
+  if (intTotal < XP_SPAWN_MIN) {
+    return [];
+  }
+  return splitAmountIntoStacks(intTotal, XP_SPAWN_MAX);
+}
+
+/**
+ * Safely spawns XP orbs via Bedrock 26.70 `dimension.spawnXp(location, amount)`,
+ * strictly clamping/splitting every call into `[1, 12000]` chunks and guarding
+ * against unloaded-chunk / out-of-world throws.
+ *
+ * @param {{ spawnXp?: (location: Vec3, amount: number) => unknown } | null | undefined} dimension
+ * @param {number} amount
+ * @param {Vec3 | null | undefined} location
+ * @returns {number} total XP successfully spawned
+ */
+export function safeSpawnXp(dimension, amount, location) {
+  if (!dimension || typeof dimension.spawnXp !== "function" || !location) {
+    return 0;
+  }
+  if (!Number.isFinite(location.x) || !Number.isFinite(location.y) || !Number.isFinite(location.z)) {
+    return 0;
+  }
+  const chunks = splitXpSpawnAmounts(amount);
+  let spawned = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = clampXpSpawnAmount(chunks[i]);
+    if (chunk < XP_SPAWN_MIN) continue;
+    const ok = attempt(() => {
+      dimension.spawnXp(location, chunk);
+      return true;
+    }, false);
+    if (ok) {
+      spawned += chunk;
+    }
+  }
+  return spawned;
+}
+
+

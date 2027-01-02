@@ -134,12 +134,12 @@
 | `packs/essentials/bp` | BP `script` Module | `1.2.0` (`[1, 2, 0]`) | `ff6e616f-c1e3-46c5-841c-2d3e437bf87b` |
 | `packs/fast-loading-screen/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `4b9fe4ee-4cbd-4515-be3c-e28131d26028` |
 | `packs/fast-loading-screen/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `8fb4ec92-4b57-456f-a34e-6e4b57411267` |
-| `packs/gallium/bp` | BP Header | `1.2.1` (`[1, 2, 1]`) | `42d2f0cd-f1eb-40d8-a441-e41aa4a54d38` |
-| `packs/gallium/bp` | BP `script` Module | `1.2.1` (`[1, 2, 1]`) | `0ad10fbe-b716-44a1-a8bb-1562e03a70cb` |
-| `packs/gallium/rp` | RP Header | `1.2.1` (`[1, 2, 1]`) | `7d697b45-ba43-40a9-b3db-0ee0b87b5b1f` |
-| `packs/gallium/rp` | RP `resources` Module | `1.2.1` (`[1, 2, 1]`) | `dd99a5a3-6940-45dc-8882-a0fd0eb7e189` |
-| `gallium-visuals` *(derived Global Resources RP)* | RP Header *(build-time derived)* | `1.2.1` (`[1, 2, 1]`) | `e6a4b8c2-91d3-4f7a-8b5e-2c1d9a4f6e80` |
-| `gallium-visuals` *(derived Global Resources RP)* | RP `resources` Module *(build-time derived)* | `1.2.1` (`[1, 2, 1]`) | `5c8d2a1f-4e6b-4a9c-9d3e-7f1a2b5c8d90` |
+| `packs/gallium/bp` | BP Header | `1.3.0` (`[1, 3, 0]`) | `42d2f0cd-f1eb-40d8-a441-e41aa4a54d38` |
+| `packs/gallium/bp` | BP `script` Module | `1.3.0` (`[1, 3, 0]`) | `0ad10fbe-b716-44a1-a8bb-1562e03a70cb` |
+| `packs/gallium/rp` | RP Header | `1.3.0` (`[1, 3, 0]`) | `7d697b45-ba43-40a9-b3db-0ee0b87b5b1f` |
+| `packs/gallium/rp` | RP `resources` Module | `1.3.0` (`[1, 3, 0]`) | `dd99a5a3-6940-45dc-8882-a0fd0eb7e189` |
+| `gallium-visuals` *(derived Global Resources RP)* | RP Header *(build-time derived)* | `1.3.0` (`[1, 3, 0]`) | `e6a4b8c2-91d3-4f7a-8b5e-2c1d9a4f6e80` |
+| `gallium-visuals` *(derived Global Resources RP)* | RP `resources` Module *(build-time derived)* | `1.3.0` (`[1, 3, 0]`) | `5c8d2a1f-4e6b-4a9c-9d3e-7f1a2b5c8d90` |
 | `packs/heartbar/bp` | BP Header | `0.6.9` (`[0, 6, 9]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
 | `packs/heartbar/bp` | BP `data` Module | `0.6.9` (`[0, 6, 9]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
 | `packs/heartbar/bp` | BP `script` Module | `0.6.9` (`[0, 6, 9]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |

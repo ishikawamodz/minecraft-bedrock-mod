@@ -22,6 +22,17 @@ import { AlertCooldownTracker, SlidingWindowCounter } from "../core/guards.js";
 import { DEFAULT_CROWD_CAP, normalizeCrowdCap } from "../core/occlusionLogic.js";
 import { TpsTracker } from "../core/tpsTracker.js";
 
+export function isPlayerOperator(player) {
+  if (!player) {
+    return false;
+  }
+  try {
+    return Boolean(player.isValid) && player.playerPermissionLevel === PlayerPermissionLevel.Operator;
+  } catch {
+    return false;
+  }
+}
+
 export class GalliumStore {
   constructor() {
     this.guards = createDefaultGuards();
@@ -32,6 +43,19 @@ export class GalliumStore {
     this.pistonWindow = new SlidingWindowCounter();
     this.explosionWindow = new SlidingWindowCounter();
     this.alertCooldown = new AlertCooldownTracker(OP_ALERT_COOLDOWN_MS);
+    /** @type {Set<string>} */
+    this.activeGuiPlayers = new Set();
+    this.lifecycleSubscribed = false;
+  }
+
+  subscribeLifecycle() {
+    if (this.lifecycleSubscribed) {
+      return;
+    }
+    this.lifecycleSubscribed = true;
+    world.afterEvents?.playerLeave?.subscribe(({ playerId }) => {
+      this.activeGuiPlayers.delete(playerId);
+    });
   }
 
   loadFromWorld() {

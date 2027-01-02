@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { CULLABLE_ENTITY_NAMES } from "../../packs/gallium/bp/scripts/core/occlusionLogic.js";
 import { checkXref } from "../../tools/checks/xref.mjs";
 
@@ -33,12 +34,14 @@ const GATED_MOTIONS_LOOK_AT_TARGETS = {
 };
 
 describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
-  it("declares lockstep 1.2.1 manifests with mutual BP <-> RP UUID dependencies and product_type addon", () => {
+  it("declares lockstep 1.3.0 manifests with [1, 26, 70], @minecraft/server 2.12.0 + @minecraft/server-ui 2.0.0, mutual BP <-> RP UUID dependencies, and product_type addon", () => {
     const bp = JSON.parse(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"));
     const rp = JSON.parse(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"));
 
-    assert.deepEqual(bp.header.version, [1, 2, 1]);
-    assert.deepEqual(rp.header.version, [1, 2, 1]);
+    assert.deepEqual(bp.header.version, [1, 3, 0]);
+    assert.deepEqual(rp.header.version, [1, 3, 0]);
+    assert.deepEqual(bp.header.min_engine_version, [1, 26, 70]);
+    assert.deepEqual(rp.header.min_engine_version, [1, 26, 70]);
     assert.equal(bp.metadata?.product_type, "addon");
     assert.equal(rp.metadata?.product_type, "addon");
     assert.deepEqual(bp.metadata?.authors, ["ishikawamodz", "TheDemonTuan"]);
@@ -46,18 +49,21 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
     assert.ok(rp.capabilities?.includes("pbr"));
 
     const serverDep = bp.dependencies.find((d) => d.module_name === "@minecraft/server");
-    assert.equal(serverDep?.version, "2.6.0");
+    assert.equal(serverDep?.version, "2.12.0");
+
+    const uiDep = bp.dependencies.find((d) => d.module_name === "@minecraft/server-ui");
+    assert.equal(uiDep?.version, "2.0.0");
 
     const bpToRp = bp.dependencies.find((d) => d.uuid === rp.header.uuid);
-    assert.deepEqual(bpToRp?.version, [1, 2, 1]);
+    assert.deepEqual(bpToRp?.version, [1, 3, 0]);
 
     const rpToBp = rp.dependencies.find((d) => d.uuid === bp.header.uuid);
-    assert.deepEqual(rpToBp?.version, [1, 2, 1]);
+    assert.deepEqual(rpToBp?.version, [1, 3, 0]);
 
     const bpLang = fs.readFileSync(path.join(BP_DIR, "texts/en_US.lang"), "utf8");
     const rpLang = fs.readFileSync(path.join(RP_DIR, "texts/en_US.lang"), "utf8");
-    assert.match(bpLang, /^pack\.name=Gallium BP v1\.2\.1$/m);
-    assert.match(rpLang, /^pack\.name=Gallium RP v1\.2\.1$/m);
+    assert.match(bpLang, /^pack\.name=Gallium BP v1\.3\.0$/m);
+    assert.match(rpLang, /^pack\.name=Gallium RP v1\.3\.0$/m);
   });
 
   it("enforces exact 1-to-1 parity between BP CULLABLE_ENTITY_NAMES and RP entity/*.entity.json files", () => {
@@ -351,4 +357,112 @@ describe("Gallium manifests, RP assets, and Default+Still invariants", () => {
       }
     }
   });
+
+  it("enforces v1.3.0 RenderDragon audit: scripts.initialize on all 93 entities, 100% opaque alpha=255 on all 14 leaf PNGs, and <=1 arrow across all attachable Molang", () => {
+    const entityFiles = fs.readdirSync(path.join(RP_DIR, "entity")).filter((f) => f.endsWith(".entity.json")).sort();
+    assert.equal(entityFiles.length, 93);
+    for (const f of entityFiles) {
+      const parsed = JSON.parse(fs.readFileSync(path.join(RP_DIR, "entity", f), "utf8"));
+      const scripts = parsed["minecraft:client_entity"].description.scripts ?? {};
+      const init = scripts.initialize ?? [];
+      assert.ok(Array.isArray(init) && init.length > 0, `${f}: missing scripts.initialize`);
+      const joinedInit = init.join(" ");
+      for (const token of ["v.ishiga_reach", "v.ishiga_gone", "v.ishiga_hide_until", "v.ishiga_hide_at"]) {
+        assert.ok(joinedInit.includes(token), `${f}: scripts.initialize must initialize ${token}`);
+      }
+      assert.equal(
+        scripts.variables?.["variable.ishiga_gone"],
+        "public",
+        `${f}: variable.ishiga_gone must be declared public`,
+      );
+    }
+
+    // All 14 fast leaf PNGs must be 100% opaque RGBA (alpha === 255 everywhere, zero tRNS chunk)
+    const leafDir = path.join(RP_DIR, "textures/blocks");
+    const leafFiles = fs.readdirSync(leafDir).filter((f) => f.endsWith(".png")).sort();
+    assert.equal(leafFiles.length, 14);
+    for (const lf of leafFiles) {
+      const buf = fs.readFileSync(path.join(leafDir, lf));
+      const w = buf.readUInt32BE(16);
+      const h = buf.readUInt32BE(20);
+      const bitDepth = buf[24];
+      const colorType = buf[25];
+      assert.equal(w, 16, `${lf}: expected 16px width`);
+      assert.equal(h, 16, `${lf}: expected 16px height`);
+      assert.equal(bitDepth, 8, `${lf}: expected 8-bit depth`);
+      assert.ok(colorType === 2 || colorType === 6, `${lf}: expected opaque RGB/RGBA colorType, got ${colorType}`);
+
+      let pos = 8;
+      const idats = [];
+      while (pos < buf.length) {
+        const len = buf.readUInt32BE(pos);
+        const type = buf.toString("ascii", pos + 4, pos + 8);
+        assert.notEqual(type, "tRNS", `${lf}: opaque leaf PNG must not contain tRNS chunk`);
+        if (type === "IDAT") idats.push(buf.subarray(pos + 8, pos + 8 + len));
+        pos += 12 + len;
+      }
+
+      if (colorType === 6) {
+        const raw = zlib.inflateSync(Buffer.concat(idats));
+        const stride = w * 4;
+        const prev = new Uint8Array(stride);
+        const cur = new Uint8Array(stride);
+        let idx = 0;
+        for (let y = 0; y < h; y++) {
+          const filter = raw[idx++];
+          for (let x = 0; x < stride; x++) {
+            const a = x >= 4 ? cur[x - 4] : 0;
+            const b = prev[x];
+            const c = x >= 4 ? prev[x - 4] : 0;
+            let v = raw[idx++];
+            if (filter === 1) v = (v + a) & 255;
+            else if (filter === 2) v = (v + b) & 255;
+            else if (filter === 3) v = (v + ((a + b) >> 1)) & 255;
+            else if (filter === 4) {
+              const p = a + b - c;
+              const pa = Math.abs(p - a);
+              const pb = Math.abs(p - b);
+              const pc = Math.abs(p - c);
+              v = (v + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c)) & 255;
+            }
+            cur[x] = v;
+          }
+          for (let px = 0; px < w; px++) {
+            assert.equal(cur[px * 4 + 3], 255, `${lf}: pixel (${px},${y}) must be fully opaque (alpha=255)`);
+          }
+          prev.set(cur);
+        }
+      }
+    }
+
+    // All 55 attachables: every Molang string across scripts and render_controllers has <= 1 '->' operator
+    const walk = (d) =>
+      fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)],
+      );
+    const attachables = walk(path.join(RP_DIR, "attachables")).filter((f) => f.endsWith(".json"));
+    assert.equal(attachables.length, 55);
+    for (const af of attachables) {
+      const parsed = JSON.parse(fs.readFileSync(af, "utf8"));
+      const desc = parsed["minecraft:attachable"].description;
+      const exprs = [];
+      for (const listKey of ["initialize", "pre_animation"]) {
+        if (Array.isArray(desc.scripts?.[listKey])) {
+          exprs.push(...desc.scripts[listKey]);
+        }
+      }
+      for (const rcObj of desc.render_controllers ?? []) {
+        if (typeof rcObj === "object" && rcObj !== null) {
+          exprs.push(...Object.values(rcObj).filter((v) => typeof v === "string"));
+        }
+      }
+      for (const expr of exprs) {
+        assert.ok(
+          (expr.match(/->/g) ?? []).length <= 1,
+          `${path.basename(af)}: Molang statement must contain <= 1 '->' operator: ${expr}`,
+        );
+      }
+    }
+  });
 });
+
