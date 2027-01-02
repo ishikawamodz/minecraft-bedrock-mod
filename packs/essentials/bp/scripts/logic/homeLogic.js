@@ -5,12 +5,15 @@
  * Pure ESM module (zero @minecraft/server imports).
  */
 
-import { MAX_DYNAMIC_PROPERTY_BYTES } from "./config.js";
+import {
+  MAX_DYNAMIC_PROPERTY_BYTES,
+  isReservedObjectKey,
+  sanitizeDisplayText,
+  utf8ByteLength,
+} from "./config.js";
 
 export const DEFAULT_HOME_NAME = "home";
 export const HOME_NAME_REGEX = /^[a-z0-9_-]{1,24}$/;
-
-const RESERVED_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export const OVERWORLD_ID = "minecraft:overworld";
 export const NETHER_ID = "minecraft:nether";
@@ -24,6 +27,10 @@ const DIM_TO_CODE = Object.freeze({
 
 const CODE_TO_DIM = Object.freeze([OVERWORLD_ID, NETHER_ID, THE_END_ID]);
 
+function getDimCode(dimId) {
+  return Object.prototype.hasOwnProperty.call(DIM_TO_CODE, dimId) ? DIM_TO_CODE[dimId] : 0;
+}
+
 /**
  * Normalizes a Bedrock dimension identifier or shorthand into canonical form.
  *
@@ -34,7 +41,7 @@ export function normalizeDimensionId(raw) {
   if (raw === undefined || raw === null || String(raw).trim() === "") {
     return OVERWORLD_ID;
   }
-  const text = String(raw).trim().toLowerCase();
+  const text = sanitizeDisplayText(String(raw), 36).toLowerCase();
   if (text === "minecraft:overworld" || text === "overworld" || text === "ow") {
     return OVERWORLD_ID;
   }
@@ -73,14 +80,15 @@ export function normalizeHomeName(rawName) {
   if (trimmed.length === 0) {
     return DEFAULT_HOME_NAME;
   }
-  if (RESERVED_OBJECT_KEYS.has(trimmed) || !HOME_NAME_REGEX.test(trimmed)) {
+  if (isReservedObjectKey(trimmed) || !HOME_NAME_REGEX.test(trimmed)) {
     return null;
   }
   return trimmed;
 }
 
 /**
- * Normalizes a player name key for offline import staging.
+ * Normalizes a player name key for offline import staging, stripping NUL/BiDi/control
+ * characters and rejecting reserved prototype keys.
  *
  * @param {unknown} rawPlayerName
  * @returns {string | null}
@@ -89,7 +97,7 @@ export function normalizePlayerKey(rawPlayerName) {
   if (typeof rawPlayerName !== "string") {
     return null;
   }
-  let text = rawPlayerName.trim();
+  let text = sanitizeDisplayText(rawPlayerName, 72);
   if (
     text.length >= 2 &&
     ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")))
@@ -100,7 +108,7 @@ export function normalizePlayerKey(rawPlayerName) {
     text = text.slice(1).trim();
   }
   const lower = text.toLowerCase();
-  if (lower.length === 0 || lower.length > 64 || RESERVED_OBJECT_KEYS.has(lower)) {
+  if (lower.length === 0 || lower.length > 64 || isReservedObjectKey(lower)) {
     return null;
   }
   return lower;
@@ -172,6 +180,28 @@ export function sanitizeLocation(raw) {
 }
 
 /**
+ * Copies only valid own home entries into a fresh null-prototype map,
+ * rejecting any reserved prototype keys (`__proto__`, `constructor`, `prototype`).
+ *
+ * @param {unknown} homes
+ * @returns {Record<string, { x: number, y: number, z: number, dimensionId: string }>}
+ */
+function copySafeHomesMap(homes) {
+  const out = Object.create(null);
+  if (!homes || typeof homes !== "object" || Array.isArray(homes)) {
+    return out;
+  }
+  for (const [k, v] of Object.entries(homes)) {
+    const name = normalizeHomeName(k);
+    const loc = sanitizeLocation(v);
+    if (name && loc) {
+      out[name] = loc;
+    }
+  }
+  return out;
+}
+
+/**
  * Sets or overwrites a home in a homes map, enforcing `maxHomes` on newly added names.
  *
  * @param {Record<string, { x: number, y: number, z: number, dimensionId: string }>} homes
@@ -189,10 +219,7 @@ export function setHome(homes, rawName, location, maxHomes) {
     return { ok: false, reason: "invalid_location" };
   }
 
-  const nextHomes = Object.assign(
-    Object.create(null),
-    homes && typeof homes === "object" ? homes : null,
-  );
+  const nextHomes = copySafeHomesMap(homes);
   const exists = Object.prototype.hasOwnProperty.call(nextHomes, name);
   const limit = Number.isFinite(maxHomes) ? Math.max(1, Math.trunc(maxHomes)) : 5;
 
@@ -241,7 +268,7 @@ export function deleteHome(homes, rawName) {
   if (!homes || typeof homes !== "object" || !Object.prototype.hasOwnProperty.call(homes, name)) {
     return { ok: false, reason: "not_found", name };
   }
-  const nextHomes = Object.assign(Object.create(null), homes);
+  const nextHomes = copySafeHomesMap(homes);
   delete nextHomes[name];
   return { ok: true, name, homes: nextHomes };
 }
@@ -257,6 +284,7 @@ export function listHomes(homes) {
     return [];
   }
   return Object.keys(homes)
+    .filter((name) => !isReservedObjectKey(name) && homes[name] && typeof homes[name] === "object")
     .sort()
     .map((name) => ({
       name,
@@ -281,10 +309,7 @@ export function mergeImportedHomes(existingHomes, importedEntries, options = {})
   const enforceMaxHomes = options.enforceMaxHomes === true;
   const maxHomes = Number.isFinite(options.maxHomes) ? Math.max(1, Math.trunc(options.maxHomes)) : 25;
 
-  const nextHomes = Object.assign(
-    Object.create(null),
-    existingHomes && typeof existingHomes === "object" ? existingHomes : null,
-  );
+  const nextHomes = copySafeHomesMap(existingHomes);
   const added = [];
   const overwritten = [];
   const skipped = [];
@@ -337,11 +362,11 @@ export function serializeHomes(homes) {
       const name = normalizeHomeName(key);
       const loc = sanitizeLocation(homes[key]);
       if (!name || !loc) continue;
-      packed[name] = [loc.x, loc.y, loc.z, DIM_TO_CODE[loc.dimensionId] ?? 0];
+      packed[name] = [loc.x, loc.y, loc.z, getDimCode(loc.dimensionId)];
     }
   }
   const encoded = JSON.stringify({ v: 1, h: packed });
-  if (encoded.length > MAX_DYNAMIC_PROPERTY_BYTES) {
+  if (utf8ByteLength(encoded) > MAX_DYNAMIC_PROPERTY_BYTES) {
     throw new Error("Serialized homes exceed DynamicProperty size cap.");
   }
   return encoded;
@@ -360,9 +385,14 @@ export function deserializeHomes(rawJson) {
   }
   try {
     const parsed = JSON.parse(rawJson);
-    const source = parsed && typeof parsed === "object" && parsed.h && typeof parsed.h === "object"
-      ? parsed.h
-      : parsed;
+    const source =
+      parsed &&
+      typeof parsed === "object" &&
+      Object.prototype.hasOwnProperty.call(parsed, "h") &&
+      parsed.h &&
+      typeof parsed.h === "object"
+        ? parsed.h
+        : parsed;
     if (!source || typeof source !== "object" || Array.isArray(source)) {
       return out;
     }
@@ -395,7 +425,7 @@ export function serializeLocation(location) {
   if (!clean) {
     return undefined;
   }
-  return JSON.stringify([clean.x, clean.y, clean.z, DIM_TO_CODE[clean.dimensionId] ?? 0]);
+  return JSON.stringify([clean.x, clean.y, clean.z, getDimCode(clean.dimensionId)]);
 }
 
 /**
@@ -439,7 +469,7 @@ export function serializePendingImports(pendingMap) {
         const hName = normalizeHomeName(rawHome);
         const loc = sanitizeLocation(homes[rawHome]);
         if (!hName || !loc) continue;
-        pHomes[hName] = [loc.x, loc.y, loc.z, DIM_TO_CODE[loc.dimensionId] ?? 0];
+        pHomes[hName] = [loc.x, loc.y, loc.z, getDimCode(loc.dimensionId)];
       }
       if (Object.keys(pHomes).length > 0) {
         packed[pKey] = pHomes;
@@ -447,7 +477,7 @@ export function serializePendingImports(pendingMap) {
     }
   }
   const encoded = JSON.stringify({ v: 1, p: packed });
-  if (encoded.length > MAX_DYNAMIC_PROPERTY_BYTES) {
+  if (utf8ByteLength(encoded) > MAX_DYNAMIC_PROPERTY_BYTES) {
     throw new Error("Pending imported homes exceed DynamicProperty size cap.");
   }
   return encoded;
@@ -466,9 +496,14 @@ export function deserializePendingImports(rawJson) {
   }
   try {
     const parsed = JSON.parse(rawJson);
-    const source = parsed && typeof parsed === "object" && parsed.p && typeof parsed.p === "object"
-      ? parsed.p
-      : parsed;
+    const source =
+      parsed &&
+      typeof parsed === "object" &&
+      Object.prototype.hasOwnProperty.call(parsed, "p") &&
+      parsed.p &&
+      typeof parsed.p === "object"
+        ? parsed.p
+        : parsed;
     if (!source || typeof source !== "object" || Array.isArray(source)) {
       return out;
     }
@@ -499,6 +534,28 @@ export function deserializePendingImports(rawJson) {
 }
 
 /**
+ * Copies a pending-imports map into a clean null-prototype nested structure,
+ * filtering out reserved prototype keys and invalid records.
+ *
+ * @param {unknown} pendingMap
+ */
+function copySafePendingMap(pendingMap) {
+  const next = Object.create(null);
+  if (!pendingMap || typeof pendingMap !== "object" || Array.isArray(pendingMap)) {
+    return next;
+  }
+  for (const [k, v] of Object.entries(pendingMap)) {
+    const pKey = normalizePlayerKey(k);
+    if (!pKey || !v || typeof v !== "object" || Array.isArray(v)) continue;
+    const pHomes = copySafeHomesMap(v);
+    if (Object.keys(pHomes).length > 0) {
+      next[pKey] = pHomes;
+    }
+  }
+  return next;
+}
+
+/**
  * Stages an imported home for an offline player.
  *
  * @param {Record<string, Record<string, { x: number, y: number, z: number, dimensionId: string }>>} pendingMap
@@ -520,18 +577,13 @@ export function stageImportedHome(pendingMap, rawPlayerName, rawHomeName, locati
     return { ok: false, reason: "invalid_location" };
   }
 
-  const next = Object.create(null);
-  if (pendingMap && typeof pendingMap === "object") {
-    for (const [k, v] of Object.entries(pendingMap)) {
-      next[k] = Object.assign(Object.create(null), v);
-    }
-  }
+  const next = copySafePendingMap(pendingMap);
   if (!next[playerKey]) {
     next[playerKey] = Object.create(null);
   }
   next[playerKey][homeName] = cleanLoc;
 
-  // Verify serialized size fits in DynamicProperty budget
+  // Verify serialized size fits in DynamicProperty UTF-8 byte budget
   try {
     serializePendingImports(next);
   } catch {
@@ -549,14 +601,14 @@ export function stageImportedHome(pendingMap, rawPlayerName, rawHomeName, locati
  */
 export function claimPendingImports(pendingMap, rawPlayerName) {
   const playerKey = normalizePlayerKey(rawPlayerName);
-  if (!playerKey || !pendingMap || !Object.prototype.hasOwnProperty.call(pendingMap, playerKey)) {
+  const next = copySafePendingMap(pendingMap);
+  if (!playerKey || !Object.prototype.hasOwnProperty.call(next, playerKey)) {
     return {
       claimed: null,
-      pendingMap: pendingMap ? Object.assign(Object.create(null), pendingMap) : Object.create(null),
+      pendingMap: next,
     };
   }
-  const next = Object.assign(Object.create(null), pendingMap);
-  const claimed = Object.assign(Object.create(null), next[playerKey]);
+  const claimed = copySafeHomesMap(next[playerKey]);
   delete next[playerKey];
   return { claimed, pendingMap: next };
 }
@@ -602,7 +654,7 @@ export const MAX_RECEIVED_SHARES = 50;
  */
 export function createEmptyHomeRecord(ownerName = "") {
   return {
-    ownerName: typeof ownerName === "string" ? ownerName.trim().slice(0, 64) : "",
+    ownerName: sanitizeDisplayText(ownerName, 64),
     paradoxMigrated: false,
     homes: Object.create(null),
     shares: Object.create(null),
@@ -659,9 +711,9 @@ function cloneHomeRecord(record) {
       const seen = new Set();
       const cleaned = [];
       for (const item of list) {
-        const id = typeof item?.id === "string" ? item.id.trim() : "";
-        const name = typeof item?.name === "string" ? item.name.trim().slice(0, 64) : "";
-        if (!id || seen.has(id)) continue;
+        const id = sanitizeDisplayText(item?.id, 64);
+        const name = sanitizeDisplayText(item?.name, 64);
+        if (!id || isReservedObjectKey(id) || seen.has(id)) continue;
         seen.add(id);
         cleaned.push({ id, name: name || id });
         if (cleaned.length >= MAX_SHARES_PER_HOME) break;
@@ -676,10 +728,10 @@ function cloneHomeRecord(record) {
     const seen = new Set();
     const usedAliases = new Set(Object.keys(out.homes));
     for (const ref of record.receivedShares) {
-      const ownerId = typeof ref?.ownerId === "string" ? ref.ownerId.trim() : "";
-      const ownerName = typeof ref?.ownerName === "string" ? ref.ownerName.trim().slice(0, 64) : "";
+      const ownerId = sanitizeDisplayText(ref?.ownerId, 64);
+      const ownerName = sanitizeDisplayText(ref?.ownerName, 64);
       const homeName = normalizeHomeName(ref?.homeName);
-      if (!ownerId || !homeName) continue;
+      if (!ownerId || isReservedObjectKey(ownerId) || !homeName) continue;
       const key = `${ownerId}:${homeName}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -709,7 +761,7 @@ export function serializeHomeRecord(record) {
   const packedHomes = Object.create(null);
   for (const name of Object.keys(clean.homes).sort()) {
     const loc = clean.homes[name];
-    packedHomes[name] = [loc.x, loc.y, loc.z, DIM_TO_CODE[loc.dimensionId] ?? 0];
+    packedHomes[name] = [loc.x, loc.y, loc.z, getDimCode(loc.dimensionId)];
   }
 
   const packedShares = Object.create(null);
@@ -741,7 +793,7 @@ export function serializeHomeRecord(record) {
   }
 
   const encoded = JSON.stringify(payload);
-  if (encoded.length > MAX_DYNAMIC_PROPERTY_BYTES) {
+  if (utf8ByteLength(encoded) > MAX_DYNAMIC_PROPERTY_BYTES) {
     throw new Error("Serialized home record exceeds DynamicProperty size cap.");
   }
   return encoded;
@@ -764,12 +816,19 @@ export function deserializeHomeRecord(rawJson) {
       return out;
     }
 
-    if (typeof parsed.n === "string") {
-      out.ownerName = parsed.n.trim().slice(0, 64);
+    if (Object.prototype.hasOwnProperty.call(parsed, "n") && typeof parsed.n === "string") {
+      out.ownerName = sanitizeDisplayText(parsed.n, 64);
     }
-    out.paradoxMigrated = parsed.m === 1 || parsed.m === true;
+    out.paradoxMigrated =
+      Object.prototype.hasOwnProperty.call(parsed, "m") &&
+      (parsed.m === 1 || parsed.m === true);
 
-    const homeSource = parsed.h && typeof parsed.h === "object" ? parsed.h : parsed.v ? null : parsed;
+    const hasH =
+      Object.prototype.hasOwnProperty.call(parsed, "h") &&
+      parsed.h &&
+      typeof parsed.h === "object";
+    const hasV = Object.prototype.hasOwnProperty.call(parsed, "v") && Boolean(parsed.v);
+    const homeSource = hasH ? parsed.h : hasV ? null : parsed;
     if (homeSource && typeof homeSource === "object" && !Array.isArray(homeSource)) {
       for (const [rawName, entry] of Object.entries(homeSource)) {
         const name = normalizeHomeName(rawName);
@@ -785,7 +844,12 @@ export function deserializeHomeRecord(rawJson) {
       }
     }
 
-    if (parsed.s && typeof parsed.s === "object" && !Array.isArray(parsed.s)) {
+    if (
+      Object.prototype.hasOwnProperty.call(parsed, "s") &&
+      parsed.s &&
+      typeof parsed.s === "object" &&
+      !Array.isArray(parsed.s)
+    ) {
       for (const [rawHome, list] of Object.entries(parsed.s)) {
         const homeName = normalizeHomeName(rawHome);
         if (!homeName || !Object.prototype.hasOwnProperty.call(out.homes, homeName)) continue;
@@ -796,13 +860,13 @@ export function deserializeHomeRecord(rawJson) {
           let id = "";
           let name = "";
           if (Array.isArray(item) && item.length >= 1) {
-            id = typeof item[0] === "string" ? item[0].trim() : "";
-            name = typeof item[1] === "string" ? item[1].trim().slice(0, 64) : "";
+            id = sanitizeDisplayText(item[0], 64);
+            name = sanitizeDisplayText(item[1], 64);
           } else if (item && typeof item === "object") {
-            id = typeof item.id === "string" ? item.id.trim() : "";
-            name = typeof item.name === "string" ? item.name.trim().slice(0, 64) : "";
+            id = sanitizeDisplayText(item.id, 64);
+            name = sanitizeDisplayText(item.name, 64);
           }
-          if (!id || seen.has(id)) continue;
+          if (!id || isReservedObjectKey(id) || seen.has(id)) continue;
           seen.add(id);
           entries.push({ id, name: name || id });
           if (entries.length >= MAX_SHARES_PER_HOME) break;
@@ -813,7 +877,7 @@ export function deserializeHomeRecord(rawJson) {
       }
     }
 
-    if (Array.isArray(parsed.r)) {
+    if (Object.prototype.hasOwnProperty.call(parsed, "r") && Array.isArray(parsed.r)) {
       const seen = new Set();
       const usedAliases = new Set(Object.keys(out.homes));
       for (const item of parsed.r) {
@@ -822,17 +886,17 @@ export function deserializeHomeRecord(rawJson) {
         let homeName = null;
         let rawAlias = null;
         if (Array.isArray(item) && item.length >= 3) {
-          ownerId = typeof item[0] === "string" ? item[0].trim() : "";
-          ownerName = typeof item[1] === "string" ? item[1].trim().slice(0, 64) : "";
+          ownerId = sanitizeDisplayText(item[0], 64);
+          ownerName = sanitizeDisplayText(item[1], 64);
           homeName = normalizeHomeName(item[2]);
           rawAlias = item.length >= 4 ? normalizeHomeName(item[3]) : null;
         } else if (item && typeof item === "object") {
-          ownerId = typeof item.ownerId === "string" ? item.ownerId.trim() : "";
-          ownerName = typeof item.ownerName === "string" ? item.ownerName.trim().slice(0, 64) : "";
+          ownerId = sanitizeDisplayText(item.ownerId, 64);
+          ownerName = sanitizeDisplayText(item.ownerName, 64);
           homeName = normalizeHomeName(item.homeName);
           rawAlias = normalizeHomeName(item.alias);
         }
-        if (!ownerId || !homeName) continue;
+        if (!ownerId || isReservedObjectKey(ownerId) || !homeName) continue;
         const key = `${ownerId}:${homeName}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -866,11 +930,13 @@ export function grantHomeShare(ownerRecord, rawHomeName, recipientId, recipientN
   if (!Object.prototype.hasOwnProperty.call(clean.homes, homeName)) {
     return { ok: false, reason: "not_found", homeName };
   }
-  const id = typeof recipientId === "string" ? recipientId.trim() : "";
-  const name = typeof recipientName === "string" ? recipientName.trim().slice(0, 64) : "";
-  if (!id) return { ok: false, reason: "invalid_recipient" };
+  const id = sanitizeDisplayText(recipientId, 64);
+  const name = sanitizeDisplayText(recipientName, 64);
+  if (!id || isReservedObjectKey(id)) return { ok: false, reason: "invalid_recipient" };
 
-  const current = clean.shares[homeName] ?? [];
+  const current = Object.prototype.hasOwnProperty.call(clean.shares, homeName)
+    ? clean.shares[homeName]
+    : [];
   const existingIdx = current.findIndex((e) => e.id === id);
   if (existingIdx >= 0) {
     current[existingIdx] = { id, name: name || current[existingIdx].name };
@@ -902,12 +968,14 @@ export function revokeHomeShare(ownerRecord, rawHomeName, recipientQuery = null)
     return { ok: false, reason: "not_found", homeName, removed: [] };
   }
 
-  const current = clean.shares[homeName] ?? [];
+  const current = Object.prototype.hasOwnProperty.call(clean.shares, homeName)
+    ? clean.shares[homeName]
+    : [];
   if (current.length === 0) {
     return { ok: false, reason: "no_shares", homeName, removed: [] };
   }
 
-  const rawQ = typeof recipientQuery === "string" ? recipientQuery.trim() : "";
+  const rawQ = sanitizeDisplayText(recipientQuery, 64);
   const lowerQ = rawQ.toLowerCase();
   if (rawQ.length === 0 || lowerQ === "*" || lowerQ === "all") {
     const removed = [...current];
@@ -959,7 +1027,9 @@ export function deleteHomeFromRecord(ownerRecord, rawHomeName) {
   if (!Object.prototype.hasOwnProperty.call(clean.homes, homeName)) {
     return { ok: false, reason: "not_found", name: homeName, revokedRecipients: [] };
   }
-  const revokedRecipients = clean.shares[homeName] ? [...clean.shares[homeName]] : [];
+  const revokedRecipients = Object.prototype.hasOwnProperty.call(clean.shares, homeName)
+    ? [...clean.shares[homeName]]
+    : [];
   delete clean.homes[homeName];
   delete clean.shares[homeName];
   return { ok: true, name: homeName, record: clean, revokedRecipients };
@@ -977,16 +1047,20 @@ export function deleteHomeFromRecord(ownerRecord, rawHomeName) {
  */
 export function addReceivedShare(recipientRecord, ownerId, ownerName, rawHomeName) {
   const homeName = normalizeHomeName(rawHomeName);
-  if (!homeName || !ownerId) return { ok: false, reason: "invalid" };
+  const cleanOwnerId = sanitizeDisplayText(ownerId, 64);
+  const cleanOwnerName = sanitizeDisplayText(ownerName, 64);
+  if (!homeName || !cleanOwnerId || isReservedObjectKey(cleanOwnerId)) {
+    return { ok: false, reason: "invalid" };
+  }
   const clean = cloneHomeRecord(recipientRecord);
   const existingIdx = clean.receivedShares.findIndex(
-    (r) => r.ownerId === ownerId && r.homeName === homeName,
+    (r) => r.ownerId === cleanOwnerId && r.homeName === homeName,
   );
   if (existingIdx >= 0) {
     const existingAlias = clean.receivedShares[existingIdx].alias;
     clean.receivedShares[existingIdx] = {
-      ownerId,
-      ownerName: ownerName || clean.receivedShares[existingIdx].ownerName,
+      ownerId: cleanOwnerId,
+      ownerName: cleanOwnerName || clean.receivedShares[existingIdx].ownerName,
       homeName,
       alias: existingAlias,
     };
@@ -1000,7 +1074,12 @@ export function addReceivedShare(recipientRecord, ownerId, ownerName, rawHomeNam
     if (r.alias) usedNames.add(r.alias);
   }
   const alias = assignSharedHomeAlias(homeName, usedNames);
-  clean.receivedShares.push({ ownerId, ownerName: ownerName || ownerId, homeName, alias });
+  clean.receivedShares.push({
+    ownerId: cleanOwnerId,
+    ownerName: cleanOwnerName || cleanOwnerId,
+    homeName,
+    alias,
+  });
   return { ok: true, alreadyPresent: false, alias, record: clean };
 }
 
@@ -1013,11 +1092,12 @@ export function addReceivedShare(recipientRecord, ownerId, ownerName, rawHomeNam
  */
 export function removeReceivedShare(recipientRecord, ownerId, rawHomeName) {
   const homeName = normalizeHomeName(rawHomeName);
+  const cleanOwnerId = sanitizeDisplayText(ownerId, 64);
   const clean = cloneHomeRecord(recipientRecord);
-  if (!homeName || !ownerId) return { removed: false, record: clean };
+  if (!homeName || !cleanOwnerId) return { removed: false, record: clean };
   const before = clean.receivedShares.length;
   clean.receivedShares = clean.receivedShares.filter(
-    (r) => !(r.ownerId === ownerId && r.homeName === homeName),
+    (r) => !(r.ownerId === cleanOwnerId && r.homeName === homeName),
   );
   return { removed: clean.receivedShares.length < before, record: clean };
 }
@@ -1031,7 +1111,9 @@ export function removeReceivedShare(recipientRecord, ownerId, rawHomeName) {
  */
 export function listSharesForHome(ownerRecord, rawHomeName) {
   const homeName = normalizeHomeName(rawHomeName);
-  if (!homeName || !ownerRecord?.shares) return [];
+  if (!homeName || !ownerRecord?.shares || !Object.prototype.hasOwnProperty.call(ownerRecord.shares, homeName)) {
+    return [];
+  }
   const list = ownerRecord.shares[homeName];
   return Array.isArray(list) ? list.map((e) => ({ id: e.id, name: e.name })) : [];
 }
@@ -1047,15 +1129,15 @@ export function parseHomeTargetRef(rawTarget) {
   if (rawTarget === undefined || rawTarget === null) {
     return { ownerQuery: null, homeName: DEFAULT_HOME_NAME };
   }
-  const text = String(rawTarget).trim();
+  const text = sanitizeDisplayText(String(rawTarget), 96);
   if (text.length === 0) {
     return { ownerQuery: null, homeName: DEFAULT_HOME_NAME };
   }
   const colonIdx = text.indexOf(":");
   if (colonIdx > 0) {
-    const ownerQuery = text.slice(0, colonIdx).trim();
+    const ownerQuery = sanitizeDisplayText(text.slice(0, colonIdx), 64);
     const homeName = normalizeHomeName(text.slice(colonIdx + 1));
-    if (!ownerQuery || !homeName) return null;
+    if (!ownerQuery || isReservedObjectKey(ownerQuery.toLowerCase()) || !homeName) return null;
     return { ownerQuery, homeName };
   }
   const homeName = normalizeHomeName(text);
@@ -1082,7 +1164,10 @@ export function resolveLiveSharedHome(recipientId, ownerRecord, rawHomeName) {
   if (!home) {
     return { ok: false, reason: "deleted" };
   }
-  const sharedList = ownerRecord.shares?.[homeName];
+  const sharedList =
+    ownerRecord.shares && Object.prototype.hasOwnProperty.call(ownerRecord.shares, homeName)
+      ? ownerRecord.shares[homeName]
+      : null;
   const authorized = Array.isArray(sharedList) && sharedList.some((e) => e.id === recipientId);
   if (!authorized) {
     return { ok: false, reason: "revoked" };
@@ -1091,7 +1176,7 @@ export function resolveLiveSharedHome(recipientId, ownerRecord, rawHomeName) {
     ok: true,
     homeName,
     home,
-    ownerName: ownerRecord.ownerName || "",
+    ownerName: sanitizeDisplayText(ownerRecord.ownerName || "", 64),
   };
 }
 
@@ -1168,32 +1253,38 @@ export function createShareInvite(state, params) {
     timeoutTicks = SHARE_INVITE_TIMEOUT_TICKS,
   } = params;
 
-  if (!ownerId || !recipientId || !homeName) {
+  const cleanOwnerId = sanitizeDisplayText(ownerId, 64);
+  const cleanRecipientId = sanitizeDisplayText(recipientId, 64);
+  const cleanHomeName = normalizeHomeName(homeName);
+  const cleanOwnerName = sanitizeDisplayText(ownerName, 64) || cleanOwnerId;
+  const cleanRecipientName = sanitizeDisplayText(recipientName, 64) || cleanRecipientId;
+
+  if (!cleanOwnerId || !cleanRecipientId || !cleanHomeName) {
     return { ok: false, reason: "invalid" };
   }
-  if (ownerId === recipientId) {
+  if (cleanOwnerId === cleanRecipientId) {
     return { ok: false, reason: "self" };
   }
 
   pruneExpiredShareInvites(state, nowTick);
 
-  const key = `${ownerId}:${homeName}`;
-  let incoming = state.byRecipient.get(recipientId);
+  const key = `${cleanOwnerId}:${cleanHomeName}`;
+  let incoming = state.byRecipient.get(cleanRecipientId);
   if (incoming && incoming.has(key)) {
     return { ok: false, reason: "duplicate" };
   }
   if (!incoming) {
     incoming = new Map();
-    state.byRecipient.set(recipientId, incoming);
+    state.byRecipient.set(cleanRecipientId, incoming);
   }
 
   const invite = {
     key,
-    ownerId,
-    ownerName,
-    recipientId,
-    recipientName,
-    homeName,
+    ownerId: cleanOwnerId,
+    ownerName: cleanOwnerName,
+    recipientId: cleanRecipientId,
+    recipientName: cleanRecipientName,
+    homeName: cleanHomeName,
     createdTick: nowTick,
     expiresTick: nowTick + Math.max(20, Math.trunc(timeoutTicks)),
   };
@@ -1232,7 +1323,7 @@ function takeShareInvite(state, { recipientId, query = null, nowTick }) {
 
   const all = [...incoming.values()].sort((a, b) => b.createdTick - a.createdTick);
   let selected = null;
-  const trimmed = typeof query === "string" ? query.trim().toLowerCase() : "";
+  const trimmed = sanitizeDisplayText(query, 96).toLowerCase();
 
   if (trimmed.length === 0) {
     selected = all[0];

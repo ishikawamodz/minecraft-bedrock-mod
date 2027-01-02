@@ -95,11 +95,37 @@ describe("essentials/paradoxMigration", () => {
     const framed = `\u0002:2:${compressed}`;
     const mid = Math.floor(framed.length / 2);
     const parsedCompressed = parseParadoxDbChunks([framed.slice(0, mid), framed.slice(mid)]);
-    assert.deepEqual(parsedCompressed, sampleObj);
+    assert.equal(Object.getPrototypeOf(parsedCompressed), null);
+    assert.deepEqual({ ...parsedCompressed }, sampleObj);
 
     // Raw JSON chunk
-    assert.deepEqual(parseParadoxDbChunks([json]), sampleObj);
+    const parsedRaw = parseParadoxDbChunks([json]);
+    assert.equal(Object.getPrototypeOf(parsedRaw), null);
+    assert.deepEqual({ ...parsedRaw }, sampleObj);
     assert.equal(parseParadoxDbChunks([]), null);
+  });
+
+  it("strips NUL/BiDi characters and blocks prototype-pollution keys during Paradox migration", () => {
+    assert.equal(sanitizeParadoxHomeName("base\u0000\u202e"), "base");
+    assert.equal(sanitizeParadoxHomeName("__proto__"), null);
+    assert.equal(sanitizeParadoxHomeName("constructor"), null);
+
+    const parsedEntry = parseParadoxHomeEntry("home:sky\u202ebase\u0000:10,80,-5:overworld");
+    assert.deepEqual(parsedEntry, {
+      name: "skybase",
+      location: { x: 10, y: 80, z: -5, dimensionId: OVERWORLD_ID },
+    });
+
+    const poisonedExisting = JSON.parse(
+      '{"__proto__":{"x":1,"y":2,"z":3,"dimensionId":"minecraft:overworld"},"base":{"x":5,"y":64,"z":5,"dimensionId":"minecraft:overworld"}}',
+    );
+    const merged = mergeParadoxHomesWithCollision(poisonedExisting, {
+      base: { x: 9, y: 70, z: 9, dimensionId: OVERWORLD_ID },
+    });
+    assert.equal(Object.getPrototypeOf(merged.homes), null);
+    assert.equal(Object.prototype.hasOwnProperty.call(merged.homes, "__proto__"), false);
+    assert.ok(merged.homes.base);
+    assert.ok(merged.homes.base_px);
   });
 
   it("parses Paradox rewrite strings, legacy LocationHome tags, and sanitizes spaced names", () => {

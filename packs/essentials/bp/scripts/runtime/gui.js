@@ -12,7 +12,7 @@
  *   safe `UserBusy` chat-close retry (never `/damage`), concurrency lock, and click-time TOCTOU checks.
  */
 
-import { GameMode, PlayerPermissionLevel, WeatherType, system, world } from "@minecraft/server";
+import { GameMode, WeatherType, system, world } from "@minecraft/server";
 import {
   ActionFormData,
   FormCancelationReason,
@@ -46,6 +46,7 @@ import {
 import {
   applyPlayerTpsHudMode,
   formatCoords,
+  isOperatorPlayer,
   playFeedbackSound,
   safeSendMessage,
 } from "./stateStore.js";
@@ -98,15 +99,13 @@ function safeGetAllPlayers() {
 }
 
 /**
- * Checks whether a player currently holds Operator permission.
+ * Checks whether a player currently holds Operator (`CommandPermissionLevel.Admin`) permission.
  *
  * @param {import("@minecraft/server").Player | null | undefined} player
  * @returns {boolean}
  */
 function isOperator(player) {
-  return Boolean(
-    player && player.isValid && player.playerPermissionLevel === PlayerPermissionLevel.Operator,
-  );
+  return isOperatorPlayer(player);
 }
 
 /**
@@ -1076,17 +1075,20 @@ async function showTprIncomingMenu(player, stateStore) {
       playFeedbackSound(player, "error");
       return;
     }
-    const dest = stateStore.capturePlayerLocation(player);
-    if (!dest) {
-      safeSendMessage(player, `${PREFIX} \u00a7cCould not read your current location.`);
+    const safeDest = stateStore.resolveSafeTprDestination(player);
+    if (!safeDest.ok) {
+      safeSendMessage(player, `${PREFIX} \u00a7cTeleport cancelled: ${safeDest.reason}`);
+      safeSendMessage(requester, `${PREFIX} \u00a7cTeleport cancelled: ${safeDest.reason}`);
       playFeedbackSound(player, "error");
+      playFeedbackSound(requester, "error");
       return;
     }
-    const tp = stateStore.safeTeleport(requester, dest);
+    const tp = stateStore.safeTeleport(requester, safeDest.location);
     if (!tp.ok) {
       safeSendMessage(player, `${PREFIX} \u00a7cTeleport failed: ${tp.reason}`);
       safeSendMessage(requester, `${PREFIX} \u00a7cTeleport failed: ${tp.reason}`);
       playFeedbackSound(player, "error");
+      playFeedbackSound(requester, "error");
       return;
     }
     safeSendMessage(

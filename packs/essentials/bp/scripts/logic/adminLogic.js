@@ -1,11 +1,11 @@
 /**
  * Pure admin command parsers, validation helpers, and Paradox-style help system
- * for Essentials v1.2.0.
+ * for Essentials v1.2.1.
  *
  * Pure ESM module (zero @minecraft/server imports, strict 7-bit ASCII).
  */
 
-import { PACK_VERSION, PREFIX } from "./config.js";
+import { PACK_VERSION, PREFIX, sanitizeDisplayText } from "./config.js";
 
 export const MAX_GIVE_AMOUNT = 2304;
 export const MAX_GIVE_STACKS = 36;
@@ -125,15 +125,18 @@ const WEATHER_ALIASES = Object.freeze({
  * }
  */
 export function parseGameModeArg(raw) {
-  const text = typeof raw === "string" ? raw.trim().toLowerCase() : String(raw ?? "").trim().toLowerCase();
+  const text = sanitizeDisplayText(String(raw ?? ""), 24).toLowerCase();
   if (text === "help") {
     return { ok: true, help: true };
   }
-  const match = GAMEMODE_ALIASES[text];
+  const match = Object.prototype.hasOwnProperty.call(GAMEMODE_ALIASES, text)
+    ? GAMEMODE_ALIASES[text]
+    : null;
   if (!match) {
+    const safeRaw = sanitizeDisplayText(String(raw ?? ""), 24);
     return {
       ok: false,
-      reason: `Invalid gamemode "${String(raw ?? "")}". Use: survival (s/0), creative (c/1), adventure (a/2), spectator (sp).`,
+      reason: `Invalid gamemode "${safeRaw}". Use: survival (s/0), creative (c/1), adventure (a/2), spectator (sp).`,
     };
   }
   return { ok: true, help: false, mode: match.mode, label: match.label };
@@ -153,7 +156,7 @@ export function parseGameModeArg(raw) {
  * }
  */
 export function parseTimeCommand(rawAction, rawValue) {
-  const action = typeof rawAction === "string" ? rawAction.trim().toLowerCase() : "";
+  const action = sanitizeDisplayText(String(rawAction ?? ""), 24).toLowerCase();
   if (action === "help") {
     return { ok: true, kind: "help" };
   }
@@ -194,13 +197,16 @@ export function parseTimeCommand(rawAction, rawValue) {
  * }
  */
 export function parseWeatherCommand(rawType, rawDuration) {
-  const type = typeof rawType === "string" ? rawType.trim().toLowerCase() : "";
+  const type = sanitizeDisplayText(String(rawType ?? ""), 24).toLowerCase();
   if (type === "help") {
     return { ok: true, kind: "help" };
   }
-  const match = WEATHER_ALIASES[type];
+  const match = Object.prototype.hasOwnProperty.call(WEATHER_ALIASES, type)
+    ? WEATHER_ALIASES[type]
+    : null;
   if (!match) {
-    return { ok: false, reason: `Invalid weather "${String(rawType ?? "")}". Use: clear, rain, thunder.` };
+    const safeRaw = sanitizeDisplayText(String(rawType ?? ""), 24);
+    return { ok: false, reason: `Invalid weather "${safeRaw}". Use: clear, rain, thunder.` };
   }
   if (rawDuration === undefined || rawDuration === null) {
     return { ok: true, kind: "set", weather: match.weather, label: match.label, duration: undefined };
@@ -263,6 +269,101 @@ export function splitItemStacks(totalAmount, maxStackSize) {
     remaining -= take;
   }
   return stacks;
+}
+
+/**
+ * Delivers pre-split item stacks to a container with Bedrock 26.70 `addItem()`
+ * remainder safety:
+ * - Never drops 0-amount or invalid remainder stacks
+ * - Isolates per-stack `addItem()` and `spawnItem()` errors so remaining stacks/targets
+ *   are never aborted
+ * - Tracks exact inventory-inserted, floor-dropped, and undelivered item counts.
+ *
+ * @template TStack
+ * @param {{
+ *   itemId: string,
+ *   stackSizes: number[],
+ *   createItemStack: (itemId: string, count: number) => TStack,
+ *   addItem: (stack: TStack) => ({ amount?: number } | undefined | null),
+ *   spawnItem?: (stack: any) => void
+ * }} params
+ * @returns {{
+ *   addedToInventory: number,
+ *   droppedAtFeet: number,
+ *   failed: number,
+ *   delivered: number
+ * }}
+ */
+export function giveStacksToContainer({ itemId, stackSizes, createItemStack, addItem, spawnItem }) {
+  let addedToInventory = 0;
+  let droppedAtFeet = 0;
+  let failed = 0;
+
+  if (!Array.isArray(stackSizes) || typeof createItemStack !== "function" || typeof addItem !== "function") {
+    return { addedToInventory: 0, droppedAtFeet: 0, failed: 0, delivered: 0 };
+  }
+
+  for (const rawCount of stackSizes) {
+    const count = Number.isFinite(rawCount) ? Math.max(0, Math.trunc(rawCount)) : 0;
+    if (count <= 0) continue;
+
+    let stack;
+    try {
+      stack = createItemStack(itemId, count);
+    } catch {
+      failed += count;
+      continue;
+    }
+
+    let leftover;
+    try {
+      leftover = addItem(stack);
+    } catch {
+      // Fallback: try dropping the full stack if addItem threw transiently
+      if (typeof spawnItem === "function") {
+        try {
+          spawnItem(stack);
+          droppedAtFeet += count;
+        } catch {
+          failed += count;
+        }
+      } else {
+        failed += count;
+      }
+      continue;
+    }
+
+    if (leftover === undefined || leftover === null) {
+      addedToInventory += count;
+      continue;
+    }
+
+    const rawRem = typeof leftover.amount === "number" && Number.isFinite(leftover.amount)
+      ? Math.trunc(leftover.amount)
+      : 0;
+    const rem = Math.min(count, Math.max(0, rawRem));
+    addedToInventory += Math.max(0, count - rem);
+
+    if (rem > 0) {
+      if (typeof spawnItem === "function") {
+        try {
+          spawnItem(leftover);
+          droppedAtFeet += rem;
+        } catch {
+          failed += rem;
+        }
+      } else {
+        failed += rem;
+      }
+    }
+  }
+
+  return {
+    addedToInventory,
+    droppedAtFeet,
+    failed,
+    delivered: addedToInventory + droppedAtFeet,
+  };
 }
 
 /**
@@ -474,16 +575,19 @@ export function formatHelpOverview(isOperator) {
  * @returns {{ ok: true, message: string } | { ok: false, message: string }}
  */
 export function formatCommandHelp(rawTopic, isOperator) {
-  const topic = typeof rawTopic === "string" ? rawTopic.trim().toLowerCase().replace(/^\/?es:/, "") : "";
+  const topic = sanitizeDisplayText(String(rawTopic ?? ""), 32)
+    .toLowerCase()
+    .replace(/^\/?es:/, "");
   if (!topic) {
     return { ok: true, message: formatHelpOverview(isOperator) };
   }
 
-  const doc = HELP_DOCS[topic];
+  const doc = Object.prototype.hasOwnProperty.call(HELP_DOCS, topic) ? HELP_DOCS[topic] : null;
   if (!doc) {
+    const safeRaw = sanitizeDisplayText(String(rawTopic ?? ""), 32);
     return {
       ok: false,
-      message: `${PREFIX} \u00a7cUnknown help topic "${String(rawTopic)}". Run \u00a7f/es:help \u00a7cfor a list of commands.`,
+      message: `${PREFIX} \u00a7cUnknown help topic "${safeRaw}". Run \u00a7f/es:help \u00a7cfor a list of commands.`,
     };
   }
 

@@ -7,6 +7,7 @@ import {
   MAX_GIVE_STACKS,
   formatCommandHelp,
   formatHelpOverview,
+  giveStacksToContainer,
   isBlockedGiveItem,
   parseGameModeArg,
   parseGiveAmount,
@@ -150,5 +151,100 @@ describe("essentials/adminLogic", () => {
     const giveAsOp = formatCommandHelp("give", true);
     assert.equal(giveAsOp.ok, true);
     assert.ok(giveAsOp.message.includes("/es:give"));
+  });
+
+  it("blocks prototype-key lookups and strips NUL/BiDi from error echoes in admin parsers", () => {
+    for (const protoKey of ["toString", "constructor", "prototype", "__proto__", "valueOf"]) {
+      assert.equal(parseGameModeArg(protoKey).ok, false);
+      assert.equal(parseWeatherCommand(protoKey).ok, false);
+      assert.equal(formatCommandHelp(protoKey, true).ok, false);
+    }
+
+    const gmErr = parseGameModeArg("bad\u0000\u202emode");
+    assert.equal(gmErr.ok, false);
+    assert.equal(gmErr.reason.includes("\u0000"), false);
+    assert.equal(gmErr.reason.includes("\u202e"), false);
+
+    const wErr = parseWeatherCommand("acid\u202e\u0000rain");
+    assert.equal(wErr.ok, false);
+    assert.equal(wErr.reason.includes("\u0000"), false);
+    assert.equal(wErr.reason.includes("\u202e"), false);
+
+    const hErr = formatCommandHelp("fake\u0000\u2066topic", true);
+    assert.equal(hErr.ok, false);
+    assert.equal(hErr.message.includes("\u0000"), false);
+    assert.equal(hErr.message.includes("\u2066"), false);
+  });
+
+  it("handles /es:give addItem() remainders, 0-amount leftovers, and per-stack errors safely", () => {
+    const spawned = [];
+
+    // 1. Partial inventory fit: 64 fully fits, next 64 leaves 20, final 10 leaves 10
+    let call = 0;
+    const res1 = giveStacksToContainer({
+      itemId: "minecraft:diamond",
+      stackSizes: [64, 64, 10],
+      createItemStack: (id, amount) => ({ typeId: id, amount }),
+      addItem: (stack) => {
+        call += 1;
+        if (call === 1) return undefined;
+        if (call === 2) return { typeId: stack.typeId, amount: 20 };
+        return { typeId: stack.typeId, amount: 10 };
+      },
+      spawnItem: (rem) => spawned.push(rem),
+    });
+    assert.deepEqual(res1, {
+      addedToInventory: 108,
+      droppedAtFeet: 30,
+      failed: 0,
+      delivered: 138,
+    });
+    assert.deepEqual(
+      spawned.map((s) => s.amount),
+      [20, 10],
+    );
+
+    // 2. Zero-amount leftover must NEVER be passed to spawnItem
+    const zeroSpawned = [];
+    const res2 = giveStacksToContainer({
+      itemId: "minecraft:torch",
+      stackSizes: [16],
+      createItemStack: (id, amount) => ({ typeId: id, amount }),
+      addItem: () => ({ typeId: "minecraft:torch", amount: 0 }),
+      spawnItem: (rem) => zeroSpawned.push(rem),
+    });
+    assert.deepEqual(res2, {
+      addedToInventory: 16,
+      droppedAtFeet: 0,
+      failed: 0,
+      delivered: 16,
+    });
+    assert.equal(zeroSpawned.length, 0);
+
+    // 3. Per-stack addItem/spawnItem throws are isolated and counted accurately
+    const fallbackSpawned = [];
+    let idx = 0;
+    const res3 = giveStacksToContainer({
+      itemId: "minecraft:emerald",
+      stackSizes: [32, 32, 16],
+      createItemStack: (id, amount) => ({ typeId: id, amount }),
+      addItem: (stack) => {
+        idx += 1;
+        if (idx === 1) throw new Error("transient container error");
+        if (idx === 2) return { typeId: stack.typeId, amount: 12 };
+        return undefined;
+      },
+      spawnItem: (rem) => {
+        if (rem.amount === 12) throw new Error("chunk unloaded");
+        fallbackSpawned.push(rem.amount);
+      },
+    });
+    assert.deepEqual(res3, {
+      addedToInventory: 36,
+      droppedAtFeet: 32,
+      failed: 12,
+      delivered: 68,
+    });
+    assert.deepEqual(fallbackSpawned, [32]);
   });
 });

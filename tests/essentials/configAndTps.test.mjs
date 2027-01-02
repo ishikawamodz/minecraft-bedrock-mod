@@ -181,14 +181,24 @@ describe("essentials/pack hygiene", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ESSENTIALS_DIR, "manifest.json"), "utf8"));
     const uiDep = manifest.dependencies.find((d) => d.module_name === "@minecraft/server-ui");
     assert.deepEqual(uiDep, { module_name: "@minecraft/server-ui", version: "2.0.0" });
-    assert.equal(PACK_VERSION, "1.2.0");
+    assert.equal(PACK_VERSION, "1.2.1");
     assert.equal(PACK_VERSION, manifest.header.version.join("."));
+    assert.deepEqual(manifest.header.min_engine_version, [1, 26, 70]);
 
     const commandsSrc = fs.readFileSync(
       path.join(ESSENTIALS_DIR, "scripts", "runtime", "commands.js"),
       "utf8",
     );
-    assert.equal(commandsSrc.includes('"es:back"'), false, "es:back must be removed in v1.2.0");
+    assert.equal(commandsSrc.includes('"es:back"'), false, "es:back must be removed in v1.2.x");
+    assert.equal(
+      commandsSrc.includes("CommandPermissionLevel.GameDirectors"),
+      false,
+      "commands.js must use CommandPermissionLevel.Admin instead of GameDirectors",
+    );
+    assert.ok(
+      commandsSrc.includes("CommandPermissionLevel.Admin"),
+      "commands.js must align Operator commands to CommandPermissionLevel.Admin",
+    );
     for (const cmd of [
       "es:gui",
       "es:help",
@@ -218,6 +228,15 @@ describe("essentials/pack hygiene", () => {
       "utf8",
     );
     assert.ok(guiSrc.includes("MessageFormData"), "gui.js must use MessageFormData for delete confirmation");
+
+    const stateStoreSrc = fs.readFileSync(
+      path.join(ESSENTIALS_DIR, "scripts", "runtime", "stateStore.js"),
+      "utf8",
+    );
+    assert.ok(
+      stateStoreSrc.includes("safeDismountPlayer(player)"),
+      "stateStore.js must dismount riders before teleporting",
+    );
 
     const langText = fs.readFileSync(path.join(ESSENTIALS_DIR, "texts", "en_US.lang"), "utf8");
     const packNameLine = langText.split("\n").find((line) => line.startsWith("pack.name="));

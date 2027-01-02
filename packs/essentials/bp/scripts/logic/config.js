@@ -5,7 +5,7 @@
  * Pure ESM module (zero @minecraft/server imports) for deterministic Node testing.
  */
 
-export const PACK_VERSION = "1.2.0";
+export const PACK_VERSION = "1.2.1";
 export const PREFIX = "\u00a78[\u00a7bEssentials\u00a78]\u00a7r";
 
 export const PROP_CONFIG_V1 = "ishies:config_v1";
@@ -17,6 +17,87 @@ export const PROP_IMPORTED_HOMES_V1 = "ishies:imported_homes_v1";
 
 export const MAX_DYNAMIC_PROPERTY_BYTES = 32000;
 
+const RESERVED_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const NULL_AND_BIDI_TEST_RE = /[\x00\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+const NULL_AND_BIDI_GLOBAL_RE = /[\x00\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const OTHER_CONTROL_CHARS_GLOBAL_RE = /[\x01-\x1f\x7f]/g;
+
+/**
+ * Pure UTF-8 byte length counter (no Node Buffer / TextEncoder dependency).
+ * Used to enforce Bedrock's 32,767 UTF-8 byte DynamicProperty limit accurately
+ * even when player names contain multi-byte Unicode or emoji.
+ *
+ * @param {unknown} str
+ * @returns {number}
+ */
+export function utf8ByteLength(str) {
+  if (typeof str !== "string" || str.length === 0) {
+    return 0;
+  }
+  let bytes = 0;
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code <= 0x7f) {
+      bytes += 1;
+    } else if (code <= 0x7ff) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < str.length) {
+        const next = str.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          i += 1;
+          bytes += 4;
+          continue;
+        }
+      }
+      bytes += 3;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+/**
+ * Returns true if `key` is a reserved JS prototype key (`__proto__`, `constructor`, `prototype`).
+ *
+ * @param {unknown} key
+ * @returns {boolean}
+ */
+export function isReservedObjectKey(key) {
+  return typeof key === "string" && RESERVED_OBJECT_KEYS.has(key);
+}
+
+/**
+ * Returns true if `value` contains NUL (`\0`) or Unicode BiDi override/isolate characters.
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function hasNullOrBidiChars(value) {
+  return typeof value === "string" && NULL_AND_BIDI_TEST_RE.test(value);
+}
+
+/**
+ * Strips NUL (`\0`) and Unicode BiDi override/isolate characters, replaces other
+ * ASCII control characters (`\x01-\x1f`, `\x7f`) with spaces, trims, and clips to `maxLen`.
+ *
+ * @param {unknown} value
+ * @param {number} [maxLen=64]
+ * @returns {string}
+ */
+export function sanitizeDisplayText(value, maxLen = 64) {
+  if (typeof value !== "string") {
+    return "";
+  }
+  const cleaned = value
+    .replace(NULL_AND_BIDI_GLOBAL_RE, "")
+    .replace(OTHER_CONTROL_CHARS_GLOBAL_RE, " ")
+    .trim();
+  const limit = Number.isFinite(maxLen) && maxLen > 0 ? Math.trunc(maxLen) : 64;
+  return cleaned.length <= limit ? cleaned : cleaned.slice(0, limit);
+}
+
 /**
  * Builds the world-scoped per-owner DynamicProperty key for a player's homes
  * (`ishies:homes_<playerId>`).
@@ -25,7 +106,7 @@ export const MAX_DYNAMIC_PROPERTY_BYTES = 32000;
  * @returns {string}
  */
 export function getPlayerHomesKey(playerId) {
-  return `${PROP_HOMES_PREFIX}${String(playerId ?? "").trim()}`;
+  return `${PROP_HOMES_PREFIX}${sanitizeDisplayText(String(playerId ?? ""), 64)}`;
 }
 
 /**
@@ -96,6 +177,9 @@ export function sanitizeConfig(raw) {
     return cfg;
   }
   for (const key of CONFIG_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(raw, key)) {
+      continue;
+    }
     const spec = CONFIG_SCHEMA[key];
     const val = raw[key];
     if (spec.type === "bool") {
@@ -144,7 +228,8 @@ export function deserializeConfig(rawJson) {
  */
 export function parseConfigValue(key, rawValue) {
   if (typeof key !== "string" || !Object.prototype.hasOwnProperty.call(CONFIG_SCHEMA, key)) {
-    return { ok: false, reason: `Unknown config key "${String(key)}".` };
+    const safeKey = sanitizeDisplayText(String(key ?? ""), 32);
+    return { ok: false, reason: `Unknown config key "${safeKey}".` };
   }
 
   const spec = CONFIG_SCHEMA[key];
