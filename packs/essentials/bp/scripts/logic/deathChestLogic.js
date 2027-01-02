@@ -6,6 +6,7 @@
  * Pure ESM module (zero @minecraft/server imports).
  */
 
+import { sanitizeDisplayText } from "./config.js";
 import { NETHER_ID, OVERWORLD_ID, THE_END_ID } from "./homeLogic.js";
 
 export const SINGLE_CHEST_SLOTS = 27;
@@ -85,7 +86,10 @@ export function chooseChestLayout(stackCount) {
  * @returns {{ minY: number, maxY: number }}
  */
 export function getDimensionBounds(dimensionId) {
-  return DIMENSION_HEIGHT_BOUNDS[dimensionId] ?? DIMENSION_HEIGHT_BOUNDS[OVERWORLD_ID];
+  return typeof dimensionId === "string" &&
+    Object.prototype.hasOwnProperty.call(DIMENSION_HEIGHT_BOUNDS, dimensionId)
+    ? DIMENSION_HEIGHT_BOUNDS[dimensionId]
+    : DIMENSION_HEIGHT_BOUNDS[OVERWORLD_ID];
 }
 
 /**
@@ -295,7 +299,7 @@ export function findDeathSignPlacement(chestPositions, dimensionId, isReplaceabl
  * @returns {string}
  */
 export function formatDeathSignText(playerName, chestLoc, stackCount, includeCoords = true) {
-  const safeName = String(playerName ?? "Player").trim().slice(0, 15) || "Player";
+  const safeName = sanitizeDisplayText(String(playerName ?? "Player"), 15) || "Player";
   const count = Number.isFinite(stackCount) ? Math.max(0, Math.trunc(stackCount)) : 0;
   const dimShort =
     chestLoc?.dimensionId === NETHER_ID

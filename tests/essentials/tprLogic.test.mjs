@@ -8,7 +8,10 @@ import {
   createRequest,
   createTprState,
   denyRequest,
+  evaluateTprTargetSafety,
   getOutgoingRequests,
+  isTprHazardBlock,
+  isTprSolidFloorBlock,
   parseTprCommandArgs,
   pruneExpiredRequests,
 } from "../../packs/essentials/bp/scripts/logic/tprLogic.js";
@@ -210,5 +213,193 @@ describe("essentials/tprLogic", () => {
       kind: "send",
       query: "C Gaming",
     });
+
+    // Strips NUL and BiDi override characters from TPR arguments
+    assert.deepEqual(parseTprCommandArgs("accept\u0000", "Al\u202eex"), {
+      kind: "accept",
+      query: "Alex",
+    });
+    assert.deepEqual(parseTprCommandArgs("Ste\u2066ve\u0000"), {
+      kind: "send",
+      query: "Steve",
+    });
+  });
+
+  it("enforces /es:tpr falling-target solid-floor safety and short-drop floor snapping", () => {
+    assert.equal(isTprHazardBlock("minecraft:lava"), true);
+    assert.equal(isTprHazardBlock("minecraft:stone"), false);
+    assert.equal(isTprSolidFloorBlock({ typeId: "minecraft:stone", isAir: false, isLiquid: false }), true);
+    assert.equal(isTprSolidFloorBlock({ typeId: "minecraft:air", isAir: true, isLiquid: false }), false);
+    assert.equal(isTprSolidFloorBlock({ typeId: "minecraft:water", isAir: false, isLiquid: true }), false);
+    assert.equal(isTprSolidFloorBlock({ typeId: "minecraft:lava", isAir: false, isLiquid: true }), false);
+
+    const makeWorld = (blocks) => (x, y, z) => {
+      const key = `${x},${y},${z}`;
+      if (Object.prototype.hasOwnProperty.call(blocks, key)) {
+        return blocks[key];
+      }
+      return { typeId: "minecraft:air", isAir: true, isLiquid: false };
+    };
+
+    // 1. Grounded target standing on stone -> safe without snapping
+    const grounded = evaluateTprTargetSafety({
+      location: { x: 10.5, y: 64, z: 20.5, dimensionId: "minecraft:overworld" },
+      isFalling: false,
+      isOnGround: true,
+      getBlock: makeWorld({
+        "10,63,20": { typeId: "minecraft:stone", isAir: false, isLiquid: false },
+      }),
+    });
+    assert.equal(grounded.ok, true);
+    assert.equal(grounded.snapped, false);
+    assert.equal(grounded.location.y, 64);
+
+    // 2. Sneaking on block edge (air directly below, solid adjacent block) -> safe
+    const edgeSneak = evaluateTprTargetSafety({
+      location: { x: 10.2, y: 64, z: 20.2, dimensionId: "minecraft:overworld" },
+      isFalling: false,
+      isOnGround: true,
+      getBlock: makeWorld({
+        "11,63,20": { typeId: "minecraft:cobblestone", isAir: false, isLiquid: false },
+      }),
+    });
+    assert.equal(edgeSneak.ok, true);
+    assert.equal(edgeSneak.snapped, false);
+
+    // 3. Falling target high in air (no solid floor within 3 blocks) -> rejected
+    const fallingVoid = evaluateTprTargetSafety({
+      location: { x: 10.5, y: 120, z: 20.5, dimensionId: "minecraft:overworld" },
+      isFalling: true,
+      isOnGround: false,
+      velocityY: -0.8,
+      getBlock: makeWorld({}),
+    });
+    assert.deepEqual(fallingVoid, { ok: false, reason: "falling_no_floor" });
+
+    // 4. Gliding target over ravine -> rejected
+    const gliding = evaluateTprTargetSafety({
+      location: { x: 10.5, y: 100, z: 20.5, dimensionId: "minecraft:overworld" },
+      isFalling: false,
+      isOnGround: false,
+      isGliding: true,
+      getBlock: makeWorld({}),
+    });
+    assert.deepEqual(gliding, { ok: false, reason: "falling_no_floor" });
+
+    // 5. Short-drop falling target (2 blocks above stone, clear headspace) -> snapped to floor + 1
+    const shortDrop = evaluateTprTargetSafety({
+      location: { x: 10.5, y: 66, z: 20.5, dimensionId: "minecraft:overworld" },
+      isFalling: true,
+      isOnGround: false,
+      velocityY: -0.3,
+      getBlock: makeWorld({
+        "10,63,20": { typeId: "minecraft:stone", isAir: false, isLiquid: false },
+      }),
+    });
+    assert.equal(shortDrop.ok, true);
+    assert.equal(shortDrop.snapped, true);
+    assert.equal(shortDrop.location.y, 64);
+
+    // 6. Falling target over lava -> rejected with hazard_below
+    const overLava = evaluateTprTargetSafety({
+      location: { x: 10.5, y: 66, z: 20.5, dimensionId: "minecraft:overworld" },
+      isFalling: true,
+      isOnGround: false,
+      getBlock: makeWorld({
+        "10,64,20": { typeId: "minecraft:lava", isAir: false, isLiquid: true },
+        "10,63,20": { typeId: "minecraft:netherrack", isAir: false, isLiquid: false },
+      }),
+    });
+    assert.deepEqual(overLava, { ok: false, reason: "hazard_below" });
+
+    // 7. Target standing in fire -> rejected with hazard_at_target
+    const inFire = evaluateTprTargetSafety({
+      location: { x: 10.5, y: 64, z: 20.5, dimensionId: "minecraft:overworld" },
+      isFalling: false,
+      isOnGround: true,
+      getBlock: makeWorld({
+        "10,64,20": { typeId: "minecraft:fire", isAir: false, isLiquid: false },
+        "10,63,20": { typeId: "minecraft:netherrack", isAir: false, isLiquid: false },
+      }),
+    });
+    assert.deepEqual(inFire, { ok: false, reason: "hazard_at_target" });
+
+    // 8. Unloaded chunk (getBlock throws) -> fail-closed
+    const unloaded = evaluateTprTargetSafety({
+      location: { x: 10.5, y: 64, z: 20.5, dimensionId: "minecraft:overworld" },
+      isFalling: false,
+      getBlock: () => {
+        throw new Error("Chunk unloaded");
+      },
+    });
+    assert.deepEqual(unloaded, { ok: false, reason: "unloaded_chunk" });
+
+    // 9. Non-falling target on a bottom slab over air (no Entity.isOnGround reliance) -> safe
+    const onSlab = evaluateTprTargetSafety({
+      location: { x: 10.5, y: 64.5, z: 20.5, dimensionId: "minecraft:overworld" },
+      isFalling: false,
+      isOnGround: false,
+      getBlock: makeWorld({
+        "10,64,20": { typeId: "minecraft:stone_block_slab", isAir: false, isLiquid: false },
+      }),
+    });
+    assert.equal(onSlab.ok, true);
+    assert.equal(onSlab.snapped, false);
+    assert.equal(onSlab.location.y, 64.5);
+
+    // 10. Non-falling target sneaking on block edge over air even if isOnGround is false -> safe
+    const edgeNoIsOnGround = evaluateTprTargetSafety({
+      location: { x: 10.2, y: 64, z: 20.2, dimensionId: "minecraft:overworld" },
+      isFalling: false,
+      isOnGround: false,
+      getBlock: makeWorld({
+        "11,63,20": { typeId: "minecraft:cobblestone", isAir: false, isLiquid: false },
+      }),
+    });
+    assert.equal(edgeNoIsOnGround.ok, true);
+    assert.equal(edgeNoIsOnGround.snapped, false);
+
+    // 11. Hovering in open mid-air (non-falling, zero floor or edge support) -> rejected
+    const hoveringMidAir = evaluateTprTargetSafety({
+      location: { x: 10.5, y: 120, z: 20.5, dimensionId: "minecraft:overworld" },
+      isFalling: false,
+      getBlock: makeWorld({}),
+    });
+    assert.deepEqual(hoveringMidAir, { ok: false, reason: "no_solid_floor" });
+
+    // 12. Bedrock 26.70 Deep Freeze hazards: minecraft:icicle & minecraft:brittle_ice
+    assert.equal(isTprHazardBlock("minecraft:icicle"), true);
+    assert.equal(isTprHazardBlock("minecraft:brittle_ice"), true);
+    assert.equal(isTprSolidFloorBlock({ typeId: "minecraft:icicle", isAir: false, isLiquid: false }), false);
+    assert.equal(isTprSolidFloorBlock({ typeId: "minecraft:brittle_ice", isAir: false, isLiquid: false }), false);
+
+    const onBrittleIce = evaluateTprTargetSafety({
+      location: { x: 10.5, y: 64, z: 20.5, dimensionId: "minecraft:overworld" },
+      isFalling: false,
+      getBlock: makeWorld({
+        "10,63,20": { typeId: "minecraft:brittle_ice", isAir: false, isLiquid: false },
+      }),
+    });
+    assert.deepEqual(onBrittleIce, { ok: false, reason: "hazard_below" });
+
+    const inIcicle = evaluateTprTargetSafety({
+      location: { x: 10.5, y: 64, z: 20.5, dimensionId: "minecraft:overworld" },
+      isFalling: false,
+      getBlock: makeWorld({
+        "10,64,20": { typeId: "minecraft:icicle", isAir: false, isLiquid: false },
+        "10,63,20": { typeId: "minecraft:stone", isAir: false, isLiquid: false },
+      }),
+    });
+    assert.deepEqual(inIcicle, { ok: false, reason: "hazard_at_target" });
+
+    const fallingOverIcicle = evaluateTprTargetSafety({
+      location: { x: 10.5, y: 66, z: 20.5, dimensionId: "minecraft:overworld" },
+      isFalling: true,
+      getBlock: makeWorld({
+        "10,64,20": { typeId: "minecraft:icicle", isAir: false, isLiquid: false },
+        "10,63,20": { typeId: "minecraft:stone", isAir: false, isLiquid: false },
+      }),
+    });
+    assert.deepEqual(fallingOverIcicle, { ok: false, reason: "hazard_below" });
   });
 });

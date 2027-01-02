@@ -13,6 +13,7 @@
  * Pure ESM module (zero @minecraft/server imports, strict 7-bit ASCII).
  */
 
+import { isReservedObjectKey, sanitizeDisplayText } from "./config.js";
 import { normalizeHomeName, sanitizeLocation } from "./homeLogic.js";
 
 const PARADOX_COMPRESSED_HEADER = /^\u0002:(\d+):(.*)$/s;
@@ -600,7 +601,14 @@ export function parseParadoxDbChunks(chunks) {
   try {
     const parsed = JSON.parse(jsonText);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed;
+      const out = Object.create(null);
+      if (Object.prototype.hasOwnProperty.call(parsed, "locations") && Array.isArray(parsed.locations)) {
+        out.locations = parsed.locations;
+      }
+      if (Object.prototype.hasOwnProperty.call(parsed, "maxHomes") && typeof parsed.maxHomes === "number") {
+        out.maxHomes = parsed.maxHomes;
+      }
+      return out;
     }
   } catch {
     return null;
@@ -616,11 +624,12 @@ export function parseParadoxDbChunks(chunks) {
  */
 export function sanitizeParadoxHomeName(rawName) {
   if (typeof rawName !== "string") return null;
-  const direct = normalizeHomeName(rawName);
+  const sanitized = sanitizeDisplayText(rawName, 64);
+  if (!sanitized || isReservedObjectKey(sanitized.toLowerCase())) return null;
+  const direct = normalizeHomeName(sanitized);
   if (direct) return direct;
 
-  const cleaned = rawName
-    .trim()
+  const cleaned = sanitized
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "_")
     .replace(/^_+|_+$/g, "")
@@ -640,7 +649,7 @@ export function sanitizeParadoxHomeName(rawName) {
  */
 export function parseParadoxHomeEntry(rawEntry) {
   if (typeof rawEntry !== "string") return null;
-  const text = rawEntry.trim();
+  const text = sanitizeDisplayText(rawEntry, 256);
   if (!text) return null;
 
   if (text.startsWith("home:")) {
@@ -700,7 +709,10 @@ export function extractParadoxHomes({ playerId, dbChunks = [], playerTags = [] }
 
   if (Array.isArray(dbChunks) && dbChunks.length > 0 && typeof playerId === "string" && playerId.length > 0) {
     const dbEntry = parseParadoxDbChunks(dbChunks);
-    const locations = Array.isArray(dbEntry?.locations) ? dbEntry.locations : [];
+    const locations =
+      dbEntry && Object.prototype.hasOwnProperty.call(dbEntry, "locations") && Array.isArray(dbEntry.locations)
+        ? dbEntry.locations
+        : [];
     if (locations.length > 0) {
       const passphrase = sha256Hex(playerId);
       for (const raw of locations) {
@@ -748,10 +760,16 @@ export function extractParadoxHomes({ playerId, dbChunks = [], playerTags = [] }
  * }}
  */
 export function mergeParadoxHomesWithCollision(existingHomes, paradoxHomes) {
-  const nextHomes = Object.assign(
-    Object.create(null),
-    existingHomes && typeof existingHomes === "object" ? existingHomes : null,
-  );
+  const nextHomes = Object.create(null);
+  if (existingHomes && typeof existingHomes === "object" && !Array.isArray(existingHomes)) {
+    for (const [rawKey, rawLoc] of Object.entries(existingHomes)) {
+      const cleanName = normalizeHomeName(rawKey);
+      const cleanLoc = sanitizeLocation(rawLoc);
+      if (cleanName && cleanLoc) {
+        nextHomes[cleanName] = cleanLoc;
+      }
+    }
+  }
   const added = [];
   const renamed = [];
 

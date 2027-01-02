@@ -4,7 +4,7 @@
  * live offline-safe home sharing, safe cross-dimension teleportation, and audio feedback.
  */
 
-import { world } from "@minecraft/server";
+import { CommandPermissionLevel, Player, PlayerPermissionLevel, world } from "@minecraft/server";
 import {
   PREFIX,
   PROP_CONFIG_V1,
@@ -48,7 +48,12 @@ import {
   stageImportedHome,
 } from "../logic/homeLogic.js";
 import { extractParadoxHomes, mergeParadoxHomesWithCollision } from "../logic/paradoxMigration.js";
-import { TICKS_PER_SECOND, cleanupPlayerTpr, createTprState } from "../logic/tprLogic.js";
+import {
+  TICKS_PER_SECOND,
+  cleanupPlayerTpr,
+  createTprState,
+  evaluateTprTargetSafety,
+} from "../logic/tprLogic.js";
 import { TpsTracker } from "../logic/tpsTracker.js";
 
 const SOUND_PRESETS = Object.freeze({
@@ -58,6 +63,71 @@ const SOUND_PRESETS = Object.freeze({
   error: Object.freeze({ id: "note.bass", volume: 0.4, pitch: 0.75 }),
   notify: Object.freeze({ id: "note.pling", volume: 0.4, pitch: 1.25 }),
 });
+
+/**
+ * Throw-safe Operator check aligned to Bedrock 26.70 `CommandPermissionLevel.Admin`.
+ * Checks both `playerPermissionLevel === Operator` and `commandPermissionLevel >= Admin`.
+ *
+ * @param {unknown} entity
+ * @returns {boolean}
+ */
+export function isOperatorPlayer(entity) {
+  if (!entity || !(entity instanceof Player)) {
+    return false;
+  }
+  try {
+    if (!entity.isValid) {
+      return false;
+    }
+    if (entity.playerPermissionLevel === PlayerPermissionLevel.Operator) {
+      return true;
+    }
+    if (
+      typeof entity.commandPermissionLevel === "number" &&
+      entity.commandPermissionLevel >= CommandPermissionLevel.Admin
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Throw-safe dismount helper breaking Bedrock 26.70 rideable locks before teleporting
+ * a player (boats, minecarts, horses, Happy Ghasts, camels, etc.).
+ *
+ * @param {import("@minecraft/server").Player | null | undefined} player
+ * @returns {boolean} true if a mount was found and ejection was attempted
+ */
+export function safeDismountPlayer(player) {
+  if (!player) {
+    return false;
+  }
+  try {
+    if (!player.isValid) {
+      return false;
+    }
+    const riding = player.getComponent("minecraft:riding");
+    const mount = riding?.entityRidingOn;
+    if (!mount || !mount.isValid) {
+      return false;
+    }
+    const rideable = mount.getComponent("minecraft:rideable");
+    if (rideable && typeof rideable.ejectRider === "function") {
+      rideable.ejectRider(player);
+      return true;
+    }
+    if (rideable && typeof rideable.ejectRiders === "function") {
+      rideable.ejectRiders();
+      return true;
+    }
+  } catch {
+    // Ignore transient riding/rideable errors
+  }
+  return false;
+}
 
 /**
  * Safely sends a chat message to a player if they are still valid.
@@ -86,10 +156,10 @@ export function playFeedbackSound(player, kind) {
   if (!player || !player.isValid) {
     return;
   }
-  const preset = SOUND_PRESETS[kind];
-  if (!preset) {
+  if (typeof kind !== "string" || !Object.prototype.hasOwnProperty.call(SOUND_PRESETS, kind)) {
     return;
   }
+  const preset = SOUND_PRESETS[kind];
   try {
     player.playSound(preset.id, { volume: preset.volume, pitch: preset.pitch });
   } catch {
@@ -913,7 +983,104 @@ export class EssentialsStateStore {
   }
 
   /**
+   * Validates that a TPR target player has a safe solid floor beneath them (blocking
+   * falling/gliding/mid-air/lava traps and snapping short drops onto solid ground).
+   *
+   * @param {import("@minecraft/server").Player} target
+   * @returns {
+   *   | { ok: true, location: { x: number, y: number, z: number, dimensionId: string }, snapped: boolean }
+   *   | { ok: false, reason: string }
+   * }
+   */
+  resolveSafeTprDestination(target) {
+    const dest = this.capturePlayerLocation(target);
+    if (!dest) {
+      return { ok: false, reason: "Could not read target's current location." };
+    }
+
+    let dimension;
+    try {
+      dimension = world.getDimension(dest.dimensionId);
+    } catch {
+      dimension = null;
+    }
+    if (!dimension) {
+      return { ok: false, reason: `Dimension "${dest.dimensionId}" is unavailable.` };
+    }
+
+    let isFalling = false;
+    let isGliding = false;
+    let velocityY = 0;
+    try {
+      isFalling = target.isFalling === true;
+    } catch {
+      isFalling = false;
+    }
+    try {
+      isGliding = target.isGliding === true;
+    } catch {
+      isGliding = false;
+    }
+    try {
+      const vel = typeof target.getVelocity === "function" ? target.getVelocity() : null;
+      if (vel && typeof vel.y === "number" && Number.isFinite(vel.y)) {
+        velocityY = vel.y;
+      }
+    } catch {
+      velocityY = 0;
+    }
+
+    const safety = evaluateTprTargetSafety({
+      location: dest,
+      isFalling,
+      isGliding,
+      velocityY,
+      getBlock: (x, y, z) => {
+        try {
+          const blk = dimension.getBlock({ x, y, z });
+          if (!blk || !blk.isValid) return null;
+          return {
+            typeId: blk.typeId,
+            isAir: blk.isAir === true,
+            isLiquid: blk.isLiquid === true,
+          };
+        } catch {
+          return null;
+        }
+      },
+    });
+
+    if (!safety.ok) {
+      if (safety.reason === "falling_no_floor") {
+        return {
+          ok: false,
+          reason: "Target is falling with no safe solid floor beneath them.",
+        };
+      }
+      if (safety.reason === "hazard_at_target" || safety.reason === "hazard_below") {
+        return {
+          ok: false,
+          reason: "Target is in or above a hazardous block (lava/fire/void).",
+        };
+      }
+      if (safety.reason === "unloaded_chunk") {
+        return {
+          ok: false,
+          reason: "Target chunk is not loaded safely.",
+        };
+      }
+      return {
+        ok: false,
+        reason: "Target does not have a safe solid floor beneath them.",
+      };
+    }
+
+    return { ok: true, location: safety.location, snapped: safety.snapped };
+  }
+
+  /**
    * Safely teleports a player (including cross-dimension) without throwing unhandled errors.
+   * Breaks Bedrock 26.70 rideable locks before teleporting and clears carried velocity.
    *
    * @param {import("@minecraft/server").Player} player
    * @param {{ x: number, y: number, z: number, dimensionId: string }} targetLocation
@@ -938,10 +1105,13 @@ export class EssentialsStateStore {
       return { ok: false, reason: `Dimension "${cleanTarget.dimensionId}" is unavailable.` };
     }
 
+    // Break Bedrock 26.70 rideable locks (boats, minecarts, mounts, Happy Ghasts) before teleport
+    safeDismountPlayer(player);
+
     try {
       player.teleport(
         { x: cleanTarget.x, y: cleanTarget.y, z: cleanTarget.z },
-        { dimension, checkForBlocks: false },
+        { dimension, checkForBlocks: false, keepVelocity: false },
       );
       return { ok: true };
     } catch {

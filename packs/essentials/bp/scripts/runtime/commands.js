@@ -1,5 +1,5 @@
 /**
- * Stable CustomCommandRegistry command registration for Essentials v1.2.0 (`es:` namespace).
+ * Stable CustomCommandRegistry command registration for Essentials v1.2.1 (`es:` namespace).
  *
  * Every command sets `cheatsRequired: false`, validates arguments synchronously,
  * and defers all world/entity/property mutations inside `system.run(...)`.
@@ -13,7 +13,6 @@ import {
   GameMode,
   ItemStack,
   Player,
-  PlayerPermissionLevel,
   WeatherType,
   system,
   world,
@@ -28,6 +27,7 @@ import {
   TOGGLE_ENUM_VALUES,
   WEATHER_ENUM_VALUES,
   formatCommandHelp,
+  giveStacksToContainer,
   isBlockedGiveItem,
   parseGameModeArg,
   parseGiveAmount,
@@ -36,7 +36,13 @@ import {
   parseWeatherCommand,
   splitItemStacks,
 } from "../logic/adminLogic.js";
-import { CONFIG_KEYS, PACK_VERSION, PREFIX, parseConfigValue } from "../logic/config.js";
+import {
+  CONFIG_KEYS,
+  PACK_VERSION,
+  PREFIX,
+  parseConfigValue,
+  sanitizeDisplayText,
+} from "../logic/config.js";
 import {
   acceptShareInvite,
   countPendingImports,
@@ -65,6 +71,7 @@ import { openEssentialsGui } from "./gui.js";
 import {
   applyPlayerTpsHudMode,
   formatCoords,
+  isOperatorPlayer,
   playFeedbackSound,
   safeSendMessage,
 } from "./stateStore.js";
@@ -98,7 +105,8 @@ const CLEARABLE_EQUIPMENT_SLOTS = [
 ];
 
 /**
- * Checks whether a command origin has Operator or server-console authority.
+ * Checks whether a command origin has Operator (`CommandPermissionLevel.Admin`)
+ * or server-console authority.
  *
  * @param {import("@minecraft/server").CustomCommandOrigin} origin
  * @returns {boolean}
@@ -109,14 +117,14 @@ function isOperatorOrServerOrigin(origin) {
     return true;
   }
   if (source instanceof Player) {
-    return source.playerPermissionLevel === PlayerPermissionLevel.Operator;
+    return isOperatorPlayer(source);
   }
   return false;
 }
 
 /**
  * Verifies that an admin command origin is either the BDS console/server
- * (no `sourceEntity`) or an Operator `Player`.
+ * (no `sourceEntity`) or an Operator `Player` (`CommandPermissionLevel.Admin`).
  *
  * @param {import("@minecraft/server").CustomCommandOrigin} origin
  * @returns {{ ok: true, player: import("@minecraft/server").Player | null } | { ok: false, result: { status: any, message: string } }}
@@ -124,7 +132,7 @@ function isOperatorOrServerOrigin(origin) {
 function requireOperatorOrServer(origin) {
   const source = origin?.sourceEntity;
   if (source instanceof Player) {
-    if (source.playerPermissionLevel !== PlayerPermissionLevel.Operator) {
+    if (!isOperatorPlayer(source)) {
       return {
         ok: false,
         result: {
@@ -211,6 +219,7 @@ function resolveSelectorOrSelf(origin, rawTargets, cmdName) {
  * @returns {string}
  */
 function formatLookupFailure(lookup, rawInput) {
+  const safeInput = sanitizeDisplayText(String(rawInput ?? ""), 32);
   if (lookup.reason === "empty") {
     return `${PREFIX} \u00a7cPlease provide a player name.`;
   }
@@ -218,9 +227,9 @@ function formatLookupFailure(lookup, rawInput) {
     return `${PREFIX} \u00a7cYou cannot target yourself.`;
   }
   if (lookup.reason === "ambiguous") {
-    return `${PREFIX} \u00a7eMultiple players match "${rawInput}": \u00a7f${lookup.matches.join(", ")}\u00a7e.`;
+    return `${PREFIX} \u00a7eMultiple players match "${safeInput}": \u00a7f${lookup.matches.join(", ")}\u00a7e.`;
   }
-  return `${PREFIX} \u00a7cPlayer "${rawInput}" is not online.`;
+  return `${PREFIX} \u00a7cPlayer "${safeInput}" is not online.`;
 }
 
 // ============================================================================
@@ -253,7 +262,7 @@ function handleHelpCommand(origin, rawTopic) {
 
 function joinTextArgs(...parts) {
   return parts
-    .map((p) => (typeof p === "string" ? p.trim() : ""))
+    .map((p) => sanitizeDisplayText(p, 64))
     .filter((p) => p.length > 0)
     .join(" ");
 }
@@ -714,12 +723,13 @@ function handleTprAccept(target, stateStore, rawRequester) {
     ).map((r) => ({ id: r.requesterId, name: r.requesterName }));
     const lookup = resolveOnlinePlayer(rawRequester, incomingRequesters, target.name);
     if (!lookup.ok) {
+      const safeReq = sanitizeDisplayText(rawRequester, 32);
       return {
         status: CustomCommandStatus.Failure,
         message:
           lookup.reason === "not_found"
-            ? `${PREFIX} \u00a7cNo pending teleport request from "${rawRequester}".`
-            : formatLookupFailure(lookup, rawRequester),
+            ? `${PREFIX} \u00a7cNo pending teleport request from "${safeReq}".`
+            : formatLookupFailure(lookup, safeReq),
       };
     }
     requestedId = lookup.player.id;
@@ -749,15 +759,20 @@ function handleTprAccept(target, stateStore, rawRequester) {
       safeSendMessage(target, `${PREFIX} \u00a7c${req.requesterName} is no longer online.`);
       return;
     }
-    const dest = stateStore.capturePlayerLocation(target);
-    if (!dest) {
-      safeSendMessage(target, `${PREFIX} \u00a7cCould not read your current location.`);
+    const safeDest = stateStore.resolveSafeTprDestination(target);
+    if (!safeDest.ok) {
+      safeSendMessage(target, `${PREFIX} \u00a7cTeleport cancelled: ${safeDest.reason}`);
+      safeSendMessage(requester, `${PREFIX} \u00a7cTeleport cancelled: ${safeDest.reason}`);
+      playFeedbackSound(target, "error");
+      playFeedbackSound(requester, "error");
       return;
     }
-    const tp = stateStore.safeTeleport(requester, dest);
+    const tp = stateStore.safeTeleport(requester, safeDest.location);
     if (!tp.ok) {
       safeSendMessage(target, `${PREFIX} \u00a7cTeleport failed: ${tp.reason}`);
       safeSendMessage(requester, `${PREFIX} \u00a7cTeleport failed: ${tp.reason}`);
+      playFeedbackSound(target, "error");
+      playFeedbackSound(requester, "error");
       return;
     }
     safeSendMessage(
@@ -782,12 +797,13 @@ function handleTprDeny(target, stateStore, rawRequester) {
     ).map((r) => ({ id: r.requesterId, name: r.requesterName }));
     const lookup = resolveOnlinePlayer(rawRequester, incomingRequesters, target.name);
     if (!lookup.ok) {
+      const safeReq = sanitizeDisplayText(rawRequester, 32);
       return {
         status: CustomCommandStatus.Failure,
         message:
           lookup.reason === "not_found"
-            ? `${PREFIX} \u00a7cNo pending teleport request from "${rawRequester}".`
-            : formatLookupFailure(lookup, rawRequester),
+            ? `${PREFIX} \u00a7cNo pending teleport request from "${safeReq}".`
+            : formatLookupFailure(lookup, safeReq),
       };
     }
     requestedId = lookup.player.id;
@@ -1059,30 +1075,48 @@ function handleGiveCommand(origin, rawTargets, itemType, rawAmount) {
     }
     const stackSizes = splitItemStacks(amount, maxStack);
     let givenPlayers = 0;
+    let totalDropped = 0;
+    let totalFailed = 0;
 
     for (const target of targets) {
       if (!target || !target.isValid) continue;
-      const container = target.getComponent("minecraft:inventory")?.container;
-      if (!container) continue;
-      for (const count of stackSizes) {
-        const stack = new ItemStack(itemId, count);
-        const leftover = container.addItem(stack);
-        if (leftover) {
-          try {
-            target.dimension.spawnItem(leftover, target.location);
-          } catch {
-            // Ignore drop error
-          }
-        }
+      let container = null;
+      try {
+        container = target.getComponent("minecraft:inventory")?.container ?? null;
+      } catch {
+        container = null;
       }
-      givenPlayers += 1;
-      playFeedbackSound(target, "success");
+      if (!container) continue;
+
+      const delivery = giveStacksToContainer({
+        itemId,
+        stackSizes,
+        createItemStack: (id, count) => new ItemStack(id, count),
+        addItem: (stack) => container.addItem(stack),
+        spawnItem: (leftover) => {
+          target.dimension.spawnItem(leftover, target.location);
+        },
+      });
+      if (delivery.delivered > 0) {
+        givenPlayers += 1;
+        playFeedbackSound(target, "success");
+      }
+      totalDropped += delivery.droppedAtFeet;
+      totalFailed += delivery.failed;
     }
 
     if (auth.player && auth.player.isValid) {
+      const notes = [];
+      if (totalDropped > 0) {
+        notes.push(`${totalDropped} dropped at feet`);
+      }
+      if (totalFailed > 0) {
+        notes.push(`${totalFailed} undelivered`);
+      }
+      const noteSuffix = notes.length > 0 ? ` \u00a77(${notes.join(", ")})` : "";
       safeSendMessage(
         auth.player,
-        `${PREFIX} \u00a7aGave \u00a7f${amount}x ${itemId} \u00a7ato \u00a7f${givenPlayers} \u00a7aplayer(s).`,
+        `${PREFIX} \u00a7aGave \u00a7f${amount}x ${itemId} \u00a7ato \u00a7f${givenPlayers} \u00a7aplayer(s)${noteSuffix}\u00a7a.`,
       );
     }
   });
@@ -1725,17 +1759,19 @@ function handleImportHomeCommand(origin, stateStore, playerName, homeName, x, y,
 
   const cleanPlayer = normalizePlayerKey(String(playerName ?? ""));
   if (!cleanPlayer) {
+    const safePlayer = sanitizeDisplayText(String(playerName ?? ""), 32);
     return {
       status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7cInvalid player name "${String(playerName ?? "")}".`,
+      message: `${PREFIX} \u00a7cInvalid player name "${safePlayer}".`,
     };
   }
 
   const cleanName = normalizeHomeName(homeName);
   if (!cleanName) {
+    const safeHome = sanitizeDisplayText(String(homeName ?? ""), 32);
     return {
       status: CustomCommandStatus.Failure,
-      message: `${PREFIX} \u00a7cInvalid home name "${String(homeName ?? "")}".`,
+      message: `${PREFIX} \u00a7cInvalid home name "${safeHome}".`,
     };
   }
 
@@ -1786,14 +1822,14 @@ function handleImportHomeCommand(origin, stateStore, playerName, homeName, x, y,
 }
 
 /**
- * Registers all Essentials v1.2.0 custom commands and enums during `system.beforeEvents.startup`.
+ * Registers all Essentials v1.2.1 custom commands and enums during `system.beforeEvents.startup`.
  *
  * @param {import("@minecraft/server").StartupEvent} startupEvent
  * @param {import("./stateStore.js").EssentialsStateStore} stateStore
  */
 export function registerEssentialsCommands(startupEvent, stateStore) {
   const registry = startupEvent.customCommandRegistry;
-  const opLevel = CommandPermissionLevel.GameDirectors ?? CommandPermissionLevel.Admin;
+  const opLevel = CommandPermissionLevel.Admin;
 
   registry.registerEnum("es:home_action", HOME_ACTIONS);
   registry.registerEnum("es:tps_mode", TPS_MODES);

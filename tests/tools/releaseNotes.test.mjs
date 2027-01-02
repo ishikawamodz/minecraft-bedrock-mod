@@ -106,8 +106,8 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("essentials").bp, {
       uuid: "b0ecfb93-86dd-4d38-8085-6c5b0829a9d1",
-      version: [1, 2, 0],
-      versionString: "1.2.0",
+      version: [1, 2, 1],
+      versionString: "1.2.1",
     });
     assert.equal(bySlug.get("essentials").rp, null);
 
@@ -191,7 +191,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     assert.deepEqual(expectedNames, [
       "anti-exploit-v1.1.1.mcpack",
       "durability-viewer-v1.0.12.mcaddon",
-      "essentials-v1.2.0.mcpack",
+      "essentials-v1.2.1.mcpack",
       "fast-loading-screen-v1.0.2.mcpack",
       "gallium-v1.3.0.mcaddon",
       "gallium-visuals-v1.3.0.mcpack",
@@ -306,7 +306,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldBehaviorPacks[2], {
       pack_id: "b0ecfb93-86dd-4d38-8085-6c5b0829a9d1",
-      version: [1, 2, 0],
+      version: [1, 2, 1],
     });
     assert.deepEqual(worldBehaviorPacks[3], {
       pack_id: "42d2f0cd-f1eb-40d8-a441-e41aa4a54d38",

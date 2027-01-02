@@ -7,8 +7,8 @@
  * disconnect cleanup, and the generic `ishies:import_home` ScriptEvent channel.
  */
 
-import { PlayerPermissionLevel, system, world } from "@minecraft/server";
-import { PREFIX } from "./logic/config.js";
+import { system, world } from "@minecraft/server";
+import { PREFIX, utf8ByteLength } from "./logic/config.js";
 import { pruneExpiredShareInvites } from "./logic/homeLogic.js";
 import { pruneExpiredRequests } from "./logic/tprLogic.js";
 import { registerEssentialsCommands } from "./runtime/commands.js";
@@ -17,6 +17,7 @@ import {
   EssentialsStateStore,
   clearTpsHudSlot,
   formatTpsHudLine,
+  isOperatorPlayer,
   renderTpsHudForPlayer,
   safeSendMessage,
 } from "./runtime/stateStore.js";
@@ -78,7 +79,7 @@ world.afterEvents.worldLoad.subscribe(() => {
         if (!mode) {
           continue;
         }
-        if (player.playerPermissionLevel !== PlayerPermissionLevel.Operator) {
+        if (!isOperatorPlayer(player)) {
           clearTpsHudSlot(player, mode);
           stateStore.tpsHudModeByPlayer.delete(player.id);
           continue;
@@ -143,7 +144,7 @@ world.afterEvents.worldLoad.subscribe(() => {
         return;
       }
       const raw = event.message;
-      if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SCRIPT_EVENT_BYTES) {
+      if (typeof raw !== "string" || raw.length === 0 || utf8ByteLength(raw) > MAX_SCRIPT_EVENT_BYTES) {
         return;
       }
       let payload;
@@ -155,13 +156,14 @@ world.afterEvents.worldLoad.subscribe(() => {
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
         return;
       }
+      const hasOwn = (k) => Object.prototype.hasOwnProperty.call(payload, k);
       stateStore.importHomeForPlayer({
-        playerName: String(payload.player ?? ""),
-        homeName: String(payload.name ?? ""),
-        x: payload.x,
-        y: payload.y,
-        z: payload.z,
-        dimension: payload.dimension !== undefined ? String(payload.dimension) : undefined,
+        playerName: hasOwn("player") ? String(payload.player ?? "") : "",
+        homeName: hasOwn("name") ? String(payload.name ?? "") : "",
+        x: hasOwn("x") ? payload.x : undefined,
+        y: hasOwn("y") ? payload.y : undefined,
+        z: hasOwn("z") ? payload.z : undefined,
+        dimension: hasOwn("dimension") && payload.dimension !== undefined ? String(payload.dimension) : undefined,
       });
     },
     { namespaces: ["ishies"] },

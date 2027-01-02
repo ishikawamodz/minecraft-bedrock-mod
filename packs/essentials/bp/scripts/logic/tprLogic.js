@@ -6,6 +6,9 @@
  * Pure ESM module (zero @minecraft/server imports).
  */
 
+import { sanitizeDisplayText } from "./config.js";
+import { getDimensionBounds } from "./deathChestLogic.js";
+
 export const TICKS_PER_SECOND = 20;
 
 /**
@@ -272,10 +275,10 @@ export function getOutgoingRequests(state, requesterId, nowTick) {
  * }
  */
 export function parseTprCommandArgs(arg1, arg2, arg3, arg4) {
-  const first = typeof arg1 === "string" ? arg1.trim() : "";
+  const first = sanitizeDisplayText(arg1, 64);
   const lowerFirst = first.toLowerCase();
   const trailing = [arg2, arg3, arg4]
-    .map((part) => (typeof part === "string" ? part.trim() : ""))
+    .map((part) => sanitizeDisplayText(part, 64))
     .filter((part) => part.length > 0)
     .join(" ");
 
@@ -313,7 +316,7 @@ export function parseTprCommandArgs(arg1, arg2, arg3, arg4) {
   }
 
   const query = [arg1, arg2, arg3, arg4]
-    .map((part) => (typeof part === "string" ? part.trim() : ""))
+    .map((part) => sanitizeDisplayText(part, 64))
     .filter((part) => part.length > 0)
     .join(" ");
   return { kind: "send", query };
@@ -349,4 +352,223 @@ export function cleanupPlayerTpr(state, playerId) {
       state.byTarget.delete(targetId);
     }
   }
+}
+
+// ============================================================================
+// Bedrock 26.70 `/es:tpr` Falling-Target Solid-Floor Safety
+// ============================================================================
+
+export const MAX_TPR_FLOOR_SEARCH_DEPTH = 3;
+export const TPR_FALLING_VY_THRESHOLD = -0.15;
+
+export const TPR_HAZARD_BLOCK_IDS = new Set([
+  "minecraft:lava",
+  "minecraft:flowing_lava",
+  "minecraft:fire",
+  "minecraft:soul_fire",
+  "minecraft:magma",
+  "minecraft:campfire",
+  "minecraft:soul_campfire",
+  "minecraft:cactus",
+  "minecraft:sweet_berry_bush",
+  "minecraft:wither_rose",
+  "minecraft:powder_snow",
+  "minecraft:pointed_dripstone",
+  "minecraft:icicle",
+  "minecraft:brittle_ice",
+]);
+
+export const TPR_NON_SOLID_FLOOR_BLOCK_IDS = new Set([
+  "minecraft:air",
+  "minecraft:cave_air",
+  "minecraft:void_air",
+  "minecraft:water",
+  "minecraft:flowing_water",
+  "minecraft:lava",
+  "minecraft:flowing_lava",
+  "minecraft:structure_void",
+  "minecraft:light_block",
+  "minecraft:cobweb",
+  "minecraft:vine",
+  "minecraft:glow_lichen",
+  "minecraft:short_grass",
+  "minecraft:tall_grass",
+  "minecraft:fern",
+  "minecraft:large_fern",
+  "minecraft:deadbush",
+  "minecraft:seagrass",
+  "minecraft:snow_layer",
+]);
+
+for (let level = 0; level <= 15; level++) {
+  TPR_NON_SOLID_FLOOR_BLOCK_IDS.add(`minecraft:light_block_${level}`);
+}
+
+const EDGE_SUPPORT_OFFSETS = Object.freeze([
+  Object.freeze([1, 0]),
+  Object.freeze([-1, 0]),
+  Object.freeze([0, 1]),
+  Object.freeze([0, -1]),
+  Object.freeze([1, 1]),
+  Object.freeze([1, -1]),
+  Object.freeze([-1, 1]),
+  Object.freeze([-1, -1]),
+]);
+
+/**
+ * Returns true if `typeId` is a dangerous hazard block for a TPR landing spot.
+ *
+ * @param {unknown} typeId
+ * @returns {boolean}
+ */
+export function isTprHazardBlock(typeId) {
+  return typeof typeId === "string" && TPR_HAZARD_BLOCK_IDS.has(typeId);
+}
+
+/**
+ * Returns true if a block probe represents a safe, non-hazard solid floor.
+ *
+ * @param {{ typeId?: string, isAir?: boolean, isLiquid?: boolean } | string | null | undefined} blockInfo
+ * @returns {boolean}
+ */
+export function isTprSolidFloorBlock(blockInfo) {
+  if (!blockInfo) return false;
+  const typeId = typeof blockInfo === "string" ? blockInfo : blockInfo.typeId;
+  if (typeof typeId !== "string" || typeId.length === 0) return false;
+  if (typeof blockInfo === "object") {
+    if (blockInfo.isAir === true || blockInfo.isLiquid === true) return false;
+  }
+  if (isTprHazardBlock(typeId) || TPR_NON_SOLID_FLOOR_BLOCK_IDS.has(typeId)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Evaluates whether a TPR target's location has a safe solid floor beneath them.
+ * - Does NOT rely on server-side `Entity.isOnGround` (unreliable on slabs/edges in BDS).
+ * - Rejects falling / gliding / mid-air targets with no solid floor within 3 blocks
+ *   (or over lava/fire/icicle/brittle_ice/void/unloaded chunks).
+ * - Snaps short-drop falling/airborne targets cleanly onto the verified solid floor
+ *   (`floorY + 1`) when 2-block non-hazard headspace is clear.
+ * - Permits non-falling targets standing on full blocks, slabs, or sneaking on a block edge.
+ *
+ * @param {{
+ *   location: { x: number, y: number, z: number, dimensionId: string },
+ *   isFalling?: boolean,
+ *   isGliding?: boolean,
+ *   velocityY?: number,
+ *   getBlock: (x: number, y: number, z: number) => ({ typeId?: string, isAir?: boolean, isLiquid?: boolean } | null | undefined)
+ * }} params
+ * @returns {
+ *   | { ok: true, snapped: boolean, location: { x: number, y: number, z: number, dimensionId: string } }
+ *   | { ok: false, reason: "invalid_location" | "unloaded_chunk" | "hazard_at_target" | "hazard_below" | "falling_no_floor" | "no_solid_floor" }
+ * }
+ */
+export function evaluateTprTargetSafety({
+  location,
+  isFalling = false,
+  isGliding = false,
+  velocityY = 0,
+  getBlock,
+}) {
+  if (
+    !location ||
+    typeof location !== "object" ||
+    !Number.isFinite(location.x) ||
+    !Number.isFinite(location.y) ||
+    !Number.isFinite(location.z) ||
+    typeof getBlock !== "function"
+  ) {
+    return { ok: false, reason: "invalid_location" };
+  }
+
+  const { minY, maxY } = getDimensionBounds(location.dimensionId);
+  const baseX = Math.floor(location.x);
+  const baseY = Math.floor(location.y);
+  const baseZ = Math.floor(location.z);
+
+  if (baseY < minY || baseY + 1 > maxY) {
+    return { ok: false, reason: "no_solid_floor" };
+  }
+
+  const readBlock = (x, y, z) => {
+    if (y < minY || y > maxY) return null;
+    try {
+      const blk = getBlock(x, y, z);
+      return blk && typeof blk.typeId === "string" ? blk : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const feet = readBlock(baseX, baseY, baseZ);
+  const head = readBlock(baseX, baseY + 1, baseZ);
+  if (!feet || !head) {
+    return { ok: false, reason: "unloaded_chunk" };
+  }
+  if (isTprHazardBlock(feet.typeId) || isTprHazardBlock(head.typeId)) {
+    return { ok: false, reason: "hazard_at_target" };
+  }
+
+  const activelyFalling =
+    isFalling === true ||
+    isGliding === true ||
+    (typeof velocityY === "number" &&
+      Number.isFinite(velocityY) &&
+      velocityY < TPR_FALLING_VY_THRESHOLD);
+
+  if (!activelyFalling) {
+    const below = readBlock(baseX, baseY - 1, baseZ);
+    if (below && isTprSolidFloorBlock(below)) {
+      return { ok: true, snapped: false, location };
+    }
+    if (below && isTprHazardBlock(below.typeId)) {
+      return { ok: false, reason: "hazard_below" };
+    }
+    if (isTprSolidFloorBlock(feet)) {
+      return { ok: true, snapped: false, location };
+    }
+    // Sneaking on the edge of a solid block: check immediate 3x3 ring at baseY - 1
+    for (const [dx, dz] of EDGE_SUPPORT_OFFSETS) {
+      const neighbor = readBlock(baseX + dx, baseY - 1, baseZ + dz);
+      if (neighbor && isTprSolidFloorBlock(neighbor)) {
+        return { ok: true, snapped: false, location };
+      }
+    }
+  }
+
+  // Probe up to MAX_TPR_FLOOR_SEARCH_DEPTH blocks downward for a solid non-hazard floor
+  for (let d = 1; d <= MAX_TPR_FLOOR_SEARCH_DEPTH; d++) {
+    const y = baseY - d;
+    const blk = readBlock(baseX, y, baseZ);
+    if (!blk) {
+      return { ok: false, reason: activelyFalling ? "falling_no_floor" : "no_solid_floor" };
+    }
+    if (isTprHazardBlock(blk.typeId)) {
+      return { ok: false, reason: "hazard_below" };
+    }
+    if (isTprSolidFloorBlock(blk)) {
+      const standFeet = readBlock(baseX, y + 1, baseZ);
+      const standHead = readBlock(baseX, y + 2, baseZ);
+      if (!standFeet || !standHead) {
+        return { ok: false, reason: "unloaded_chunk" };
+      }
+      if (isTprHazardBlock(standFeet.typeId) || isTprHazardBlock(standHead.typeId)) {
+        return { ok: false, reason: "hazard_below" };
+      }
+      return {
+        ok: true,
+        snapped: true,
+        location: {
+          x: location.x,
+          y: y + 1,
+          z: location.z,
+          dimensionId: location.dimensionId,
+        },
+      };
+    }
+  }
+
+  return { ok: false, reason: activelyFalling ? "falling_no_floor" : "no_solid_floor" };
 }

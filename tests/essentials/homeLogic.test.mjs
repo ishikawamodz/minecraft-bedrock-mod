@@ -402,4 +402,80 @@ describe("essentials/homeLogic", () => {
       ["base1", "base2"],
     );
   });
+
+  it("enforces true UTF-8 byte counting for MAX_DYNAMIC_PROPERTY_BYTES on multi-byte player names", () => {
+    // 3-byte UTF-8 CJK char repeated 55 chars + 3 digits = 58 UTF-16 chars (168 UTF-8 bytes) per key.
+    // 180 staged players -> compact packed UTF-16 length ~ 15,600 (< 32,000), but UTF-8 bytes > 35,000!
+    const pending = Object.create(null);
+    for (let i = 0; i < 180; i++) {
+      const tag = String(i).padStart(3, "0");
+      const playerKey = `${"\u6f22".repeat(55)}${tag}`;
+      pending[playerKey] = {
+        home: { x: 100.25, y: 64, z: -200.5, dimensionId: OVERWORLD_ID },
+      };
+    }
+    const packedPreview = JSON.stringify({
+      v: 1,
+      p: Object.fromEntries(
+        Object.keys(pending).map((k) => [k, { home: [100.25, 64, -200.5, 0] }]),
+      ),
+    });
+    assert.ok(packedPreview.length < 32000, `Expected UTF-16 length < 32000, got ${packedPreview.length}`);
+    assert.ok(
+      Buffer.byteLength(packedPreview, "utf8") > 32000,
+      `Expected UTF-8 byte length > 32000, got ${Buffer.byteLength(packedPreview, "utf8")}`,
+    );
+
+    assert.throws(() => serializePendingImports(pending), /DynamicProperty size cap/);
+    const staged = stageImportedHome(pending, "extra_player", "base", {
+      x: 1,
+      y: 64,
+      z: 1,
+      dimensionId: OVERWORLD_ID,
+    });
+    assert.equal(staged.ok, false);
+    assert.equal(staged.reason, "storage_full");
+  });
+
+  it("strips NUL/BiDi characters and blocks prototype pollution across homes, shares, and invites", () => {
+    assert.equal(normalizePlayerKey("  \u202eAlex\u0000  "), "alex");
+    assert.equal(normalizePlayerKey("__proto__"), null);
+    assert.equal(normalizePlayerKey("constructor"), null);
+
+    // Malicious JSON with own __proto__ key and BiDi/NUL in owner/share names
+    const poisonedJson =
+      '{"v":2,"n":"Ste\\u202eve\\u0000","m":1,"h":{"__proto__":[1,2,3,0],"base":[10,64,-20,0]},"s":{"base":[["__proto__","Evil"],["p2","Al\\u0000ex\\u202e"]]},"r":[["__proto__","Bad","base"],["p3","Bo\\u2066b\\u0000","farm"]]}';
+    const loaded = deserializeHomeRecord(poisonedJson);
+    assert.equal(loaded.ownerName, "Steve");
+    assert.equal(Object.getPrototypeOf(loaded.homes), null);
+    assert.equal(Object.prototype.hasOwnProperty.call(loaded.homes, "__proto__"), false);
+    assert.deepEqual(loaded.shares.base, [{ id: "p2", name: "Alex" }]);
+    assert.equal(loaded.receivedShares.length, 1);
+    assert.equal(loaded.receivedShares[0].ownerName, "Bob");
+
+    // grantHomeShare & addReceivedShare reject prototype-key IDs and strip BiDi/NUL
+    assert.equal(grantHomeShare(loaded, "base", "__proto__", "Evil").ok, false);
+    assert.equal(addReceivedShare(loaded, "constructor", "Evil", "base").ok, false);
+
+    // parseHomeTargetRef strips NUL/BiDi and rejects reserved owner keys
+    assert.deepEqual(parseHomeTargetRef("Al\u202eex\u0000:base"), {
+      ownerQuery: "Alex",
+      homeName: "base",
+    });
+    assert.equal(parseHomeTargetRef("__proto__:base"), null);
+
+    // Share invite state strips NUL/BiDi from names
+    const invState = createShareInviteState();
+    const created = createShareInvite(invState, {
+      ownerId: "p1",
+      ownerName: "Ste\u202eve\u0000",
+      recipientId: "p2",
+      recipientName: "Al\u0000ex\u2066",
+      homeName: "base",
+      nowTick: 100,
+    });
+    assert.equal(created.ok, true);
+    assert.equal(created.invite.ownerName, "Steve");
+    assert.equal(created.invite.recipientName, "Alex");
+  });
 });

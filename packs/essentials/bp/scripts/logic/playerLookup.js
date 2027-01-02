@@ -5,9 +5,11 @@
  * Pure ESM module (zero @minecraft/server imports).
  */
 
+import { sanitizeDisplayText } from "./config.js";
+
 /**
- * Strips surrounding whitespace, optional matching outer quotes (`"..."` / `'...'`),
- * and optional leading `@` (including `@"user name"` and `"@user name"`).
+ * Strips surrounding whitespace, NUL/BiDi/control characters, optional matching outer
+ * quotes (`"..."` / `'...'`), and optional leading `@` (including `@"user name"` and `"@user name"`).
  *
  * @param {unknown} rawInput
  * @returns {string}
@@ -16,7 +18,7 @@ export function cleanPlayerQuery(rawInput) {
   if (typeof rawInput !== "string") {
     return "";
   }
-  let text = rawInput.trim();
+  let text = sanitizeDisplayText(rawInput, 72);
   if (text.length === 0) {
     return "";
   }
