@@ -74,8 +74,10 @@ function createHarness(opts = {}) {
   }
 
   const events = {
+    beforeInteractBlock: [],
     entityHitBlock: [],
     playerBreakBlock: [],
+    effectAdd: [],
     playerLeave: [],
     entityDie: [],
     playerDimensionChange: [],
@@ -91,6 +93,8 @@ function createHarness(opts = {}) {
   });
 
   const blocks = new Map();
+  const waterloggedKeys = new Set();
+  const failSetTypeKeys = new Set();
   const blockQueries = [];
   const unloadedKeys = new Set();
 
@@ -101,10 +105,16 @@ function createHarness(opts = {}) {
   function makeDimension(dimId, heightRange) {
     return {
       id: dimId,
-      heightRange,
+      get heightRange() {
+        if (typeof heightRange === "function") {
+          return heightRange();
+        }
+        return heightRange;
+      },
       getBlock({ x, y, z }) {
         blockQueries.push({ dimId, x, y, z });
-        if (y < heightRange.min || y >= heightRange.max) {
+        const hr = typeof heightRange === "function" ? { min: 0, max: 128 } : heightRange;
+        if (y < hr.min || y >= hr.max) {
           const err = new Error(`Out of world boundaries: ${y}`);
           err.name = "LocationOutOfWorldBoundariesError";
           throw err;
@@ -124,14 +134,23 @@ function createHarness(opts = {}) {
           get isAir() {
             return typeId === "minecraft:air";
           },
+          get isLiquid() {
+            return typeId === "minecraft:water" || typeId === "minecraft:lava";
+          },
+          get isWaterlogged() {
+            return waterloggedKeys.has(key);
+          },
           setType(next) {
-            if (unloadedKeys.has(key)) {
+            if (unloadedKeys.has(key) || failSetTypeKeys.has(key)) {
               const err = new Error("Chunk unloaded during setType");
               err.name = "LocationInUnloadedChunkError";
               throw err;
             }
             typeId = next;
             blocks.set(key, next);
+            if (next === "minecraft:water" || next === "minecraft:air") {
+              waterloggedKeys.delete(key);
+            }
           },
         };
       },
@@ -139,9 +158,9 @@ function createHarness(opts = {}) {
   }
 
   const dimensions = new Map([
-    ["minecraft:overworld", makeDimension("minecraft:overworld", { min: -64, max: 320 })],
-    ["minecraft:nether", makeDimension("minecraft:nether", { min: 0, max: 128 })],
-    ["minecraft:the_end", makeDimension("minecraft:the_end", { min: 0, max: 256 })],
+    ["minecraft:overworld", makeDimension("minecraft:overworld", opts.overworldHeightRange ?? { min: -64, max: 320 })],
+    ["minecraft:nether", makeDimension("minecraft:nether", opts.netherHeightRange ?? { min: 0, max: 128 })],
+    ["minecraft:the_end", makeDimension("minecraft:the_end", opts.endHeightRange ?? { min: 0, max: 256 })],
   ]);
 
   const players = [];
@@ -153,6 +172,7 @@ function createHarness(opts = {}) {
     };
     let gameMode = pOpts.gameMode ?? "Survival";
     let healthValue = pOpts.health ?? 20;
+    const effects = new Map(pOpts.effects ?? []);
     const commands = [];
     const dimId = pOpts.dimId ?? "minecraft:overworld";
 
@@ -174,6 +194,16 @@ function createHarness(opts = {}) {
       },
       setHealth(val) {
         healthValue = val;
+      },
+      getEffect(id) {
+        return effects.get(id);
+      },
+      setEffect(id, effect) {
+        if (effect === undefined) {
+          effects.delete(id);
+        } else {
+          effects.set(id, effect);
+        }
       },
       commands,
       getComponent(id) {
@@ -228,9 +258,13 @@ function createHarness(opts = {}) {
         dynamicProps.set(k, v);
       }
     },
+    beforeEvents: {
+      playerInteractWithBlock: makeSignal("beforeInteractBlock"),
+    },
     afterEvents: {
       entityHitBlock: makeSignal("entityHitBlock"),
       playerBreakBlock: makeSignal("playerBreakBlock"),
+      effectAdd: makeSignal("effectAdd"),
       playerLeave: makeSignal("playerLeave"),
       entityDie: makeSignal("entityDie"),
       playerDimensionChange: makeSignal("playerDimensionChange"),
@@ -267,6 +301,8 @@ function createHarness(opts = {}) {
     intervals,
     pendingRuns,
     blocks,
+    waterloggedKeys,
+    failSetTypeKeys,
     blockQueries,
     unloadedKeys,
     dynamicProps,
@@ -561,5 +597,201 @@ describe("torch-offhand runtime controller (v1.3.0)", () => {
 
     h.emit("playerDimensionChange", { player: p1 });
     assert.equal(h.blocks.get(sharedKey), "minecraft:air");
+  });
+
+  it("yields temp light on beforeEvents.playerInteractWithBlock without deleting newly placed blocks", () => {
+    const h = createHarness();
+    const p = h.addPlayer({
+      id: "pYield",
+      location: { x: 0, y: 64, z: 0 },
+      mainhand: makeItem("minecraft:torch", 16),
+    });
+    h.emit("playerSpawn", { player: p, initialSpawn: true });
+
+    // Light placed at head (0, 65, 0)
+    h.runPoll();
+    const headKey = h.coordKey("minecraft:overworld", 0, 65, 0);
+    const feetKey = h.coordKey("minecraft:overworld", 0, 64, 0);
+    assert.equal(h.blocks.get(headKey), "minecraft:light_block_14");
+
+    // Player interacts with block below (0, 64, 0) face Up -> target (0, 65, 0)
+    h.emit("beforeInteractBlock", {
+      player: p,
+      block: { dimension: p.dimension, location: { x: 0, y: 64, z: 0 } },
+      blockFace: "Up",
+    });
+
+    // Deferred release queued (no sync mutation inside beforeEvent)
+    assert.equal(h.pendingRuns.length, 1);
+    assert.equal(h.blocks.get(headKey), "minecraft:light_block_14");
+
+    // Flush deferred release -> light cleared from (0, 65, 0)
+    h.flushRuns();
+    assert.equal(h.blocks.get(headKey), "minecraft:air");
+
+    // During 4-tick yield window, poll falls back to feet (0, 64, 0) instead of fighting (0, 65, 0)
+    h.advanceTick(2);
+    h.runPoll();
+    assert.equal(h.blocks.get(headKey), "minecraft:air");
+    assert.equal(h.blocks.get(feetKey), "minecraft:light_block_14");
+
+    // After yield window expires, poll resumes head (0, 65, 0)
+    h.advanceTick(4);
+    h.runPoll();
+    assert.equal(h.blocks.get(headKey), "minecraft:light_block_14");
+    assert.equal(h.blocks.get(feetKey), "minecraft:air");
+
+    // If player's placement already replaced light block with stone before deferred run, stone is preserved
+    h.emit("beforeInteractBlock", {
+      player: p,
+      block: { dimension: p.dimension, location: { x: 0, y: 64, z: 0 } },
+      blockFace: "Up",
+    });
+    h.blocks.set(headKey, "minecraft:stone");
+    h.flushRuns();
+    assert.equal(h.blocks.get(headKey), "minecraft:stone");
+  });
+
+  it("caps dynamic light to level 4 near hanging minecraft:icicle and skips probes for <= 4 items", () => {
+    const h = createHarness();
+    const icicleKey = h.coordKey("minecraft:overworld", 0, 68, 0);
+    h.blocks.set(icicleKey, "minecraft:icicle");
+
+    const p = h.addPlayer({
+      id: "pIce",
+      location: { x: 0, y: 64, z: 0 },
+      mainhand: makeItem("minecraft:torch", 16),
+    });
+    h.emit("playerSpawn", { player: p, initialSpawn: true });
+
+    // Under icicle -> torch (14) capped to level 4 (safe from melting icicles)
+    h.runPoll();
+    const headKey = h.coordKey("minecraft:overworld", 0, 65, 0);
+    assert.equal(h.blocks.get(headKey), "minecraft:light_block_4");
+
+    // Move away from icicle -> full level 14 restored
+    p.location = { x: 10, y: 64, z: 10 };
+    h.runPoll();
+    assert.equal(h.blocks.get(h.coordKey("minecraft:overworld", 10, 65, 10)), "minecraft:light_block_14");
+
+    // Holding ice_crystal (level 4 < 5) performs zero icicle probe queries
+    p.location = { x: 0, y: 64, z: 0 };
+    p.getComponent("minecraft:equippable").setEquipment(
+      EquipmentSlot.Mainhand,
+      makeItem("minecraft:ice_crystal", 4),
+    );
+    h.blockQueries.length = 0;
+    h.runPoll();
+    assert.equal(h.blocks.get(headKey), "minecraft:light_block_4");
+    assert.equal(
+      h.blockQueries.some((q) => q.y === 68),
+      false,
+      "level <= 4 items must not probe for icicles",
+    );
+  });
+
+  it("suppresses dynamic light immediately on minecraft:invisibility and restores when expired", () => {
+    const h = createHarness();
+    const p = h.addPlayer({
+      id: "pStealth",
+      location: { x: 3, y: 64, z: 3 },
+      offhand: makeItem("minecraft:lantern", 1),
+    });
+    h.emit("playerSpawn", { player: p, initialSpawn: true });
+
+    const headKey = h.coordKey("minecraft:overworld", 3, 65, 3);
+    h.runPoll();
+    assert.equal(h.blocks.get(headKey), "minecraft:light_block_15");
+
+    // Apply invisibility -> effectAdd clears light immediately
+    p.setEffect("minecraft:invisibility", { typeId: "minecraft:invisibility", duration: 600 });
+    h.emit("effectAdd", { entity: p, effect: { typeId: "minecraft:invisibility" } });
+    assert.equal(h.blocks.get(headKey), "minecraft:air");
+
+    // Subsequent polls keep light suppressed while invisible
+    h.runPoll();
+    assert.equal(h.blocks.get(headKey), "minecraft:air");
+
+    // Effect expires -> light resumes cleanly
+    p.setEffect("minecraft:invisibility", undefined);
+    h.runPoll();
+    assert.equal(h.blocks.get(headKey), "minecraft:light_block_15");
+  });
+
+  it("protects powder_snow/waterlogged blocks, guards hotbar scrolls, fixes cross-cell rollback, and falls back per-dimension on heightRange errors", () => {
+    const h = createHarness({
+      netherHeightRange: () => {
+        throw new Error("transient heightRange unavailable");
+      },
+    });
+
+    // 1. powder_snow & waterlogged head/feet never overwritten
+    const psHead = h.coordKey("minecraft:overworld", 5, 65, 5);
+    const wlFeet = h.coordKey("minecraft:overworld", 5, 64, 5);
+    h.blocks.set(psHead, "minecraft:powder_snow");
+    h.blocks.set(wlFeet, "minecraft:light_block_14");
+    h.waterloggedKeys.add(wlFeet);
+
+    const p1 = h.addPlayer({
+      id: "p1",
+      location: { x: 5, y: 64, z: 5 },
+      mainhand: makeItem("minecraft:torch", 8),
+    });
+    h.emit("playerSpawn", { player: p1, initialSpawn: true });
+    h.runPoll();
+    assert.equal(h.blocks.get(psHead), "minecraft:powder_snow");
+    assert.equal(h.blocks.get(wlFeet), "minecraft:light_block_14");
+    assert.equal(h.controller.registry.hasHolder("p1"), false);
+
+    // 2. Hotbar scroll between sneak-hit and deferred system.run aborts swap
+    p1.isSneaking = true;
+    h.emit("entityHitBlock", { damagingEntity: p1 });
+    assert.equal(h.pendingRuns.length, 1);
+    p1.getComponent("minecraft:equippable").setEquipment(
+      EquipmentSlot.Mainhand,
+      makeItem("minecraft:lantern", 2),
+    );
+    h.flushRuns();
+    assert.equal(p1.commands.length, 0);
+    assert.equal(p1.getComponent("minecraft:equippable").getEquipment(EquipmentSlot.Mainhand)?.typeId, "minecraft:lantern");
+
+    // 3. Cross-cell placement failure from a shared cell (oldOp === null) must NOT clear/enqueue destination cell
+    p1.location = { x: 0, y: 64, z: 0 };
+    p1.getComponent("minecraft:equippable").setEquipment(
+      EquipmentSlot.Mainhand,
+      makeItem("minecraft:soul_torch", 4),
+    );
+    const p2 = h.addPlayer({
+      id: "p2",
+      location: { x: 0, y: 64, z: 0 },
+      mainhand: makeItem("minecraft:lantern", 1),
+    });
+    h.runPoll();
+    const sharedKey = h.coordKey("minecraft:overworld", 0, 65, 0);
+    assert.equal(h.blocks.get(sharedKey), "minecraft:light_block_15");
+
+    // Move p1 to (1, 64, 0) where setType throws (destination write fails)
+    const destKey = h.coordKey("minecraft:overworld", 1, 65, 0);
+    h.failSetTypeKeys.add(destKey);
+    p1.location = { x: 1, y: 64, z: 0 };
+    h.runPoll();
+    assert.equal(h.controller.registry.hasHolder("p1"), false);
+    assert.equal(h.controller.pendingCleanups.size, 0, "failed destination cell must never be enqueued for cleanup");
+    assert.equal(h.blocks.get(sharedKey), "minecraft:light_block_15");
+
+    // 4. Nether fallback heightRange [0, 127] when dim.heightRange throws
+    const pNether = h.addPlayer({
+      id: "pNether",
+      dimId: "minecraft:nether",
+      location: { x: 2, y: 128, z: 2 },
+      mainhand: makeItem("minecraft:torch", 4),
+    });
+    h.blockQueries.length = 0;
+    h.runPoll();
+    assert.equal(
+      h.blockQueries.some((q) => q.dimId === "minecraft:nether" && q.y >= 128),
+      false,
+    );
+    assert.equal(h.blocks.get(h.coordKey("minecraft:nether", 2, 127, 2)), "minecraft:light_block_14");
   });
 });

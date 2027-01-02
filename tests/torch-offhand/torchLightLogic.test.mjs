@@ -6,11 +6,17 @@ import { fileURLToPath } from "node:url";
 import {
   ACTIVE_LIGHTS_PROPERTY,
   CLEANUP_OUTCOME,
+  ICICLE_BLOCK_ID,
+  ICICLE_MELT_LIGHT_THRESHOLD,
+  ICICLE_PROBE_OFFSETS,
+  ICICLE_SAFE_LIGHT_LEVEL,
   LIGHT_LEVELS,
+  LIGHT_YIELD_TICKS,
   LightRegistry,
   MAX_PERSISTED_COORDS,
   PERSIST_INTERVAL_TICKS,
   POLL_INTERVAL_TICKS,
+  POWDER_SNOW_BLOCK_ID,
   PendingCleanupQueue,
   SELF_HEAL_INTERVAL_TICKS,
   attemptLightBlockCleanup,
@@ -19,15 +25,19 @@ import {
   clampYToRange,
   classifyGetBlockError,
   deserializeLightCoords,
+  getDimensionFallbackYBounds,
   getItemLightLevel,
   hasProtectedMetadata,
   isCoordWithinHeightRange,
   isLightBlockTypeId,
+  isReplaceableForLightBlock,
   isSpectatorMode,
   isValidEquippableItemId,
   isValidOffhandSwapAmount,
   lightBlockIdForLevel,
+  offsetLocationByBlockFace,
   resolveHeldLightLevel,
+  resolveIcicleSafeLightLevel,
   resolveInclusiveBlockYBounds,
   serializeLightCoords,
   serializePersistedLightCoords,
@@ -549,5 +559,113 @@ describe("torch-offhand torchLightLogic (v1.3.0 sneak+hit/break offhand auto-equ
     assert.deepEqual(deserializeLightCoords("not-json"), []);
     assert.deepEqual(deserializeLightCoords("{}"), []);
     assert.deepEqual(deserializeLightCoords(undefined), []);
+  });
+
+  it("enforces powder_snow/isWaterlogged/liquid guards, waterlogged cleanup restoration, icicle cap, blockFace offsets, invisibility suppression, fail-closed metadata, and dimension fallbacks", () => {
+    assert.equal(LIGHT_YIELD_TICKS, 4);
+    assert.equal(ICICLE_BLOCK_ID, "minecraft:icicle");
+    assert.equal(POWDER_SNOW_BLOCK_ID, "minecraft:powder_snow");
+    assert.equal(ICICLE_MELT_LIGHT_THRESHOLD, 5);
+    assert.equal(ICICLE_SAFE_LIGHT_LEVEL, 4);
+    assert.ok(ICICLE_PROBE_OFFSETS.length > 0);
+
+    // Replaceable block guards
+    assert.equal(isReplaceableForLightBlock({ isValid: true, isAir: true, typeId: "minecraft:air" }), true);
+    assert.equal(
+      isReplaceableForLightBlock({ isValid: true, isAir: false, typeId: "minecraft:light_block_14", isWaterlogged: false }),
+      true,
+    );
+    assert.equal(
+      isReplaceableForLightBlock({ isValid: true, isAir: false, typeId: "minecraft:powder_snow" }),
+      false,
+    );
+    assert.equal(
+      isReplaceableForLightBlock({ isValid: true, isAir: false, typeId: "minecraft:light_block_14", isWaterlogged: true }),
+      false,
+    );
+    assert.equal(
+      isReplaceableForLightBlock({ isValid: true, isAir: false, typeId: "minecraft:water", isLiquid: true }),
+      false,
+    );
+    assert.equal(isReplaceableForLightBlock({ isValid: false, isAir: true }), false);
+
+    // Waterlogged light block cleanup restores minecraft:water instead of minecraft:air
+    let restoredType = null;
+    assert.equal(
+      attemptLightBlockCleanup(
+        { dimId: "minecraft:overworld", x: 1, y: 64, z: 1 },
+        {
+          getDimension: () => ({
+            heightRange: { min: -64, max: 320 },
+            getBlock: () => ({
+              isValid: true,
+              typeId: "minecraft:light_block_14",
+              isWaterlogged: true,
+              setType(t) {
+                restoredType = t;
+              },
+            }),
+          }),
+        },
+      ),
+      CLEANUP_OUTCOME.CLEARED,
+    );
+    assert.equal(restoredType, "minecraft:water");
+
+    // BlockFace offsets
+    const origin = { x: 10, y: 64, z: -5 };
+    assert.deepEqual(offsetLocationByBlockFace(origin, "Up"), { x: 10, y: 65, z: -5 });
+    assert.deepEqual(offsetLocationByBlockFace(origin, "Down"), { x: 10, y: 63, z: -5 });
+    assert.deepEqual(offsetLocationByBlockFace(origin, "North"), { x: 10, y: 64, z: -6 });
+    assert.deepEqual(offsetLocationByBlockFace(origin, "South"), { x: 10, y: 64, z: -4 });
+    assert.deepEqual(offsetLocationByBlockFace(origin, "East"), { x: 11, y: 64, z: -5 });
+    assert.deepEqual(offsetLocationByBlockFace(origin, "West"), { x: 9, y: 64, z: -5 });
+    assert.equal(offsetLocationByBlockFace(origin, "Unknown"), null);
+
+    // Icicle melt guard capping
+    assert.equal(resolveIcicleSafeLightLevel(15, true), 4);
+    assert.equal(resolveIcicleSafeLightLevel(5, true), 4);
+    assert.equal(resolveIcicleSafeLightLevel(4, true), 4);
+    assert.equal(resolveIcicleSafeLightLevel(3, true), 3);
+    assert.equal(resolveIcicleSafeLightLevel(15, false), 15);
+    assert.equal(resolveIcicleSafeLightLevel(0, true), 0);
+
+    // Invisibility suppression in resolveHeldLightLevel
+    assert.equal(
+      resolveHeldLightLevel({
+        mainhandTypeId: "minecraft:torch",
+        offhandTypeId: "minecraft:lantern",
+        isSpectator: false,
+        isAlive: true,
+        isInvisible: true,
+      }),
+      0,
+    );
+
+    // Fail-closed throwing metadata property getters & throwing enchantments reader
+    const throwingNameTag = {
+      get nameTag() {
+        throw new Error("invalid proxy");
+      },
+    };
+    assert.equal(hasProtectedMetadata(throwingNameTag), true);
+    assert.equal(
+      hasProtectedMetadata({
+        getComponent: () => ({
+          getEnchantments() {
+            throw new Error("corrupt enchantments");
+          },
+        }),
+      }),
+      true,
+    );
+
+    // Dimension-aware heightRange fallbacks & NaN guard
+    assert.deepEqual(getDimensionFallbackYBounds("minecraft:overworld"), { min: -64, max: 319 });
+    assert.deepEqual(getDimensionFallbackYBounds("minecraft:nether"), { min: 0, max: 127 });
+    assert.deepEqual(getDimensionFallbackYBounds("minecraft:the_end"), { min: 0, max: 255 });
+    assert.deepEqual(resolveInclusiveBlockYBounds(null, "minecraft:nether"), { min: 0, max: 127 });
+    assert.deepEqual(resolveInclusiveBlockYBounds(undefined, "minecraft:the_end"), { min: 0, max: 255 });
+    assert.equal(isCoordWithinHeightRange(Number.NaN, { min: -64, max: 320 }), false);
   });
 });

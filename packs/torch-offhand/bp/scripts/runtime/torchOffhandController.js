@@ -1,6 +1,10 @@
 import { EquipmentSlot, system, world } from "@minecraft/server";
 import {
   ACTIVE_LIGHTS_PROPERTY,
+  ICICLE_BLOCK_ID,
+  ICICLE_MELT_LIGHT_THRESHOLD,
+  ICICLE_PROBE_OFFSETS,
+  LIGHT_YIELD_TICKS,
   LightRegistry,
   PERSIST_INTERVAL_TICKS,
   POLL_INTERVAL_TICKS,
@@ -11,31 +15,22 @@ import {
   buildPersistedLightCoords,
   clampYToRange,
   deserializeLightCoords,
+  getDimensionFallbackYBounds,
   getItemLightLevel,
   hasProtectedMetadata,
-  isLightBlockTypeId,
+  isReplaceableForLightBlock,
   isSpectatorMode,
   isValidEquippableItemId,
   isValidOffhandSwapAmount,
   lightBlockIdForLevel,
+  makeCoordKey,
+  offsetLocationByBlockFace,
+  resolveIcicleSafeLightLevel,
   resolveInclusiveBlockYBounds,
   shouldRetainPendingCleanup,
 } from "../core/torchLightLogic.js";
 
-const FALLBACK_MIN_Y = -64;
-const FALLBACK_MAX_Y = 319;
-
 let started = false;
-
-/**
- * Checks whether a world block is safe to receive a dynamic light block (strictly air or light block).
- *
- * @param {any} block
- * @returns {boolean}
- */
-function isReplaceableForLight(block) {
-  return Boolean(block && block.isValid && (block.isAir || isLightBlockTypeId(block.typeId)));
-}
 
 /**
  * Creates and wires a Torch Offhand + Dynamic Light runtime controller against injected
@@ -62,6 +57,10 @@ export function createTorchOffhandController(deps = {}) {
   const spectatorCache = new Map();
   /** @type {Map<string, number>} */
   const lastEquipAttemptTick = new Map();
+  /** @type {Map<string, number>} */
+  const yieldedCoords = new Map();
+  /** @type {Map<string, { coordKey: string, hasIcicle: boolean, checkedTick: number }>} */
+  const icicleGuardCache = new Map();
 
   let dirty = false;
   /** @type {number | null} */
@@ -118,7 +117,7 @@ export function createTorchOffhandController(deps = {}) {
         existingBlock && existingBlock.isValid
           ? existingBlock
           : worldApi.getDimension(coord.dimId).getBlock({ x: coord.x, y: coord.y, z: coord.z });
-      if (!isReplaceableForLight(block)) {
+      if (!isReplaceableForLightBlock(block)) {
         return false;
       }
       const targetId = lightBlockIdForLevel(level);
@@ -132,7 +131,8 @@ export function createTorchOffhandController(deps = {}) {
   }
 
   /**
-   * Attempts to clear a light block back to minecraft:air using strict Bedrock error classification.
+   * Attempts to clear a light block back to minecraft:air (or minecraft:water if waterlogged)
+   * using strict Bedrock error classification.
    *
    * @param {{ dimId: string, x: number, y: number, z: number }} coord
    * @returns {"cleared" | "not_light" | "out_of_bounds" | "retry_unloaded"}
@@ -163,10 +163,48 @@ export function createTorchOffhandController(deps = {}) {
 
   function clearPlayerLight(playerId) {
     lastHealCheckTick.delete(playerId);
+    icicleGuardCache.delete(playerId);
     const op = registry.removeHolder(playerId);
     if (op) {
       applyOldOp(op);
     }
+  }
+
+  function releaseCell(coord) {
+    const key = makeCoordKey(coord);
+    const cell = registry.cells.get(key);
+    if (!cell) {
+      return;
+    }
+    const holderIds = Array.from(cell.holders.keys());
+    let finalClearOp = null;
+    for (let i = 0; i < holderIds.length; i++) {
+      const holderId = holderIds[i];
+      lastHealCheckTick.delete(holderId);
+      icicleGuardCache.delete(holderId);
+      const op = registry.removeHolder(holderId);
+      if (op && op.action === "clear") {
+        finalClearOp = op;
+      }
+    }
+    if (finalClearOp) {
+      applyOldOp(finalClearOp);
+    }
+  }
+
+  function isCoordYielded(coordKey, tick) {
+    if (yieldedCoords.size === 0) {
+      return false;
+    }
+    const expiry = yieldedCoords.get(coordKey);
+    if (expiry === undefined) {
+      return false;
+    }
+    if (tick >= expiry) {
+      yieldedCoords.delete(coordKey);
+      return false;
+    }
+    return true;
   }
 
   function retryPendingCleanups() {
@@ -192,17 +230,51 @@ export function createTorchOffhandController(deps = {}) {
         Number.isFinite(range.max) &&
         range.max > range.min
       ) {
-        const entry = resolveInclusiveBlockYBounds(range, FALLBACK_MIN_Y, FALLBACK_MAX_Y);
+        const entry = resolveInclusiveBlockYBounds(range, dimId);
         heightRangeCache.set(dimId, entry);
         return entry;
       }
     } catch {
-      // Use fallback height range without caching transient errors
+      // Use dimension-appropriate fallback without caching transient errors
     }
-    return { min: FALLBACK_MIN_Y, max: FALLBACK_MAX_Y };
+    return getDimensionFallbackYBounds(dimId);
   }
 
-  function findReplaceableTargetCoord(player) {
+  function hasNearbyIcicle(dim, coord, minY, maxY) {
+    for (let i = 0; i < ICICLE_PROBE_OFFSETS.length; i++) {
+      const [dx, dy, dz] = ICICLE_PROBE_OFFSETS[i];
+      const ny = coord.y + dy;
+      if (ny < minY || ny > maxY) {
+        continue;
+      }
+      try {
+        const block = dim.getBlock({ x: coord.x + dx, y: ny, z: coord.z + dz });
+        if (block && block.isValid && block.typeId === ICICLE_BLOCK_ID) {
+          return true;
+        }
+      } catch {
+        // Ignore unloaded/OOB probe cells
+      }
+    }
+    return false;
+  }
+
+  function checkNearbyIcicleCached(playerId, dim, coord, minY, maxY, tick) {
+    const coordKey = makeCoordKey(coord);
+    const cached = icicleGuardCache.get(playerId);
+    if (
+      cached &&
+      cached.coordKey === coordKey &&
+      tick - cached.checkedTick < SELF_HEAL_INTERVAL_TICKS
+    ) {
+      return cached.hasIcicle;
+    }
+    const found = hasNearbyIcicle(dim, coord, minY, maxY);
+    icicleGuardCache.set(playerId, { coordKey, hasIcicle: found, checkedTick: tick });
+    return found;
+  }
+
+  function findReplaceableTargetCoord(player, tick) {
     const dim = player.dimension;
     const dimId = dim.id;
     const { min: minY, max: maxY } = getCachedHeightRange(dim, dimId);
@@ -214,23 +286,29 @@ export function createTorchOffhandController(deps = {}) {
     const headY = clampYToRange(head.y, minY, maxY);
     const feetY = clampYToRange(loc.y, minY, maxY);
 
-    try {
-      const headBlock = dim.getBlock({ x, y: headY, z });
-      if (isReplaceableForLight(headBlock)) {
-        return { coord: { dimId, x, y: headY, z }, block: headBlock };
+    const headCoord = { dimId, x, y: headY, z };
+    if (!isCoordYielded(makeCoordKey(headCoord), tick)) {
+      try {
+        const headBlock = dim.getBlock({ x, y: headY, z });
+        if (isReplaceableForLightBlock(headBlock)) {
+          return { coord: headCoord, block: headBlock, dim, minY, maxY };
+        }
+      } catch {
+        // Fall through to feet candidate
       }
-    } catch {
-      // Fall through to feet candidate
     }
 
     if (feetY !== headY) {
-      try {
-        const feetBlock = dim.getBlock({ x, y: feetY, z });
-        if (isReplaceableForLight(feetBlock)) {
-          return { coord: { dimId, x, y: feetY, z }, block: feetBlock };
+      const feetCoord = { dimId, x, y: feetY, z };
+      if (!isCoordYielded(makeCoordKey(feetCoord), tick)) {
+        try {
+          const feetBlock = dim.getBlock({ x, y: feetY, z });
+          if (isReplaceableForLightBlock(feetBlock)) {
+            return { coord: feetCoord, block: feetBlock, dim, minY, maxY };
+          }
+        } catch {
+          // Neither head nor feet block is replaceable
         }
-      } catch {
-        // Neither head nor feet block is replaceable
       }
     }
 
@@ -257,6 +335,14 @@ export function createTorchOffhandController(deps = {}) {
     return entry.spectator;
   }
 
+  function isPlayerInvisible(player) {
+    try {
+      return typeof player.getEffect === "function" && Boolean(player.getEffect("minecraft:invisibility"));
+    } catch {
+      return false;
+    }
+  }
+
   function tickPlayer(player, tick) {
     const equip = player.getComponent("minecraft:equippable");
     if (!equip) {
@@ -266,7 +352,7 @@ export function createTorchOffhandController(deps = {}) {
       return;
     }
 
-    // Near-zero idle fast path: check held items before reading gameMode, health, or blocks
+    // Near-zero idle fast path: check held items before reading gameMode, health, effects, or blocks
     const main = equip.getEquipment(slotEnum.Mainhand);
     const off = equip.getEquipment(slotEnum.Offhand);
     const rawLevel = Math.max(getItemLightLevel(main?.typeId), getItemLightLevel(off?.typeId));
@@ -279,6 +365,13 @@ export function createTorchOffhandController(deps = {}) {
 
     const spectator = isPlayerSpectatorCached(player, tick);
     if (spectator) {
+      if (registry.hasHolder(player.id)) {
+        clearPlayerLight(player.id);
+      }
+      return;
+    }
+
+    if (isPlayerInvisible(player)) {
       if (registry.hasHolder(player.id)) {
         clearPlayerLight(player.id);
       }
@@ -302,19 +395,27 @@ export function createTorchOffhandController(deps = {}) {
       return;
     }
 
-    const level = rawLevel;
-
-    const target = findReplaceableTargetCoord(player);
+    const target = findReplaceableTargetCoord(player, tick);
     if (!target) {
-      // Underwater or inside 2-tall non-air blocks: release any prior light so none sticks behind
+      // Underwater, powder snow, yielded cell, or 2-tall solid: release prior light cleanly
       if (registry.hasHolder(player.id)) {
         clearPlayerLight(player.id);
       }
       return;
     }
 
-    const { coord: targetCoord, block: targetBlock } = target;
-    const hadPrevHolder = registry.hasHolder(player.id);
+    const { coord: targetCoord, block: targetBlock, dim: targetDim, minY, maxY } = target;
+
+    // Localized Bedrock 26.70 Ice Caves icicle melt guard (0 probes when rawLevel < 5)
+    const level =
+      rawLevel >= ICICLE_MELT_LIGHT_THRESHOLD
+        ? resolveIcicleSafeLightLevel(
+            rawLevel,
+            checkNearbyIcicleCached(player.id, targetDim, targetCoord, minY, maxY, tick),
+          )
+        : rawLevel;
+
+    const prevHolder = registry.getHolder(player.id);
     const { oldOp, newOp } = registry.setHolderLight(player.id, targetCoord, level);
 
     if (!oldOp && !newOp) {
@@ -327,7 +428,7 @@ export function createTorchOffhandController(deps = {}) {
         try {
           const cellLevel = registry.getCellLevel(targetCoord) || level;
           const targetId = lightBlockIdForLevel(cellLevel);
-          if (targetBlock && targetBlock.isValid && targetBlock.typeId !== targetId) {
+          if (targetBlock && targetBlock.isValid && isReplaceableForLightBlock(targetBlock) && targetBlock.typeId !== targetId) {
             targetBlock.setType(targetId);
           }
         } catch {
@@ -341,11 +442,22 @@ export function createTorchOffhandController(deps = {}) {
     if (newOp) {
       const placed = tryPlaceLightBlock(newOp.coord, newOp.level, targetBlock);
       if (!placed) {
-        // Roll back registry so state never drifts from the world, and clean up previous light
+        // Roll back registry so state never drifts from the world.
+        // Only clear the failed cell on same-cell failures; on cross-cell failures,
+        // apply only `oldOp` to the previous cell so we never clear a cell we never wrote to.
         const rollbackOp = registry.removeHolder(player.id);
+        lastHealCheckTick.delete(player.id);
+        icicleGuardCache.delete(player.id);
+        const sameCell = Boolean(
+          prevHolder &&
+            prevHolder.dimId === targetCoord.dimId &&
+            prevHolder.x === targetCoord.x &&
+            prevHolder.y === targetCoord.y &&
+            prevHolder.z === targetCoord.z,
+        );
         if (oldOp) {
           applyOldOp(oldOp);
-        } else if (hadPrevHolder && rollbackOp) {
+        } else if (sameCell && rollbackOp) {
           applyOldOp(rollbackOp);
         }
         dirty = true;
@@ -366,9 +478,10 @@ export function createTorchOffhandController(deps = {}) {
 
   /**
    * Double-locked sneak + hit/break block offhand auto-equip handler.
-   * Verifies sneak, empty offhand, valid glowing item, non-Spectator mode, and protected
-   * metadata both synchronously on event arrival and again inside the deferred `system.run`
-   * before running `replaceitem` and clearing Mainhand.
+   * Verifies sneak, empty offhand, valid glowing item, non-Spectator mode, stack amount, and
+   * protected metadata both synchronously on event arrival and again inside the deferred
+   * `system.run` (plus matching item typeId against hotbar scrolls) before running `replaceitem`
+   * and clearing Mainhand.
    *
    * @param {any} player
    */
@@ -393,16 +506,23 @@ export function createTorchOffhandController(deps = {}) {
     if (lastEquipAttemptTick.get(player.id) === now) {
       return;
     }
-    lastEquipAttemptTick.set(player.id, now);
 
     const preEquip = player.getComponent("minecraft:equippable");
     if (!preEquip || preEquip.getEquipment(slotEnum.Offhand) !== undefined) {
       return;
     }
     const preHand = preEquip.getEquipment(slotEnum.Mainhand);
-    if (!preHand || !isValidEquippableItemId(preHand.typeId)) {
+    if (
+      !preHand ||
+      !isValidEquippableItemId(preHand.typeId) ||
+      !isValidOffhandSwapAmount(preHand) ||
+      hasProtectedMetadata(preHand)
+    ) {
       return;
     }
+
+    const expectedTypeId = preHand.typeId;
+    lastEquipAttemptTick.set(player.id, now);
 
     systemApi.run(() => {
       if (!player.isValid) {
@@ -429,6 +549,7 @@ export function createTorchOffhandController(deps = {}) {
       const hand = equip.getEquipment(slotEnum.Mainhand);
       if (
         !hand ||
+        hand.typeId !== expectedTypeId ||
         !isValidEquippableItemId(hand.typeId) ||
         !isValidOffhandSwapAmount(hand) ||
         hasProtectedMetadata(hand)
@@ -527,6 +648,47 @@ export function createTorchOffhandController(deps = {}) {
     // Ignore transient startup sweep errors
   }
 
+  // Temp-light yield on block interaction (beforeEvents is read-only; defer release to system.run)
+  if (worldApi.beforeEvents?.playerInteractWithBlock?.subscribe) {
+    worldApi.beforeEvents.playerInteractWithBlock.subscribe((event) => {
+      if (registry.cells.size === 0) {
+        return;
+      }
+      try {
+        const block = event.block;
+        const dimId = block?.dimension?.id;
+        const loc = block?.location;
+        if (typeof dimId !== "string" || !loc) {
+          return;
+        }
+        const candidates = [];
+        const adj = offsetLocationByBlockFace(loc, event.blockFace);
+        if (adj) {
+          candidates.push({ dimId, x: adj.x, y: adj.y, z: adj.z });
+        }
+        candidates.push({
+          dimId,
+          x: Math.floor(loc.x),
+          y: Math.floor(loc.y),
+          z: Math.floor(loc.z),
+        });
+
+        const expiry = systemApi.currentTick + LIGHT_YIELD_TICKS;
+        for (let i = 0; i < candidates.length; i++) {
+          const coord = candidates[i];
+          if (registry.getCellLevel(coord) > 0) {
+            yieldedCoords.set(makeCoordKey(coord), expiry);
+            systemApi.run(() => {
+              releaseCell(coord);
+            });
+          }
+        }
+      } catch {
+        // Never interfere with player block interactions on transient errors
+      }
+    });
+  }
+
   // Double-locked sneak + hit/break block offhand auto-equip triggers
   if (worldApi.afterEvents.entityHitBlock?.subscribe) {
     worldApi.afterEvents.entityHitBlock.subscribe((event) => {
@@ -549,6 +711,24 @@ export function createTorchOffhandController(deps = {}) {
         }
       } catch {
         // Ignore transient player errors
+      }
+    });
+  }
+
+  // Immediate Invisibility dynamic-light suppression
+  if (worldApi.afterEvents.effectAdd?.subscribe) {
+    worldApi.afterEvents.effectAdd.subscribe((event) => {
+      try {
+        const entity = event.entity;
+        if (
+          entity &&
+          entity.typeId === "minecraft:player" &&
+          event.effect?.typeId === "minecraft:invisibility"
+        ) {
+          clearPlayerLight(entity.id);
+        }
+      } catch {
+        // Ignore transient effectAdd errors
       }
     });
   }
@@ -632,6 +812,7 @@ export function createTorchOffhandController(deps = {}) {
   return {
     registry,
     pendingCleanups,
+    yieldedCoords,
     isRunning() {
       return pollRunId !== null;
     },
