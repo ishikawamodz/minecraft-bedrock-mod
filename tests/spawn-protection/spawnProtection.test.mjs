@@ -874,7 +874,34 @@ describe("spawn-protection core/protectionRules.js", () => {
   });
 
   it("validates safe surface columns and Nether-roof-safe floor columns", () => {
-    assert.equal(HAZARDOUS_SURFACE_BLOCKS.size, 14);
+    assert.equal(HAZARDOUS_SURFACE_BLOCKS.size, 16);
+    for (const hazard of [
+      "minecraft:brittle_ice",
+      "minecraft:icicle",
+      "minecraft:pointed_dripstone",
+      "minecraft:powder_snow",
+      "minecraft:wither_rose",
+    ]) {
+      assert.equal(
+        isSafeSurfaceColumn({
+          topTypeId: hazard,
+          topIsLiquid: false,
+          topY: 70,
+          maxHeight: 320,
+          above1Exists: true,
+          above1IsAir: true,
+          above1IsLiquid: false,
+          above2Exists: true,
+          above2IsAir: true,
+          above2IsLiquid: false,
+        }),
+        false,
+        `${hazard} must be rejected as an unsafe RTP landing surface`,
+      );
+    }
+    for (const borderHazard of ["minecraft:slime", "minecraft:honey_block", "minecraft:brittle_ice"]) {
+      assert.equal(isOuterBufferBlockedItem(borderHazard), true, `${borderHazard} must be blocked in outer buffer`);
+    }
     assert.equal(
       isSafeSurfaceColumn({
         topTypeId: "minecraft:grass_block",

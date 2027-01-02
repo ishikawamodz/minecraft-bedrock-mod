@@ -429,8 +429,26 @@ export function registerProtectionHandlers(stateStore, config) {
     }
   });
 
-  // 8. Cross-border piston / flying-machine guard (26.70 `world.afterEvents.pistonActivate`):
-  //    Neutralizes any piston outside spawn that pushes/pulls attached blocks into a protected zone.
+  // 8. Prevent untrusted Allay item pickup inside enabled protected zones (26.70).
+  world.beforeEvents?.entityItemPickup?.subscribe((event) => {
+    try {
+      const entity = event.entity;
+      if (!entity || !entity.isValid || entity.typeId !== "minecraft:allay") {
+        return;
+      }
+      const liveConfig = getConfig();
+      const zone = evaluateWorldPosition(entity.dimension.id, entity.location, liveConfig);
+      if (zone.inside) {
+        event.cancel = true;
+      }
+    } catch {
+      // Never throw out of a beforeEvent handler
+    }
+  });
+
+  // 9. Cross-border piston / flying-machine guard (26.70 `world.afterEvents.pistonActivate`):
+  //    Neutralizes any piston outside spawn within 1 block of the border or pushing/pulling
+  //    attached blocks into or within 1 block of a protected zone.
   world.afterEvents?.pistonActivate?.subscribe((event) => {
     try {
       const block = event.block;
@@ -444,24 +462,30 @@ export function registerProtectionHandlers(stateStore, config) {
       if (!pistonZone.enabled || pistonZone.inside) {
         return;
       }
-      let attached = [];
-      try {
-        if (typeof piston.getAttachedBlocksLocations === "function") {
-          attached = piston.getAttachedBlocksLocations();
+      let breachesZone = pistonZone.distanceToEdge <= 1;
+      if (!breachesZone) {
+        let attached = [];
+        try {
+          if (typeof piston.getAttachedBlocksLocations === "function") {
+            attached = piston.getAttachedBlocksLocations();
+          }
+        } catch {
+          attached = [];
         }
-      } catch {
-        attached = [];
-      }
-      let breachesZone = false;
-      for (let i = 0; i < attached.length; i++) {
-        if (evaluateWorldPosition(dimId, attached[i], liveConfig).inside) {
-          breachesZone = true;
-          break;
+        for (let i = 0; i < attached.length; i++) {
+          const attachedZone = evaluateWorldPosition(dimId, attached[i], liveConfig);
+          if (attachedZone.inside || attachedZone.distanceToEdge <= 1) {
+            breachesZone = true;
+            break;
+          }
         }
       }
       if (breachesZone) {
         system.run(() => {
           try {
+            if (!block.isValid) {
+              return;
+            }
             block.setType("minecraft:air");
           } catch {
             // Ignore transient chunk/block errors

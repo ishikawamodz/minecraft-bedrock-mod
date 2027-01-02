@@ -112,6 +112,8 @@ export const HAZARDOUS_SURFACE_BLOCKS = new Set([
   "sweet_berry_bush",
   "wither_rose",
   "pointed_dripstone",
+  "brittle_ice",
+  "icicle",
 ]);
 
 /**
@@ -407,6 +409,9 @@ const OUTER_BUFFER_HAZARD_ITEMS = new Set([
   "fire_charge",
   "piston",
   "sticky_piston",
+  "slime",
+  "honey_block",
+  "brittle_ice",
   "wind_charge",
   "splash_potion",
   "lingering_potion",

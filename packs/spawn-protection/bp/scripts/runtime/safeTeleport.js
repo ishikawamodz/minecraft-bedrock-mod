@@ -610,7 +610,13 @@ function createSingleChunkProbe(manager, areaId, dimension, bounds, timeoutTicks
     }
 
     Promise.resolve(promise).then(
-      () => finish({ ok: true }),
+      () => {
+        if (settled) {
+          safeRemoveTickingArea(areaId);
+          return;
+        }
+        finish({ ok: true });
+      },
       () => finish({ ok: false, error: true }),
     );
   });
@@ -640,6 +646,24 @@ export function startRtpTransfer(player, stateStore, config) {
   try {
     overworld = world.getDimension(OVERWORLD_ID);
   } catch {
+    return;
+  }
+
+  const manager = world.tickingAreaManager;
+  const hasTickingAreaManager =
+    Boolean(manager) &&
+    typeof manager.createTickingArea === "function" &&
+    typeof manager.removeTickingArea === "function";
+
+  // Global single-probe mutex: avoid concurrent chunk-generation probes or ticking-area exhaustion
+  if (hasTickingAreaManager && stateStore.activeRtpTickingAreas.size > 0) {
+    try {
+      player.sendMessage(
+        `${PREFIX_SHORT} \u00a7eServer RTP is busy probing another spot. Please try again in a moment.`,
+      );
+    } catch {
+      // Ignore transient message error
+    }
     return;
   }
 
@@ -714,12 +738,6 @@ export function startRtpTransfer(player, stateStore, config) {
     return true;
   };
 
-  const manager = world.tickingAreaManager;
-  const hasTickingAreaManager =
-    Boolean(manager) &&
-    typeof manager.createTickingArea === "function" &&
-    typeof manager.removeTickingArea === "function";
-
   if (hasTickingAreaManager) {
     const areaId = buildRtpTickingAreaId(playerId);
 
@@ -757,6 +775,31 @@ export function startRtpTransfer(player, stateStore, config) {
       const bounds = computeSingleChunkBounds(tx, tz);
 
       safeRemoveTickingArea(areaId);
+
+      // Verify ticking-area capacity before allocating so we never exhaust world slots or waste cooldown
+      if (typeof manager.hasCapacity === "function") {
+        let hasCap = false;
+        try {
+          hasCap = Boolean(
+            manager.hasCapacity({ dimension: overworld, from: bounds.from, to: bounds.to }),
+          );
+        } catch {
+          hasCap = false;
+        }
+        if (!hasCap) {
+          stateStore.activeRtpTickingAreas.delete(playerId);
+          stateStore.setPendingFlags(player, { rtp: false, spawn: false });
+          try {
+            player.sendMessage(
+              `${PREFIX_SHORT} \u00a7eServer RTP is temporarily at ticking-area capacity. Please try again shortly.`,
+            );
+          } catch {
+            // Ignore transient message error
+          }
+          return;
+        }
+      }
+
       stateStore.activeRtpTickingAreas.set(playerId, areaId);
 
       createSingleChunkProbe(manager, areaId, overworld, bounds, timeoutTicks).then((probe) => {

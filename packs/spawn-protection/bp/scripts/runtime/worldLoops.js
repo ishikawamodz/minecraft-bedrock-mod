@@ -40,6 +40,11 @@ import {
 
 const PLAYER_TICK_INTERVAL = 5;
 
+const EXTRA_HOSTILE_ENTITY_IDS = new Set([
+  "minecraft:sulfur_cube",
+  "minecraft:sulfur_cube_archetype_cold",
+]);
+
 /**
  * Returns true if `entity` is a hostile mob eligible for silent removal inside spawn.
  * Excludes players, tamed mobs, and (when configured) nametagged mobs.
@@ -57,7 +62,10 @@ export function isRemovableHostileMob(entity, preserveNamedMobs) {
   }
   try {
     const tf = entity.getComponent("minecraft:type_family");
-    if (!tf || typeof tf.hasTypeFamily !== "function" || !tf.hasTypeFamily("monster")) {
+    const isMonster =
+      (tf && typeof tf.hasTypeFamily === "function" && tf.hasTypeFamily("monster") === true) ||
+      EXTRA_HOSTILE_ENTITY_IDS.has(entity.typeId);
+    if (!isMonster) {
       return false;
     }
     if (entity.getComponent("minecraft:tameable")?.isTamed === true) {

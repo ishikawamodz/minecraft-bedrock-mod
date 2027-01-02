@@ -179,6 +179,9 @@ export function openSpawnProtectionGui(player, stateStore) {
  * @param {import("./stateStore.js").SpawnProtectionStateStore} stateStore
  */
 function triggerGuiRtp(player, stateStore) {
+  if (!player || !player.isValid) {
+    return;
+  }
   const liveConfig = stateStore.config;
   if (!liveConfig?.rtp?.enabled) {
     safeSend(player, `${PREFIX_SHORT} \u00a7c/sp:rtp is currently disabled.`);
@@ -240,6 +243,9 @@ function triggerGuiRtp(player, stateStore) {
  * @param {import("./stateStore.js").SpawnProtectionStateStore} stateStore
  */
 function triggerGuiSpawn(player, stateStore) {
+  if (!player || !player.isValid) {
+    return;
+  }
   const liveConfig = stateStore.config;
   if (!liveConfig?.spawn?.enabled) {
     safeSend(player, `${PREFIX_SHORT} \u00a7c/sp:spawn is currently disabled.`);
@@ -295,6 +301,9 @@ function triggerGuiSpawn(player, stateStore) {
  * @param {import("./stateStore.js").SpawnProtectionStateStore} stateStore
  */
 function triggerGuiUnstuck(player, stateStore) {
+  if (!player || !player.isValid) {
+    return;
+  }
   const liveConfig = stateStore.config;
   if (!liveConfig?.unstuck?.enabled) {
     safeSend(player, `${PREFIX_SHORT} \u00a7c/sp:unstuck is currently disabled.`);
@@ -420,7 +429,7 @@ async function showMainMenu(player, stateStore) {
   actions.push(() => showHelpMenu(player, stateStore));
 
   const res = await showFormAfterChatClose(player, form);
-  if (!res || res.canceled || typeof res.selection !== "number") {
+  if (!player || !player.isValid || !res || res.canceled || typeof res.selection !== "number") {
     return;
   }
   const fn = actions[res.selection];
@@ -529,16 +538,46 @@ async function showDimensionEditForm(player, stateStore, dimId, label) {
     return;
   }
 
-  let nextX = Number(res.formValues[2]);
-  let nextZ = Number(res.formValues[3]);
   const usePos = Boolean(res.formValues[4]);
+  let nextX;
+  let nextZ;
   if (usePos) {
+    let playerDimId = "";
+    try {
+      playerDimId = player.dimension.id;
+    } catch {
+      playerDimId = "";
+    }
+    if (playerDimId !== dimId) {
+      safeSend(
+        player,
+        `${PREFIX_SHORT} \u00a7cYou must be in ${label} to use your current position as its center.`,
+      );
+      safeSound(player, "note.bass", 0.7);
+      await showZoneSettingsMenu(player, stateStore);
+      return;
+    }
     try {
       nextX = Math.floor(player.location.x);
       nextZ = Math.floor(player.location.z);
     } catch {
-      // Keep parsed text fields
+      nextX = NaN;
+      nextZ = NaN;
     }
+  } else {
+    const rawX = typeof res.formValues[2] === "string" ? res.formValues[2].trim() : "";
+    const rawZ = typeof res.formValues[3] === "string" ? res.formValues[3].trim() : "";
+    if (!/^-?\d+$/.test(rawX) || !/^-?\d+$/.test(rawZ)) {
+      safeSend(
+        player,
+        `${PREFIX_SHORT} \u00a7cCenter X and Z must be valid whole-number coordinates.`,
+      );
+      safeSound(player, "note.bass", 0.7);
+      await showZoneSettingsMenu(player, stateStore);
+      return;
+    }
+    nextX = Number.parseInt(rawX, 10);
+    nextZ = Number.parseInt(rawZ, 10);
   }
   if (
     !Number.isFinite(nextX) ||
@@ -557,7 +596,9 @@ async function showDimensionEditForm(player, stateStore, dimId, label) {
 
   dc.enabled = nextEnabled;
   dc.radius = nextRadius;
-  dc.centerOverride = { x: Math.trunc(nextX), z: Math.trunc(nextZ) };
+  if (usePos || nextX !== center.x || nextZ !== center.z) {
+    dc.centerOverride = { x: Math.trunc(nextX), z: Math.trunc(nextZ) };
+  }
   stateStore.saveConfigToWorld();
   stateStore.notifyConfigChanged(`gui:zone:${dimId}`);
   safeSound(player, "random.orb", 1.2);
@@ -675,10 +716,10 @@ async function showBuildersMenu(player, stateStore) {
     const confirm = new MessageFormData()
       .title("\u00a7cRevoke Builder Access")
       .body(`\u00a77Revoke spawn build exemption from \u00a7f${targetName}\u00a77?`)
-      .button1("\u00a7cRevoke")
-      .button2("\u00a77Cancel");
+      .button1("\u00a77Cancel")
+      .button2("\u00a7cRevoke");
     const cRes = await showFormAfterChatClose(player, confirm);
-    if (cRes && !cRes.canceled && cRes.selection === 0 && isPlayerOperator(player)) {
+    if (cRes && !cRes.canceled && cRes.selection === 1 && isPlayerOperator(player)) {
       stateStore.setAllowedBuilder(targetName, false);
       safeSound(player, "random.orb", 0.9);
       safeSend(player, `${PREFIX_SHORT} \u00a7eRevoked spawn build access from \u00a7f${targetName}\u00a7e.`);

@@ -14,6 +14,8 @@ const mockState = {
   dimensions: new Map(),
   tickingAreas: new Map(),
   tickingAreaHistory: [],
+  tickingAreaHasCapacity: true,
+  createTickingAreaOverride: null,
   formShowQueue: [],
   shownForms: [],
   beforeEvents: {
@@ -24,6 +26,7 @@ const mockState = {
     explosion: [],
     entityHurt: [],
     effectAdd: [],
+    entityItemPickup: [],
   },
   events: {
     entitySpawn: [],
@@ -183,7 +186,13 @@ globalThis.__SP_MOCK_MC__ = {
       else mockState.worldProps.set(k, v);
     },
     tickingAreaManager: {
+      hasCapacity() {
+        return mockState.tickingAreaHasCapacity;
+      },
       createTickingArea(identifier, options) {
+        if (typeof mockState.createTickingAreaOverride === "function") {
+          return mockState.createTickingAreaOverride(identifier, options);
+        }
         const entry = { identifier, options };
         mockState.tickingAreas.set(identifier, entry);
         mockState.tickingAreaHistory.push({ op: "create", identifier, options });
@@ -209,6 +218,7 @@ globalThis.__SP_MOCK_MC__ = {
       explosion: makeSignal("beforeEvents", "explosion"),
       entityHurt: makeSignal("beforeEvents", "entityHurt"),
       effectAdd: makeSignal("beforeEvents", "effectAdd"),
+      entityItemPickup: makeSignal("beforeEvents", "entityItemPickup"),
     },
     afterEvents: {
       entitySpawn: makeSignal("events", "entitySpawn"),
@@ -286,13 +296,13 @@ const {
 const { registerProtectionHandlers } = await import(
   "../../packs/spawn-protection/bp/scripts/runtime/protectionHandlers.js"
 );
-const { registerWorldLoops } = await import(
+const { isRemovableHostileMob, registerWorldLoops } = await import(
   "../../packs/spawn-protection/bp/scripts/runtime/worldLoops.js"
 );
 const { registerSpawnProtectionCommands } = await import(
   "../../packs/spawn-protection/bp/scripts/runtime/commands.js"
 );
-const { cleanupOrphanedRtpTickingAreas, startRtpTransfer } = await import(
+const { cleanupOrphanedRtpTickingAreas, resolveSafeSurface, startRtpTransfer } = await import(
   "../../packs/spawn-protection/bp/scripts/runtime/safeTeleport.js"
 );
 const { openSpawnProtectionGui } = await import(
@@ -355,6 +365,8 @@ function resetMockState() {
   mockState.dimensions.clear();
   mockState.tickingAreas.clear();
   mockState.tickingAreaHistory.length = 0;
+  mockState.tickingAreaHasCapacity = true;
+  mockState.createTickingAreaOverride = null;
   mockState.formShowQueue.length = 0;
   mockState.shownForms.length = 0;
   for (const k of Object.keys(mockState.events)) mockState.events[k].length = 0;
@@ -761,6 +773,7 @@ describe("Spawn Protection worldLoops runtime — 0-player sleep, clustered host
     let pistonSetType = null;
     mockState.events.pistonActivate[0]({
       block: {
+        isValid: true,
         dimension: overworld,
         location: { x: 505, y: 64, z: 0 },
         setType(t) {
@@ -872,5 +885,278 @@ describe("Spawn Protection worldLoops runtime — 0-player sleep, clustered host
       assert.ok(typeof btn.icon === "string" && btn.icon.startsWith("textures/"), "every Op GUI button must have a vanilla icon");
     }
     assert.equal(store.activeGuiPlayers.size, 0);
+  });
+
+  it("closes late-resolving createTickingArea timeout leak, enforces global RTP mutex & hasCapacity, and rejects 26.70 unsafe floors", async () => {
+    resetMockState();
+    const overworld = {
+      id: "minecraft:overworld",
+      heightRange: { min: -64, max: 320 },
+      isChunkLoaded: () => true,
+      getTopmostBlock: ({ x, z }) => ({
+        x,
+        y: 70,
+        z,
+        typeId: "minecraft:brittle_ice",
+        isLiquid: false,
+        above: (offset) => ({ typeId: "minecraft:air", isAir: true, isLiquid: false, y: 70 + offset }),
+      }),
+      getEntities: () => [],
+      spawnParticle() {},
+    };
+    mockState.dimensions.set("minecraft:overworld", overworld);
+
+    // 1. 26.70 unsafe landing surfaces rejected by resolveSafeSurface
+    for (const hazard of [
+      "minecraft:brittle_ice",
+      "minecraft:icicle",
+      "minecraft:pointed_dripstone",
+      "minecraft:powder_snow",
+      "minecraft:wither_rose",
+    ]) {
+      const dim = {
+        ...overworld,
+        getTopmostBlock: ({ x, z }) => ({
+          x,
+          y: 70,
+          z,
+          typeId: hazard,
+          isLiquid: false,
+          above: (offset) => ({ typeId: "minecraft:air", isAir: true, isLiquid: false, y: 70 + offset }),
+        }),
+      };
+      assert.equal(resolveSafeSurface(dim, 600, 0).status, "unsafe", `${hazard} must be rejected by resolveSafeSurface`);
+    }
+
+    const store = new SpawnProtectionStateStore();
+    registerWorldLoops(store, store.config);
+
+    // 2. Late-resolving createTickingArea after timeout removes leaked area immediately + global mutex blocks concurrent player
+    let resolveLateArea = null;
+    let lateAreaId = null;
+    mockState.createTickingAreaOverride = (identifier, options) => {
+      lateAreaId = identifier;
+      return new Promise((resolve) => {
+        resolveLateArea = () => {
+          const entry = { identifier, options };
+          mockState.tickingAreas.set(identifier, entry);
+          mockState.tickingAreaHistory.push({ op: "create", identifier, options });
+          resolve(entry);
+        };
+      });
+    };
+
+    const playerA = makePlayer("rtp_a", overworld, { x: 0, y: 70, z: 0 }, { name: "PlayerA" });
+    const playerB = makePlayer("rtp_b", overworld, { x: 0, y: 70, z: 0 }, { name: "PlayerB" });
+    mockState.players = [playerA, playerB];
+
+    startRtpTransfer(playerA, store, store.config);
+    assert.equal(store.activeRtpTickingAreas.size, 1, "playerA probe must hold global mutex");
+
+    // Player B attempts RTP concurrently -> rejected cleanly without consuming cooldown or pending flag
+    startRtpTransfer(playerB, store, store.config);
+    assert.equal(store.isTransferPending(playerB), false, "mutex-blocked player must not have pending flag");
+    assert.equal(store.rtpCooldownUntilTick.has("rtp_b"), false, "mutex-blocked player must not lose cooldown");
+    assert.ok(playerB._messages.some((m) => m.includes("busy")), "mutex-blocked player must receive busy notice");
+
+    // Fire the timeout for playerA BEFORE createTickingArea resolves
+    const timeouts = [...mockState.activeTimeouts.entries()];
+    assert.equal(timeouts.length, 1);
+    mockState.activeTimeouts.delete(timeouts[0][0]);
+    timeouts[0][1].fn();
+    await new Promise((r) => setImmediate(r));
+
+    // Now the engine promise resolves LATE -> must remove the ticking area immediately with zero leak
+    assert.ok(typeof resolveLateArea === "function");
+    resolveLateArea();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(mockState.tickingAreas.has(lateAreaId), false, "late-resolving ticking area must be removed immediately");
+    assert.equal(mockState.tickingAreas.size, 0);
+
+    // Cancel any retry timeout from playerA before testing hasCapacity() === false
+    mockState.activeTimeouts.clear();
+    store.activeRtpTickingAreas.clear();
+    mockState.createTickingAreaOverride = null;
+
+    // 3. hasCapacity() === false -> aborts cleanly without consuming cooldown or creating ticking areas
+    mockState.tickingAreaHasCapacity = false;
+    mockState.tickingAreaHistory.length = 0;
+    const playerC = makePlayer("rtp_c", overworld, { x: 0, y: 70, z: 0 }, { name: "PlayerC" });
+    startRtpTransfer(playerC, store, store.config);
+    assert.equal(mockState.tickingAreaHistory.length, 0, "must not create ticking area when hasCapacity() is false");
+    assert.equal(store.isTransferPending(playerC), false, "must clear pending flag when out of capacity");
+    assert.equal(store.rtpCooldownUntilTick.has("rtp_c"), false, "must not consume cooldown when out of capacity");
+    assert.ok(playerC._messages.some((m) => m.includes("capacity")), "must notify player of ticking-area capacity");
+  });
+
+  it("enforces GUI revocation polarity (selection 0 Cancel vs 1 Revoke), blank X/Z rejection, cross-dim usePos rejection & null centerOverride preservation", async () => {
+    resetMockState();
+    const overworld = {
+      id: "minecraft:overworld",
+      heightRange: { min: -64, max: 320 },
+      getEntities: () => [],
+      spawnParticle() {},
+    };
+    const store = new SpawnProtectionStateStore();
+    store.setAllowedBuilder("bob", true);
+    const op = makePlayer("op1", overworld, { x: 42, y: 70, z: -18 }, { name: "OpUser", perm: 2 });
+
+    // 1. Builders menu: selection 0 (Cancel) must NOT revoke; selection 1 (Revoke) MUST revoke
+    // Main menu -> button 5 (Allowed Builders) -> button 1 (bob) -> confirm selection 0 (Cancel) -> Back (canceled)
+    mockState.formShowQueue.push(
+      { canceled: false, selection: 5 },
+      { canceled: false, selection: 1 },
+      { canceled: false, selection: 0 },
+      { canceled: true },
+    );
+    openSpawnProtectionGui(op, store);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(store.isBuilderAllowed("bob"), true, "MessageFormData selection 0 (Cancel) must NOT revoke builder");
+    const confirmForm = mockState.shownForms.find((f) => f.kind === "message");
+    assert.ok(confirmForm, "confirmation MessageFormData must be shown");
+    assert.ok(confirmForm.b1.includes("Cancel"), "button1 must be Cancel");
+    assert.ok(confirmForm.b2.includes("Revoke"), "button2 must be Revoke");
+
+    // Now confirm with selection 1 (Revoke) -> MUST revoke
+    mockState.formShowQueue.push(
+      { canceled: false, selection: 5 },
+      { canceled: false, selection: 1 },
+      { canceled: false, selection: 1 },
+      { canceled: true },
+    );
+    openSpawnProtectionGui(op, store);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(store.isBuilderAllowed("bob"), false, "MessageFormData selection 1 (Revoke) must revoke builder");
+
+    // 2. Dimension Edit: blank/whitespace X/Z must be rejected without mutating config
+    // Main -> Zone Settings (3) -> Overworld (0) -> ModalFormData with blank X/Z -> Zone Settings canceled
+    mockState.formShowQueue.push(
+      { canceled: false, selection: 3 },
+      { canceled: false, selection: 0 },
+      { canceled: false, formValues: [true, "250", "   ", "", false] },
+      { canceled: true },
+    );
+    openSpawnProtectionGui(op, store);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(store.config.dimensions["minecraft:overworld"].radius, 500, "blank X/Z must reject edit without mutating radius");
+    assert.equal(store.config.dimensions["minecraft:overworld"].centerOverride, null, "blank X/Z must not coerce to {0, 0}");
+
+    // 3. Dimension Edit: cross-dimension usePos (Op in Overworld editing Nether with usePos=true) must reject
+    mockState.formShowQueue.push(
+      { canceled: false, selection: 3 },
+      { canceled: false, selection: 1 },
+      { canceled: false, formValues: [true, "80", "0", "0", true] },
+      { canceled: true },
+    );
+    openSpawnProtectionGui(op, store);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(store.config.dimensions["minecraft:nether"].radius, 64, "cross-dim usePos must not mutate Nether config");
+    assert.ok(
+      op._messages.some((m) => m.includes("You must be in Nether to use your current position as its center.")),
+      "cross-dim usePos must send clear dimension mismatch message",
+    );
+
+    // 4. Dimension Edit: radius-only edit on Overworld preserves centerOverride: null
+    mockState.formShowQueue.push(
+      { canceled: false, selection: 3 },
+      { canceled: false, selection: 0 },
+      { canceled: false, formValues: [true, "300", "0", "0", false] },
+      { canceled: true },
+    );
+    openSpawnProtectionGui(op, store);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(store.config.dimensions["minecraft:overworld"].radius, 300);
+    assert.equal(
+      store.config.dimensions["minecraft:overworld"].centerOverride,
+      null,
+      "radius-only edit must preserve centerOverride: null",
+    );
+  });
+
+  it("enforces Allay entityItemPickup cancellation, sourceless explosion filtering, border-edge pistons & sulfur_cube hostiles", () => {
+    resetMockState();
+    const overworld = {
+      id: "minecraft:overworld",
+      heightRange: { min: -64, max: 320 },
+      getEntities: () => [],
+      spawnParticle() {},
+    };
+    const store = new SpawnProtectionStateStore();
+    registerProtectionHandlers(store, store.config);
+
+    // 1. Allay entityItemPickup inside spawn cancelled; outside spawn allowed; non-Allay allowed
+    const allayIn = { id: "a1", typeId: "minecraft:allay", isValid: true, dimension: overworld, location: { x: 10, y: 64, z: 10 } };
+    const allayOut = { id: "a2", typeId: "minecraft:allay", isValid: true, dimension: overworld, location: { x: 700, y: 64, z: 0 } };
+    const foxIn = { id: "f1", typeId: "minecraft:fox", isValid: true, dimension: overworld, location: { x: 10, y: 64, z: 10 } };
+
+    const evIn = { entity: allayIn, cancel: false };
+    mockState.beforeEvents.entityItemPickup[0](evIn);
+    assert.equal(evIn.cancel, true, "Allay item pickup inside spawn must be cancelled");
+
+    const evOut = { entity: allayOut, cancel: false };
+    mockState.beforeEvents.entityItemPickup[0](evOut);
+    assert.equal(evOut.cancel, false, "Allay item pickup outside spawn must be allowed");
+
+    const evFox = { entity: foxIn, cancel: false };
+    mockState.beforeEvents.entityItemPickup[0](evFox);
+    assert.equal(evFox.cancel, false, "non-Allay entityItemPickup must not be cancelled");
+
+    // 2. Sourceless explosion (ev.source === undefined, e.g. bed / respawn anchor) filters inside-spawn blocks
+    const blockIn = { location: { x: 500, y: 64, z: 0 } };
+    const blockOut = { location: { x: 502, y: 64, z: 0 } };
+    let filteredBlocks = null;
+    const expEv = {
+      dimension: overworld,
+      source: undefined,
+      cancel: false,
+      getImpactedBlocks: () => [blockIn, blockOut],
+      setImpactedBlocks(blocks) {
+        filteredBlocks = blocks;
+      },
+    };
+    mockState.beforeEvents.explosion[0](expEv);
+    assert.equal(expEv.cancel, false);
+    assert.deepEqual(filteredBlocks, [blockOut], "sourceless explosion must filter out inside-spawn impacted blocks");
+
+    // 3. Border-edge piston at x = 501 (distanceToEdge === 1) neutralized even with no attached blocks; invalid block skipped
+    let edgePistonType = null;
+    mockState.events.pistonActivate[0]({
+      block: {
+        isValid: true,
+        dimension: overworld,
+        location: { x: 501, y: 64, z: 0 },
+        setType(t) {
+          edgePistonType = t;
+        },
+      },
+      piston: { getAttachedBlocksLocations: () => [] },
+    });
+    assert.equal(edgePistonType, "minecraft:air", "border-edge piston within 1 block of spawn must be neutralized");
+
+    let invalidPistonTouched = false;
+    mockState.events.pistonActivate[0]({
+      block: {
+        isValid: false,
+        dimension: overworld,
+        location: { x: 501, y: 64, z: 0 },
+        setType() {
+          invalidPistonTouched = true;
+        },
+      },
+      piston: { getAttachedBlocksLocations: () => [] },
+    });
+    assert.equal(invalidPistonTouched, false, "invalid piston block must not be mutated inside system.run");
+
+    // 4. sulfur_cube & sulfur_cube_archetype_cold matched by isRemovableHostileMob even without monster family
+    for (const typeId of ["minecraft:sulfur_cube", "minecraft:sulfur_cube_archetype_cold"]) {
+      const mob = {
+        id: `sc_${typeId}`,
+        typeId,
+        isValid: true,
+        nameTag: "",
+        getComponent: () => null,
+      };
+      assert.equal(isRemovableHostileMob(mob, true), true, `${typeId} must be removable by hostile sweep`);
+    }
   });
 });
