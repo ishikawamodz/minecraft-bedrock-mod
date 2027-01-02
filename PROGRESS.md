@@ -158,10 +158,10 @@
 | `packs/spawn-protection/rp` | RP `resources` Module | `1.3.0` (`[1, 3, 0]`) | `364e0edd-3b5e-443f-99ab-59edc73ca1c4` |
 | `packs/torch-offhand/bp` | BP Header | `1.2.3` (`[1, 2, 3]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
 | `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.2.3` (`[1, 2, 3]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
-| `packs/world-border/bp` | BP Header | `1.0.5` (`[1, 0, 5]`) | `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` |
-| `packs/world-border/bp` | BP `script` Module | `1.0.5` (`[1, 0, 5]`) | `a0880f29-b152-48f7-9137-8974375c386b` |
-| `packs/world-border/rp` | RP Header | `1.0.5` (`[1, 0, 5]`) | `bc81ce71-74d9-44a0-8d53-f9fd080c35ba` |
-| `packs/world-border/rp` | RP `resources` Module | `1.0.5` (`[1, 0, 5]`) | `05b2482c-a200-4760-bed6-4d4e404b3030` |
+| `packs/world-border/bp` | BP Header | `1.1.0` (`[1, 1, 0]`) | `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` |
+| `packs/world-border/bp` | BP `script` Module | `1.1.0` (`[1, 1, 0]`) | `a0880f29-b152-48f7-9137-8974375c386b` |
+| `packs/world-border/rp` | RP Header | `1.1.0` (`[1, 1, 0]`) | `bc81ce71-74d9-44a0-8d53-f9fd080c35ba` |
+| `packs/world-border/rp` | RP `resources` Module | `1.1.0` (`[1, 1, 0]`) | `05b2482c-a200-4760-bed6-4d4e404b3030` |
 
 ---
 
