@@ -112,6 +112,8 @@ export const HAZARDOUS_SURFACE_BLOCKS = new Set([
   "sweet_berry_bush",
   "wither_rose",
   "pointed_dripstone",
+  "brittle_ice",
+  "icicle",
 ]);
 
 /**
@@ -366,6 +368,12 @@ const BLOCKED_INTERACT_EXACT_BLOCKS = new Set([
   "waxed_exposed_copper_chest",
   "waxed_weathered_copper_chest",
   "waxed_oxidized_copper_chest",
+  "copper_golem_statue",
+  "dried_ghast",
+  "creaking_heart",
+  "heavy_core",
+  "calibrated_sculk_sensor",
+  "sculk_shrieker",
 ]);
 
 const BLOCKED_INTERACT_BLOCK_SUFFIXES = [
@@ -379,11 +387,12 @@ const BLOCKED_INTERACT_BLOCK_SUFFIXES = [
   "_candle_cake",
   "_shelf",
   "_copper_chest",
+  "_copper_golem_statue",
 ];
 
 /**
- * Fluid, fire, and piston items blocked in the outer buffer (and inside spawn).
- * Explicitly excludes `milk_bucket` so players can drink milk.
+ * Fluid, fire, piston, and cross-border projectile/potion items blocked in the outer
+ * buffer (and inside spawn). Explicitly excludes `milk_bucket` so players can drink milk.
  */
 const OUTER_BUFFER_HAZARD_ITEMS = new Set([
   "bucket",
@@ -400,6 +409,12 @@ const OUTER_BUFFER_HAZARD_ITEMS = new Set([
   "fire_charge",
   "piston",
   "sticky_piston",
+  "slime",
+  "honey_block",
+  "brittle_ice",
+  "wind_charge",
+  "splash_potion",
+  "lingering_potion",
 ]);
 
 /**
@@ -408,8 +423,6 @@ const OUTER_BUFFER_HAZARD_ITEMS = new Set([
  */
 const PROTECTED_ZONE_BLOCKED_ITEM_USE = new Set([
   ...OUTER_BUFFER_HAZARD_ITEMS,
-  "splash_potion",
-  "lingering_potion",
   "minecart",
   "chest_minecart",
   "hopper_minecart",
@@ -422,7 +435,6 @@ const PROTECTED_ZONE_BLOCKED_ITEM_USE = new Set([
   "egg",
   "blue_egg",
   "brown_egg",
-  "wind_charge",
   "fishing_rod",
   "end_crystal",
   "firework_rocket",
@@ -449,6 +461,10 @@ function isSpawnEggItem(shortItem) {
 
 function isFluidOrMobBucket(shortItem) {
   return shortItem !== "milk_bucket" && (shortItem === "bucket" || shortItem.endsWith("_bucket"));
+}
+
+function isSpearItem(shortItem) {
+  return shortItem === "spear" || shortItem.endsWith("_spear");
 }
 
 /**
@@ -506,7 +522,8 @@ export function isProtectedZoneBlockedItemUse(itemTypeId) {
     isFluidOrMobBucket(shortItem) ||
     isSpawnEggItem(shortItem) ||
     isBoatOrRaftItem(shortItem) ||
-    isMinecartItem(shortItem)
+    isMinecartItem(shortItem) ||
+    isSpearItem(shortItem)
   ) {
     return true;
   }
@@ -678,6 +695,12 @@ const PROTECTED_NON_PLAYER_ENTITIES = new Set([
   "skeleton_horse",
   "zombie_horse",
   "nautilus",
+  "zombie_nautilus",
+  "camel_husk",
+  "copper_golem",
+  "leash_knot",
+  "ender_crystal",
+  "end_crystal",
   "minecart",
   "chest_minecart",
   "hopper_minecart",
@@ -690,6 +713,7 @@ const PROTECTED_NON_PLAYER_ENTITIES = new Set([
 const ENTITY_MUTATION_ITEMS = new Set([
   "lead",
   "shears",
+  "brush",
   "name_tag",
   "saddle",
   "bucket",
@@ -1145,15 +1169,124 @@ export function formatJoinGuidePart1(overworldRadius) {
  */
 export function formatJoinGuidePart2() {
   return (
-    "\u00a7a/sp:rtp \u00a78- \u00a77Teleport to the wilderness to build & survive\n" +
+    "\u00a7a/sp:gui \u00a78- \u00a77Open Spawn Protection menu  \u00a78|  \u00a7a/sp:rtp \u00a78- \u00a77Teleport to wilderness\n" +
     "\u00a7a/sp:spawn \u00a78- \u00a77Return to spawn  \u00a78|  \u00a7a/sp:unstuck \u00a78- \u00a77Escape trapped blocks"
   );
+}
+
+/**
+ * Per-session join welcome tracker that eliminates the outside-zone join alert bug.
+ * Ensures the staggered onboarding guide is sent ONLY when a player spawns inside an
+ * enabled protected zone and at most once per login session (cleared on `playerLeave`).
+ */
+export class SessionWelcomeTracker {
+  constructor() {
+    /** @type {Set<string>} */
+    this._welcomedPlayerIds = new Set();
+  }
+
+  /**
+   * Returns true if `playerId` is inside a protected zone and has not yet been welcomed
+   * during the current session.
+   *
+   * @param {unknown} playerId
+   * @param {boolean} inProtectedZone
+   * @returns {boolean}
+   */
+  shouldSendWelcome(playerId, inProtectedZone) {
+    if (typeof playerId !== "string" || playerId.length === 0 || !inProtectedZone) {
+      return false;
+    }
+    return !this._welcomedPlayerIds.has(playerId);
+  }
+
+  /**
+   * Atomically checks `shouldSendWelcome(playerId, inProtectedZone)` and marks `playerId`
+   * welcomed when returning true. Returns false without mutating state when outside spawn.
+   *
+   * @param {unknown} playerId
+   * @param {boolean} inProtectedZone
+   * @returns {boolean}
+   */
+  tryConsumeWelcome(playerId, inProtectedZone) {
+    if (!this.shouldSendWelcome(playerId, inProtectedZone)) {
+      return false;
+    }
+    this._welcomedPlayerIds.add(playerId);
+    return true;
+  }
+
+  /**
+   * Marks `playerId` as welcomed for the current session.
+   *
+   * @param {unknown} playerId
+   */
+  markWelcomed(playerId) {
+    if (typeof playerId === "string" && playerId.length > 0) {
+      this._welcomedPlayerIds.add(playerId);
+    }
+  }
+
+  /**
+   * Returns true if `playerId` has already been welcomed this session.
+   *
+   * @param {unknown} playerId
+   * @returns {boolean}
+   */
+  hasWelcomed(playerId) {
+    return typeof playerId === "string" && this._welcomedPlayerIds.has(playerId);
+  }
+
+  /**
+   * Clears per-player session state on `playerLeave`.
+   *
+   * @param {unknown} playerId
+   */
+  deletePlayer(playerId) {
+    if (typeof playerId === "string") {
+      this._welcomedPlayerIds.delete(playerId);
+    }
+  }
+
+  /**
+   * Clears all tracked session entries.
+   */
+  clear() {
+    this._welcomedPlayerIds.clear();
+  }
+
+  /**
+   * Number of currently tracked welcomed players.
+   *
+   * @returns {number}
+   */
+  get size() {
+    return this._welcomedPlayerIds.size;
+  }
 }
 
 export const SPAWN_RADIUS_MIN = 16;
 export const SPAWN_RADIUS_MAX = 10000;
 export const SPAWN_MAX_CENTER_COORD = 30000000;
 export const MAX_ALLOWED_BUILDERS = 64;
+
+export const SP_DIMENSION_ENUM = Object.freeze([
+  "overworld",
+  "nether",
+  "the_end",
+]);
+
+export const SP_HELP_TOPICS = Object.freeze([
+  "gui",
+  "rtp",
+  "spawn",
+  "unstuck",
+  "status",
+  "toggle",
+  "set",
+  "center",
+  "allow",
+]);
 
 export const SP_TOGGLE_TARGETS = Object.freeze([
   "overworld",

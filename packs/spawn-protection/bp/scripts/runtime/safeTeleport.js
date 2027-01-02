@@ -16,10 +16,11 @@ import {
   NETHER_UNSTUCK_PRIORITY_Y_RADIUS,
   OVERWORLD_ID,
   computeEffectiveRtpBounds,
+  computeSingleChunkBounds,
   generateBoundedZoneSpiral,
   generateSpiralOffsets,
-  isTrustedSpawnY,
   resolveDimensionCenter,
+  resolveSafeFallbackSpawnY,
   sampleRtpCoordinate,
   scanNetherRescueColumns,
 } from "../core/zoneMath.js";
@@ -30,6 +31,70 @@ import {
 } from "./stateStore.js";
 
 const CHUNK_POLL_INTERVAL_TICKS = 4;
+const RTP_RETRY_YIELD_TICKS = 2;
+export const RTP_TICKING_AREA_PREFIX = "ishisp_rtp_";
+
+/**
+ * Builds a deterministic, Bedrock-safe ticking-area identifier for a player's RTP probe.
+ *
+ * @param {string} playerId
+ * @returns {string}
+ */
+export function buildRtpTickingAreaId(playerId) {
+  const safe = String(playerId ?? "p").replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 32);
+  return `${RTP_TICKING_AREA_PREFIX}${safe || "p"}`;
+}
+
+/**
+ * Safely removes a ticking area by identifier if `world.tickingAreaManager` is available.
+ *
+ * @param {string} areaId
+ */
+export function safeRemoveTickingArea(areaId) {
+  if (typeof areaId !== "string" || areaId.length === 0) {
+    return;
+  }
+  const manager = world.tickingAreaManager;
+  if (!manager || typeof manager.removeTickingArea !== "function") {
+    return;
+  }
+  try {
+    if (typeof manager.hasTickingArea === "function" && !manager.hasTickingArea(areaId)) {
+      return;
+    }
+    manager.removeTickingArea(areaId);
+  } catch {
+    // Ignore already-removed or transient ticking-area errors
+  }
+}
+
+/**
+ * Removes any orphaned `ishisp_rtp_*` ticking areas left behind by a prior server crash.
+ * Called once on `worldLoad`.
+ *
+ * @returns {number} count of orphaned areas removed
+ */
+export function cleanupOrphanedRtpTickingAreas() {
+  const manager = world.tickingAreaManager;
+  if (!manager || typeof manager.getAllTickingAreas !== "function") {
+    return 0;
+  }
+  let removed = 0;
+  try {
+    const areas = manager.getAllTickingAreas();
+    for (let i = 0; i < areas.length; i++) {
+      const area = areas[i];
+      const id = typeof area === "string" ? area : area?.identifier;
+      if (typeof id === "string" && id.startsWith(RTP_TICKING_AREA_PREFIX)) {
+        safeRemoveTickingArea(id);
+        removed += 1;
+      }
+    }
+  } catch {
+    // Ignore transient ticking-area enumeration errors
+  }
+  return removed;
+}
 
 /**
  * Checks whether `(x, z)` in `dimension` is loaded and has a safe standing surface
@@ -473,10 +538,13 @@ export function safeReturnToOverworldSpawn(player, stateStore, config, options =
     const elapsed = system.currentTick - startTick;
     if (elapsed >= timeoutTicks) {
       // Timed out waiting for chunk load: never use 32767 sentinel; fall back safely
-      const fallbackY =
-        defaultSpawn && isTrustedSpawnY(defaultSpawn.y)
-          ? Math.min(Math.floor(defaultSpawn.y) + 1, safeHoldY)
-          : Math.min(100, safeHoldY);
+      let minHeight = -64;
+      try {
+        minHeight = overworld.heightRange.min;
+      } catch {
+        minHeight = -64;
+      }
+      const fallbackY = resolveSafeFallbackSpawnY(defaultSpawn, safeHoldY, minHeight);
       stateStore.setFallGrace(playerId, system.currentTick, fallGraceTicks * 2);
       finalizeLanding(cx, fallbackY, cz);
       return;
@@ -499,7 +567,71 @@ export function safeReturnToOverworldSpawn(player, stateStore, config, options =
 }
 
 /**
- * Executes chunk-safe two-stage `/sp:rtp` around Overworld spawn with zero `/tickingarea`.
+ * Awaits a single-chunk ticking area load with a strict tick timeout so a stalled
+ * engine promise can never hang a player's `/sp:rtp` transfer.
+ *
+ * @param {any} manager
+ * @param {string} areaId
+ * @param {import("@minecraft/server").Dimension} dimension
+ * @param {{ from: { x: number, y: number, z: number }, to: { x: number, y: number, z: number } }} bounds
+ * @param {number} timeoutTicks
+ * @returns {Promise<{ ok: boolean, timedOut?: boolean, error?: boolean }>}
+ */
+function createSingleChunkProbe(manager, areaId, dimension, bounds, timeoutTicks) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      try {
+        system.clearRun(timeoutHandle);
+      } catch {
+        // Ignore already-fired handle
+      }
+      resolve(result);
+    };
+
+    const timeoutHandle = system.runTimeout(() => {
+      finish({ ok: false, timedOut: true });
+    }, timeoutTicks);
+
+    let promise;
+    try {
+      promise = manager.createTickingArea(areaId, {
+        dimension,
+        from: bounds.from,
+        to: bounds.to,
+      });
+    } catch {
+      finish({ ok: false, error: true });
+      return;
+    }
+
+    Promise.resolve(promise).then(
+      () => {
+        if (settled) {
+          safeRemoveTickingArea(areaId);
+          return;
+        }
+        finish({ ok: true });
+      },
+      () => finish({ ok: false, error: true }),
+    );
+  });
+}
+
+/**
+ * Executes chunk-safe `/sp:rtp` around Overworld spawn.
+ *
+ * Primary path (`@minecraft/server` 2.12.0 `world.tickingAreaManager`):
+ * Probes ONE single 16x16 chunk at a time while the player remains safely inside spawn,
+ * eliminating the 81-441 chunk generation CPU spike caused by sky-hold player teleports.
+ * Teleports the player ONCE directly onto verified safe ground and removes the temporary
+ * ticking area unconditionally in `finally` (including on disconnect or timeout).
+ *
+ * Falls back gracefully to two-stage sky-hold only if `world.tickingAreaManager` is absent.
  *
  * @param {import("@minecraft/server").Player} player
  * @param {import("./stateStore.js").SpawnProtectionStateStore} stateStore
@@ -514,6 +646,24 @@ export function startRtpTransfer(player, stateStore, config) {
   try {
     overworld = world.getDimension(OVERWORLD_ID);
   } catch {
+    return;
+  }
+
+  const manager = world.tickingAreaManager;
+  const hasTickingAreaManager =
+    Boolean(manager) &&
+    typeof manager.createTickingArea === "function" &&
+    typeof manager.removeTickingArea === "function";
+
+  // Global single-probe mutex: avoid concurrent chunk-generation probes or ticking-area exhaustion
+  if (hasTickingAreaManager && stateStore.activeRtpTickingAreas.size > 0) {
+    try {
+      player.sendMessage(
+        `${PREFIX_SHORT} \u00a7eServer RTP is busy probing another spot. Please try again in a moment.`,
+      );
+    } catch {
+      // Ignore transient message error
+    }
     return;
   }
 
@@ -540,7 +690,144 @@ export function startRtpTransfer(player, stateStore, config) {
     // Ignore transient message error
   }
 
-  const runAttempt = (attempt) => {
+  const finalizeRtpLanding = (res) => {
+    try {
+      player.teleport(
+        { x: res.x + 0.5, y: res.y, z: res.z + 0.5 },
+        { dimension: overworld, keepVelocity: false },
+      );
+    } catch {
+      return false;
+    }
+
+    const landTick = system.currentTick;
+    stateStore.setPendingFlags(player, { rtp: false, spawn: false });
+    stateStore.setFallGrace(playerId, landTick, fallGraceTicks);
+
+    // Sync zone & HUD state cleanly so no duplicate crossing actionbar fires
+    const zoneInfo = evaluateWorldPosition(OVERWORLD_ID, { x: res.x + 0.5, z: res.z + 0.5 }, config);
+    stateStore.setZoneState(playerId, OVERWORLD_ID, zoneInfo.inside);
+    stateStore.hudState.set(playerId, {
+      phase: zoneInfo.inside ? "enter" : "exit",
+      enterUntilTick: 0,
+      lastDistance: null,
+      lastSentTick: landTick,
+    });
+    reconcilePlayerAdventureMode(player, stateStore, config, { insideZone: zoneInfo.inside });
+    stateStore.syncPlayerZone(player, OVERWORLD_ID, zoneInfo, landTick);
+
+    stateStore.setCooldownSeconds(
+      stateStore.rtpCooldownUntilTick,
+      playerId,
+      landTick,
+      rtpCfg.cooldownSeconds ?? 300,
+    );
+
+    try {
+      player.sendMessage(
+        `${PREFIX_SHORT} \u00a7aTeleported to \u00a7eX: ${res.x}, Y: ${res.y}, Z: ${res.z}\u00a77. \u00a76Wilderness \u00a78| \u00a77Building Enabled`,
+      );
+    } catch {
+      // Ignore transient message error
+    }
+    try {
+      player.playSound("mob.endermen.portal", { volume: 0.55, pitch: 1.0 });
+    } catch {
+      // Ignore transient sound error
+    }
+    return true;
+  };
+
+  if (hasTickingAreaManager) {
+    const areaId = buildRtpTickingAreaId(playerId);
+
+    const runSingleChunkAttempt = (attempt) => {
+      if (!player.isValid || !stateStore.isActiveTransferToken(playerId, token)) {
+        stateStore.activeRtpTickingAreas.delete(playerId);
+        safeRemoveTickingArea(areaId);
+        return;
+      }
+
+      if (attempt > maxAttempts) {
+        const retrySecs = rtpCfg.retryCooldownSeconds ?? 5;
+        stateStore.activeRtpTickingAreas.delete(playerId);
+        safeRemoveTickingArea(areaId);
+        stateStore.setPendingFlags(player, { rtp: false, spawn: false });
+        stateStore.setCooldownSeconds(
+          stateStore.rtpCooldownUntilTick,
+          playerId,
+          system.currentTick,
+          retrySecs,
+        );
+        try {
+          player.sendMessage(
+            `${PREFIX_SHORT} \u00a7eNo safe landing spot found after \u00a76${maxAttempts}\u00a7e attempts \u00a77(retry in \u00a7e${retrySecs}s\u00a77).`,
+          );
+        } catch {
+          // Ignore transient message error
+        }
+        return;
+      }
+
+      const candidate = sampleRtpCoordinate(center, effectiveMinRadius, effectiveMaxRadius);
+      const tx = candidate.x;
+      const tz = candidate.z;
+      const bounds = computeSingleChunkBounds(tx, tz);
+
+      safeRemoveTickingArea(areaId);
+
+      // Verify ticking-area capacity before allocating so we never exhaust world slots or waste cooldown
+      if (typeof manager.hasCapacity === "function") {
+        let hasCap = false;
+        try {
+          hasCap = Boolean(
+            manager.hasCapacity({ dimension: overworld, from: bounds.from, to: bounds.to }),
+          );
+        } catch {
+          hasCap = false;
+        }
+        if (!hasCap) {
+          stateStore.activeRtpTickingAreas.delete(playerId);
+          stateStore.setPendingFlags(player, { rtp: false, spawn: false });
+          try {
+            player.sendMessage(
+              `${PREFIX_SHORT} \u00a7eServer RTP is temporarily at ticking-area capacity. Please try again shortly.`,
+            );
+          } catch {
+            // Ignore transient message error
+          }
+          return;
+        }
+      }
+
+      stateStore.activeRtpTickingAreas.set(playerId, areaId);
+
+      createSingleChunkProbe(manager, areaId, overworld, bounds, timeoutTicks).then((probe) => {
+        try {
+          if (!player.isValid || !stateStore.isActiveTransferToken(playerId, token)) {
+            return;
+          }
+          if (probe.ok) {
+            const res = resolveSafeSurface(overworld, tx, tz);
+            if (res.status === "safe" && finalizeRtpLanding(res)) {
+              return;
+            }
+          }
+          // Yield a couple ticks before probing the next single chunk so work stays spread out
+          system.runTimeout(() => runSingleChunkAttempt(attempt + 1), RTP_RETRY_YIELD_TICKS);
+        } finally {
+          stateStore.activeRtpTickingAreas.delete(playerId);
+          safeRemoveTickingArea(areaId);
+        }
+      });
+    };
+
+    runSingleChunkAttempt(1);
+    return;
+  }
+
+  // Fallback path when `world.tickingAreaManager` is unavailable
+  const runSkyHoldAttempt = (attempt) => {
     if (!player.isValid || !stateStore.isActiveTransferToken(playerId, token)) {
       return;
     }
@@ -569,7 +856,7 @@ export function startRtpTransfer(player, stateStore, config) {
         { dimension: overworld, keepVelocity: false },
       );
     } catch {
-      runAttempt(attempt + 1);
+      runSkyHoldAttempt(attempt + 1);
       return;
     }
 
@@ -582,63 +869,21 @@ export function startRtpTransfer(player, stateStore, config) {
 
       const res = resolveSafeSurface(overworld, tx, tz);
       if (res.status === "safe") {
-        try {
-          player.teleport(
-            { x: res.x + 0.5, y: res.y, z: res.z + 0.5 },
-            { dimension: overworld, keepVelocity: false },
-          );
-        } catch {
-          runAttempt(attempt + 1);
-          return;
-        }
-
-        const landTick = system.currentTick;
-        stateStore.setPendingFlags(player, { rtp: false, spawn: false });
-        stateStore.setFallGrace(playerId, landTick, fallGraceTicks);
-
-        // Sync zone & HUD state cleanly so no duplicate crossing actionbar fires
-        const zoneInfo = evaluateWorldPosition(OVERWORLD_ID, { x: res.x + 0.5, z: res.z + 0.5 }, config);
-        stateStore.setZoneState(playerId, OVERWORLD_ID, zoneInfo.inside);
-        stateStore.hudState.set(playerId, {
-          phase: zoneInfo.inside ? "enter" : "exit",
-          enterUntilTick: 0,
-          lastDistance: null,
-          lastSentTick: landTick,
-        });
-        reconcilePlayerAdventureMode(player, stateStore, config, { insideZone: zoneInfo.inside });
-        stateStore.syncPlayerZone(player, OVERWORLD_ID, zoneInfo, landTick);
-
-        stateStore.setCooldownSeconds(
-          stateStore.rtpCooldownUntilTick,
-          playerId,
-          landTick,
-          rtpCfg.cooldownSeconds ?? 300,
-        );
-
-        try {
-          player.sendMessage(
-            `${PREFIX_SHORT} \u00a7aTeleported to \u00a7eX: ${res.x}, Y: ${res.y}, Z: ${res.z}\u00a77. \u00a76Wilderness \u00a78| \u00a77Building Enabled`,
-          );
-        } catch {
-          // Ignore transient message error
-        }
-        try {
-          player.playSound("mob.endermen.portal", { volume: 0.55, pitch: 1.0 });
-        } catch {
-          // Ignore transient sound error
+        if (!finalizeRtpLanding(res)) {
+          runSkyHoldAttempt(attempt + 1);
         }
         return;
       }
 
       if (res.status === "unsafe") {
-        runAttempt(attempt + 1);
+        runSkyHoldAttempt(attempt + 1);
         return;
       }
 
       // Still unloaded: check timeout or re-pin at safeHoldY
       const elapsed = system.currentTick - attemptStartTick;
       if (elapsed >= timeoutTicks) {
-        runAttempt(attempt + 1);
+        runSkyHoldAttempt(attempt + 1);
         return;
       }
 
@@ -657,5 +902,5 @@ export function startRtpTransfer(player, stateStore, config) {
     system.runTimeout(pollAttempt, CHUNK_POLL_INTERVAL_TICKS);
   };
 
-  runAttempt(1);
+  runSkyHoldAttempt(1);
 }

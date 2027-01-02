@@ -65,6 +65,57 @@ export function isTrustedSpawnY(y) {
 }
 
 /**
+ * Resolves a safe fallback landing Y coordinate from an optional world defaultSpawn
+ * location while strictly rejecting Bedrock's `Y = 32767` uninitialized sentinel and
+ * clamping within `[minHeight + 2, safeHoldY]`.
+ *
+ * @param {{ y?: unknown } | null | undefined} defaultSpawn
+ * @param {number} [safeHoldY=318]
+ * @param {number} [minHeight=-64]
+ * @param {number} [defaultFallbackY=100]
+ * @returns {number}
+ */
+export function resolveSafeFallbackSpawnY(
+  defaultSpawn,
+  safeHoldY = 318,
+  minHeight = OVERWORLD_VALID_SPAWN_Y_MIN,
+  defaultFallbackY = 100,
+) {
+  const ceiling = Number.isFinite(safeHoldY) ? Math.floor(safeHoldY) : 318;
+  const floor = Number.isFinite(minHeight) ? Math.floor(minHeight) + 2 : -62;
+  const safeFloor = Math.min(floor, ceiling);
+  if (defaultSpawn && isTrustedSpawnY(defaultSpawn.y)) {
+    const candidate = Math.floor(defaultSpawn.y) + 1;
+    return Math.max(safeFloor, Math.min(candidate, ceiling));
+  }
+  const fallback = Number.isFinite(defaultFallbackY) ? Math.floor(defaultFallbackY) : 100;
+  return Math.max(safeFloor, Math.min(fallback, ceiling));
+}
+
+/**
+ * Computes exact 1-chunk (16x16) block bounds `{ from, to }` containing `(x, z)`
+ * for single-chunk `world.tickingAreaManager.createTickingArea(...)` probing.
+ *
+ * @param {number} x
+ * @param {number} z
+ * @returns {{ from: { x: number, y: number, z: number }, to: { x: number, y: number, z: number }, chunkX: number, chunkZ: number }}
+ */
+export function computeSingleChunkBounds(x, z) {
+  const bx = Math.floor(Number(x) || 0);
+  const bz = Math.floor(Number(z) || 0);
+  const chunkX = Math.floor(bx / 16);
+  const chunkZ = Math.floor(bz / 16);
+  const minX = chunkX * 16;
+  const minZ = chunkZ * 16;
+  return {
+    from: { x: minX, y: 0, z: minZ },
+    to: { x: minX + 15, y: 0, z: minZ + 15 },
+    chunkX,
+    chunkZ,
+  };
+}
+
+/**
  * Returns the dimension config object if configured, or null.
  *
  * @param {string} dimensionId

@@ -1,2 +1,2 @@
-pack.name=Spawn Protection BP v1.2.0
-pack.description=Stable Script API, no-cheats Spawn Protection with per-dimension safe zones, Adventure enforcement, anti-grief, hostile mob removal, rolling spawn buffs, visual borders, /sp:unstuck, /sp:spawn, and chunk-safe /sp:rtp.
+pack.name=Spawn Protection BP v1.3.0
+pack.description=Stable Script API 2.12.0 no-cheats Spawn Protection with per-dimension safe zones, 26.70 anti-grief, Adventure enforcement, hostile mob removal, rolling spawn buffs, visual borders, icon-backed /sp:gui, /sp:help, /sp:unstuck, /sp:spawn, and single-chunk /sp:rtp.

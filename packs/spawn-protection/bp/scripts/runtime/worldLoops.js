@@ -28,7 +28,7 @@ import {
   clusterPlayersZeroMiss,
   computeBorderParticlePoints,
 } from "../core/zoneMath.js";
-import { safeReturnToOverworldSpawn } from "./safeTeleport.js";
+import { safeRemoveTickingArea, safeReturnToOverworldSpawn } from "./safeTeleport.js";
 import {
   PROP_RTP_PENDING,
   PROP_SPAWN_PENDING,
@@ -39,6 +39,11 @@ import {
 } from "./stateStore.js";
 
 const PLAYER_TICK_INTERVAL = 5;
+
+const EXTRA_HOSTILE_ENTITY_IDS = new Set([
+  "minecraft:sulfur_cube",
+  "minecraft:sulfur_cube_archetype_cold",
+]);
 
 /**
  * Returns true if `entity` is a hostile mob eligible for silent removal inside spawn.
@@ -57,7 +62,10 @@ export function isRemovableHostileMob(entity, preserveNamedMobs) {
   }
   try {
     const tf = entity.getComponent("minecraft:type_family");
-    if (!tf || typeof tf.hasTypeFamily !== "function" || !tf.hasTypeFamily("monster")) {
+    const isMonster =
+      (tf && typeof tf.hasTypeFamily === "function" && tf.hasTypeFamily("monster") === true) ||
+      EXTRA_HOSTILE_ENTITY_IDS.has(entity.typeId);
+    if (!isMonster) {
       return false;
     }
     if (entity.getComponent("minecraft:tameable")?.isTamed === true) {
@@ -226,6 +234,10 @@ function scheduleJoinGuide(player, stateStore, config) {
       return;
     }
     try {
+      const liveCfg = stateStore?.config ?? config;
+      if (!evaluateWorldPosition(player.dimension.id, player.location, liveCfg).inside) {
+        return;
+      }
       player.sendMessage(formatJoinGuidePart1(overworldRadius));
     } catch {
       // Ignore transient chat errors
@@ -238,6 +250,10 @@ function scheduleJoinGuide(player, stateStore, config) {
       return;
     }
     try {
+      const liveCfg = stateStore?.config ?? config;
+      if (!evaluateWorldPosition(player.dimension.id, player.location, liveCfg).inside) {
+        return;
+      }
       player.sendMessage(formatJoinGuidePart2());
     } catch {
       // Ignore transient chat errors
@@ -572,6 +588,7 @@ export function registerWorldLoops(stateStore, config) {
   }
 
   stateStore.onConfigChanged = reconcileAllOnlinePlayers;
+  stateStore.onRemoveTickingArea = safeRemoveTickingArea;
 
   stateStore.onPlayerZoneSync = (player, _dimId, zone, nowTick) => {
     if (!player || !player.isValid) {
@@ -613,8 +630,9 @@ export function registerWorldLoops(stateStore, config) {
     }
   });
 
-  // 2. Player spawn: staggered join onboarding on `initialSpawn`, disconnect recovery first,
-  //    then Adventure Mode reconciliation, immediate buffs, and Phase 1 hotbar HUD if inside spawn.
+  // 2. Player spawn: disconnect recovery first, then Adventure Mode reconciliation,
+  //    immediate buffs, Phase 1 hotbar HUD, and staggered join onboarding strictly
+  //    when `initialSpawn === true` AND inside a protected zone (`SessionWelcomeTracker`).
   world.afterEvents.playerSpawn.subscribe((event) => {
     try {
       const player = event.player;
@@ -624,10 +642,6 @@ export function registerWorldLoops(stateStore, config) {
 
       const liveConfig = getConfig();
       ensureActiveLoopsRunning();
-
-      if (event.initialSpawn === true) {
-        scheduleJoinGuide(player, stateStore, liveConfig);
-      }
 
       const rtpPending = readPlayerBoolProperty(player, PROP_RTP_PENDING);
       const spawnPending = readPlayerBoolProperty(player, PROP_SPAWN_PENDING);
@@ -653,6 +667,12 @@ export function registerWorldLoops(stateStore, config) {
 
       const nowTick = system.currentTick;
       if (zone.inside) {
+        if (
+          event.initialSpawn === true &&
+          stateStore.sessionWelcome.tryConsumeWelcome(player.id, zone.inside)
+        ) {
+          scheduleJoinGuide(player, stateStore, liveConfig);
+        }
         stateStore.activeZonePlayerIds.add(player.id);
         trackPlayerEnterSpawn(player, nowTick);
         updatePlayerActionbar(player, stateStore, liveConfig, {

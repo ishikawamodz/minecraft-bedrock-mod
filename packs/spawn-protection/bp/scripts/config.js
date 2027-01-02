@@ -5,8 +5,10 @@
  * hotbar HUD, staggered join guide, visual border grid, cooldowns, and RTP bounds.
  *
  * All distances use square Chebyshev distance: max(|x - cx|, |z - cz|) <= radius.
- * Stable @minecraft/server >= 2.6.0 only; no experimental toggles or cheats required.
+ * Stable @minecraft/server >= 2.12.0 + @minecraft/server-ui 2.0.0; no experimental toggles or cheats required.
  */
+
+export const PACK_VERSION = "1.3.0";
 
 export const CONFIG = Object.freeze({
   /**

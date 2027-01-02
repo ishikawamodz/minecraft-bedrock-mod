@@ -160,13 +160,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("spawn-protection").bp, {
       uuid: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
-      version: [1, 2, 0],
-      versionString: "1.2.0",
+      version: [1, 3, 0],
+      versionString: "1.3.0",
     });
     assert.deepEqual(bySlug.get("spawn-protection").rp, {
       uuid: "8c2ac0b2-aaff-4967-be8f-90746662df37",
-      version: [1, 2, 0],
-      versionString: "1.2.0",
+      version: [1, 3, 0],
+      versionString: "1.3.0",
     });
 
     assert.deepEqual(bySlug.get("torch-offhand").bp, {
@@ -198,7 +198,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "heartbar-v0.6.9.mcaddon",
       "java-saturation-v1.1.5.mcaddon",
       "no-grief-creeper-v1.1.2.mcpack",
-      "spawn-protection-v1.2.0.mcaddon",
+      "spawn-protection-v1.3.0.mcaddon",
       "torch-offhand-v1.2.3.mcpack",
       "world-border-v1.0.5.mcaddon",
     ]);
@@ -318,7 +318,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldBehaviorPacks[7], {
       pack_id: "81ad2f86-e04e-4c50-8e14-399d48144ab9",
-      version: [1, 2, 0],
+      version: [1, 3, 0],
     });
     assert.deepEqual(worldBehaviorPacks[9], {
       pack_id: "b763cce8-20c6-4ae7-a0be-da2a3edd3c1c",
@@ -343,7 +343,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     );
     assert.deepEqual(worldResourcePacks[5], {
       pack_id: "8c2ac0b2-aaff-4967-be8f-90746662df37",
-      version: [1, 2, 0],
+      version: [1, 3, 0],
     });
     assert.deepEqual(worldResourcePacks[6], {
       pack_id: "bc81ce71-74d9-44a0-8d53-f9fd080c35ba",

@@ -58,7 +58,8 @@ function inspectEntityFamilies(entity) {
         tf.hasTypeFamily("wandering_trader") === true ||
         tf.hasTypeFamily("animal") === true ||
         tf.hasTypeFamily("passive") === true ||
-        tf.hasTypeFamily("fish") === true);
+        tf.hasTypeFamily("fish") === true ||
+        tf.hasTypeFamily("golem") === true);
     return { isMonster, isPassiveFamily };
   } catch {
     return { isMonster: false, isPassiveFamily: false };
@@ -373,7 +374,9 @@ export function registerProtectionHandlers(stateStore, config) {
         }
       }
 
-      // Protect villagers, passive mobs, tamed pets, armor stands, and paintings inside spawn
+      // Protect villagers, passive mobs, tamed pets, copper golems, armor stands, paintings,
+      // and leash knots inside spawn against ALL non-exempt damage (including dispenser arrows,
+      // fire, lava, lightning, anvils, dripstone, stray mobs, potions, and explosions).
       if (!(hurtEntity instanceof Player) && !isUnstoppableCause) {
         const targetZone = evaluateWorldPosition(
           hurtEntity.dimension.id,
@@ -391,11 +394,8 @@ export function registerProtectionHandlers(stateStore, config) {
             );
             return;
           }
-          if (
-            !(attacker instanceof Player) &&
-            (cause === EntityDamageCause.blockExplosion ||
-              cause === EntityDamageCause.entityExplosion)
-          ) {
+          const attackerIsExemptPlayer = attacker instanceof Player && isPlayerExempt(attacker, stateStore);
+          if (!attackerIsExemptPlayer) {
             event.cancel = true;
           }
         }
@@ -405,14 +405,18 @@ export function registerProtectionHandlers(stateStore, config) {
     }
   });
 
-  // 7. Debuff protection on players inside enabled protected zones.
+  // 7. Debuff protection on players AND protected entities inside enabled protected zones.
   world.beforeEvents.effectAdd.subscribe((event) => {
     try {
       const entity = event.entity;
-      if (!(entity instanceof Player) || !entity.isValid) {
+      if (!entity || !entity.isValid) {
         return;
       }
       if (!isNegativeEffect(event.effectType)) {
+        return;
+      }
+      const isProtected = entity instanceof Player || isProtectedTargetEntity(entity);
+      if (!isProtected) {
         return;
       }
       const liveConfig = getConfig();
@@ -422,6 +426,103 @@ export function registerProtectionHandlers(stateStore, config) {
       }
     } catch {
       // Never throw out of a beforeEvent handler
+    }
+  });
+
+  // 8. Prevent untrusted Allay item pickup inside enabled protected zones (26.70).
+  world.beforeEvents?.entityItemPickup?.subscribe((event) => {
+    try {
+      const entity = event.entity;
+      if (!entity || !entity.isValid || entity.typeId !== "minecraft:allay") {
+        return;
+      }
+      const liveConfig = getConfig();
+      const zone = evaluateWorldPosition(entity.dimension.id, entity.location, liveConfig);
+      if (zone.inside) {
+        event.cancel = true;
+      }
+    } catch {
+      // Never throw out of a beforeEvent handler
+    }
+  });
+
+  // 9. Cross-border piston / flying-machine guard (26.70 `world.afterEvents.pistonActivate`):
+  //    Neutralizes any piston outside spawn within 1 block of the border or pushing/pulling
+  //    attached blocks into or within 1 block of a protected zone.
+  world.afterEvents?.pistonActivate?.subscribe((event) => {
+    try {
+      const block = event.block;
+      const piston = event.piston;
+      if (!block || !piston) {
+        return;
+      }
+      const liveConfig = getConfig();
+      const dimId = block.dimension.id;
+      const pistonZone = evaluateWorldPosition(dimId, block.location, liveConfig);
+      if (!pistonZone.enabled || pistonZone.inside) {
+        return;
+      }
+      let breachesZone = pistonZone.distanceToEdge <= 1;
+      if (!breachesZone) {
+        let attached = [];
+        try {
+          if (typeof piston.getAttachedBlocksLocations === "function") {
+            attached = piston.getAttachedBlocksLocations();
+          }
+        } catch {
+          attached = [];
+        }
+        for (let i = 0; i < attached.length; i++) {
+          const attachedZone = evaluateWorldPosition(dimId, attached[i], liveConfig);
+          if (attachedZone.inside || attachedZone.distanceToEdge <= 1) {
+            breachesZone = true;
+            break;
+          }
+        }
+      }
+      if (breachesZone) {
+        system.run(() => {
+          try {
+            if (!block.isValid) {
+              return;
+            }
+            block.setType("minecraft:air");
+          } catch {
+            // Ignore transient chunk/block errors
+          }
+        });
+      }
+    } catch {
+      // Isolate transient piston event errors
+    }
+  });
+
+  // 9. Defense-in-depth `world.afterEvents.playerPlaceBlock` safety net for any offhand or
+  //    special-item placement that somehow bypasses `beforeEvents.playerInteractWithBlock`.
+  world.afterEvents?.playerPlaceBlock?.subscribe((event) => {
+    try {
+      const player = event.player;
+      const block = event.block;
+      if (!player || !block || isPlayerExempt(player, stateStore)) {
+        return;
+      }
+      const liveConfig = getConfig();
+      const zone = evaluateWorldPosition(block.dimension.id, block.location, liveConfig);
+      if (zone.inside) {
+        try {
+          block.setType("minecraft:air");
+        } catch {
+          // Ignore transient block revert error
+        }
+        deferDenyFeedback(
+          player,
+          stateStore,
+          liveConfig,
+          `${PREFIX_SHORT} \u00a7cBuilding and protected interactions are disabled inside spawn.`,
+        );
+      }
+    } catch {
+      // Isolate transient placement safety-net errors
     }
   });
 }

@@ -8,6 +8,7 @@
 import { system, world } from "@minecraft/server";
 import { registerSpawnProtectionCommands } from "./runtime/commands.js";
 import { registerProtectionHandlers } from "./runtime/protectionHandlers.js";
+import { cleanupOrphanedRtpTickingAreas } from "./runtime/safeTeleport.js";
 import { SpawnProtectionStateStore } from "./runtime/stateStore.js";
 import { registerWorldLoops } from "./runtime/worldLoops.js";
 
@@ -24,6 +25,7 @@ world.afterEvents.worldLoad.subscribe(() => {
   }
   started = true;
   stateStore.loadFromWorld();
+  cleanupOrphanedRtpTickingAreas();
   registerProtectionHandlers(stateStore, stateStore.config);
   registerWorldLoops(stateStore, stateStore.config);
 });

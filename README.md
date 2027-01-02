@@ -57,7 +57,7 @@ Stack the generated overlay **above** the third-party Resource Pack (and above G
 
 ## Releases & Downloads
 
-- **Downloading (1 versioned file per pack + standalone `gallium-visuals` Global Resources):** Grab the latest archives and `SHA256SUMS.txt` from the repository's **GitHub Releases** page (12 versioned archives: `anti-exploit-v1.1.0.mcpack`, `durability-viewer-v1.0.12.mcaddon`, `essentials-v1.2.0.mcpack`, `fast-loading-screen-v1.0.2.mcpack`, `gallium-v1.2.1.mcaddon`, `gallium-visuals-v1.2.1.mcpack`, `heartbar-v0.6.9.mcaddon`, `java-saturation-v1.1.5.mcaddon`, `no-grief-creeper-v1.1.2.mcpack`, `spawn-protection-v1.2.0.mcaddon`, `torch-offhand-v1.2.3.mcpack`, `world-border-v1.0.5.mcaddon`, plus copy-paste BDS `1.26.70.3` `world_behavior_packs.json` and `world_resource_packs.json` snippets). Verify downloads locally with:
+- **Downloading (1 versioned file per pack + standalone `gallium-visuals` Global Resources):** Grab the latest archives and `SHA256SUMS.txt` from the repository's **GitHub Releases** page (12 versioned archives: `anti-exploit-v1.1.0.mcpack`, `durability-viewer-v1.0.12.mcaddon`, `essentials-v1.2.0.mcpack`, `fast-loading-screen-v1.0.2.mcpack`, `gallium-v1.2.1.mcaddon`, `gallium-visuals-v1.2.1.mcpack`, `heartbar-v0.6.9.mcaddon`, `java-saturation-v1.1.5.mcaddon`, `no-grief-creeper-v1.1.2.mcpack`, `spawn-protection-v1.3.0.mcaddon`, `torch-offhand-v1.2.3.mcpack`, `world-border-v1.0.5.mcaddon`, plus copy-paste BDS `1.26.70.3` `world_behavior_packs.json` and `world_resource_packs.json` snippets). Verify downloads locally with:
   ```bash
   sha256sum -c SHA256SUMS.txt
   ```
@@ -67,7 +67,7 @@ Stack the generated overlay **above** the third-party Resource Pack (and above G
 ## Installing Packs on BDS `1.26.70.3`
 
 1. Run `npm run verify` (or `npm run package`) to generate all **12** versioned archives in `dist/`:
-   - Paired add-ons (`.mcaddon` with versioned `<pack>_bp-vX.Y.Z/` & `<pack>_rp-vX.Y.Z/` inner folders and mutual `BP <-> RP` auto-enable): `durability-viewer-v1.0.12.mcaddon`, `gallium-v1.2.1.mcaddon`, `heartbar-v0.6.9.mcaddon`, `java-saturation-v1.1.5.mcaddon`, `spawn-protection-v1.2.0.mcaddon`, `world-border-v1.0.5.mcaddon`.
+   - Paired add-ons (`.mcaddon` with versioned `<pack>_bp-vX.Y.Z/` & `<pack>_rp-vX.Y.Z/` inner folders and mutual `BP <-> RP` auto-enable): `durability-viewer-v1.0.12.mcaddon`, `gallium-v1.2.1.mcaddon`, `heartbar-v0.6.9.mcaddon`, `java-saturation-v1.1.5.mcaddon`, `spawn-protection-v1.3.0.mcaddon`, `world-border-v1.0.5.mcaddon`.
    - Standalone behavior/resource packs (`.mcpack` with `manifest.json` at ZIP root): `anti-exploit-v1.1.0.mcpack`, `essentials-v1.2.0.mcpack`, `fast-loading-screen-v1.0.2.mcpack`, `gallium-visuals-v1.2.1.mcpack` *(Global Resources only — do not stack with `gallium-v1.2.1.mcaddon` on BDS)*, `no-grief-creeper-v1.1.2.mcpack`, `torch-offhand-v1.2.3.mcpack`.
 2. For Bedrock client / Realms, import any desired `dist/*-v*.mcaddon` or `dist/*-v*.mcpack` directly (1 file per pack).
 3. For BDS `1.26.70.3`, extract the versioned `<pack>_bp-vX.Y.Z/` folders into `<BDS_ROOT>/behavior_packs/` and `<pack>_rp-vX.Y.Z/` folders into `<BDS_ROOT>/resource_packs/` (remove older versioned folders before extracting updates so BDS does not see duplicate UUIDs), then register the desired Header UUIDs and versions in your world's `world_behavior_packs.json` and `world_resource_packs.json`:
@@ -79,7 +79,7 @@ Stack the generated overlay **above** the third-party Resource Pack (and above G
    - **HeartBar (BP `0.6.9` / RP `0.6.9`):** BP `983ebe03-b935-4911-ad9d-ca1b8222ea68` `[0, 6, 9]` | RP `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` `[0, 6, 9]`
    - **Java Saturation (BP `1.1.5` / RP `1.1.5`):** BP `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` `[1, 1, 5]` | RP `b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603` `[1, 1, 5]`
    - **No Grief Creeper (`1.1.2`):** BP `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` `[1, 1, 2]`
-   - **Spawn Protection (BP `1.2.0` / RP `1.2.0`):** BP `81ad2f86-e04e-4c50-8e14-399d48144ab9` `[1, 2, 0]` | RP `8c2ac0b2-aaff-4967-be8f-90746662df37` `[1, 2, 0]`
+   - **Spawn Protection (BP `1.3.0` / RP `1.3.0`):** BP `81ad2f86-e04e-4c50-8e14-399d48144ab9` `[1, 3, 0]` | RP `8c2ac0b2-aaff-4967-be8f-90746662df37` `[1, 3, 0]`
    - **Torch Offhand (`1.2.3`):** BP `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` `[1, 2, 3]`
    - **World Border (BP `1.0.5` / RP `1.0.5`):** BP `b763cce8-20c6-4ae7-a0be-da2a3edd3c1c` `[1, 0, 5]` | RP `bc81ce71-74d9-44a0-8d53-f9fd080c35ba` `[1, 0, 5]`
 4. Ensure no experimental toggles are enabled — all 11 first-party packs use stable Script APIs only and work cleanly alongside one another (including Vibrant Visuals PBR).
