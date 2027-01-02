@@ -283,4 +283,77 @@ describe("HeartBar billboardController runtime — clustered scans, demand-drive
     assert.equal(rayCount, 0, "out-of-range padded-ring mob must be rejected before LOS raycasts");
     assert.equal(mockState.activeIntervals.size, 1, "1-tick tickSync loop must stay asleep");
   });
+
+  it("playerController keeps 2-tick poll asleep with 0 players, wakes on playerSpawn, and sleeps cleanly on disconnect soak", async () => {
+    const { createPlayerController } = await import(
+      "../../packs/heartbar/bp/scripts/runtime/playerController.js"
+    );
+
+    let nextId = 1;
+    const intervals = new Map();
+    const events = {
+      playerSpawn: [],
+      playerLeave: [],
+      entityHealthChanged: [],
+      playerGameModeChange: [],
+      effectAdd: [],
+      entityDie: [],
+    };
+    const sig = (k) => ({
+      subscribe(fn) {
+        events[k].push(fn);
+        return fn;
+      },
+    });
+    let players = [];
+    const systemApi = {
+      runInterval(fn, ticks) {
+        const id = nextId++;
+        intervals.set(id, { fn, ticks });
+        return id;
+      },
+      clearRun(id) {
+        intervals.delete(id);
+      },
+    };
+    const worldApi = {
+      getAllPlayers: () => players,
+      afterEvents: {
+        playerSpawn: sig("playerSpawn"),
+        playerLeave: sig("playerLeave"),
+        entityHealthChanged: sig("entityHealthChanged"),
+        playerGameModeChange: sig("playerGameModeChange"),
+        effectAdd: sig("effectAdd"),
+        entityDie: sig("entityDie"),
+      },
+    };
+
+    const ctrl = createPlayerController({ systemApi, worldApi });
+    ctrl.start();
+    assert.equal(ctrl.isPollRunning(), false, "playerController 2-tick poll must stay asleep at 0 players");
+    assert.equal(intervals.size, 0);
+
+    for (let cycle = 0; cycle < 5; cycle++) {
+      const p = {
+        id: `hb_p_${cycle}`,
+        name: `Player${cycle}`,
+        nameTag: `Player${cycle}`,
+        isValid: true,
+        isSneaking: false,
+        getGameMode: () => "Survival",
+        getEffect: () => undefined,
+        getComponent: (k) => (k === "minecraft:health" ? { currentValue: 20, effectiveMax: 20 } : undefined),
+      };
+      players = [p];
+      events.playerSpawn[0]({ player: p });
+      assert.equal(ctrl.isPollRunning(), true, "playerController must wake on playerSpawn");
+      assert.equal(intervals.size, 1);
+
+      players = [];
+      events.playerLeave[0]({ playerId: p.id });
+      assert.equal(ctrl.isPollRunning(), false, "playerController must sleep when last player leaves");
+      assert.equal(ctrl.playerState.size, 0, "playerState must be empty when 0 players remain");
+      assert.equal(intervals.size, 0);
+    }
+  });
 });

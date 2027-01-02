@@ -270,6 +270,9 @@ const TRANSPARENT_LOS_EXACT = new Set([
   "fence_gate",
   "wall",
   "ice",
+  "brittle_ice",
+  "icicle",
+  "ice_crystal",
   "barrier",
   "copper_grate",
   "spawner",
@@ -285,6 +288,22 @@ const TRANSPARENT_LOS_EXACT = new Set([
   "trapdoor",
   "door",
 ]);
+
+export const MIN_LOS_RAY_DISTANCE = 1;
+export const MAX_LOS_RAY_DISTANCE = 128;
+
+/**
+ * Clamps `dimension.getBlockFromRay` `maxDistance` strictly to `[1, 128]` for Bedrock 26.70 safety.
+ *
+ * @param {number} maxDistance
+ * @returns {number}
+ */
+export function clampLosRayMaxDistance(maxDistance) {
+  if (!Number.isFinite(maxDistance)) {
+    return MIN_LOS_RAY_DISTANCE;
+  }
+  return Math.min(MAX_LOS_RAY_DISTANCE, Math.max(MIN_LOS_RAY_DISTANCE, maxDistance));
+}
 
 const TRANSPARENT_LOS_SUFFIXES = [
   "_glass",

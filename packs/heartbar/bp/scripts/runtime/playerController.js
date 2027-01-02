@@ -10,13 +10,47 @@ const RECONCILE_INTERVAL_TICKS = 40;
 
 /**
  * Creates the Player NameTag controller managing standing, crouching, invisibility,
- * and Spectator visibility using diff-only `player.nameTag` updates and low-overhead
- * state-diffed polling (zero redundant component/effect queries when standing idle).
+ * and Spectator visibility using diff-only `player.nameTag` updates and a demand-driven
+ * 2-tick poll loop that sleeps cleanly via `clearRun` when 0 players are online.
+ *
+ * @param {{ systemApi?: any, worldApi?: any }} [deps]
  */
-export function createPlayerController() {
+export function createPlayerController({ systemApi = system, worldApi = world } = {}) {
   let started = false;
+  /** @type {number | null} */
+  let pollIntervalId = null;
+  let pollTicks = 0;
   /** @type {Map<string, { lastSneaking: boolean, wasInvisible: boolean }>} */
   const playerState = new Map();
+
+  function stopPollLoopIfIdle() {
+    if (pollIntervalId !== null) {
+      try {
+        systemApi.clearRun(pollIntervalId);
+      } catch {
+        // Ignore already-cleared interval handles
+      }
+      pollIntervalId = null;
+    }
+  }
+
+  function ensurePollLoopRunning() {
+    if (pollIntervalId === null) {
+      pollIntervalId = systemApi.runInterval(() => {
+        pollTicks += CROUCH_POLL_INTERVAL_TICKS;
+        pollPlayersTick(pollTicks);
+      }, CROUCH_POLL_INTERVAL_TICKS);
+    }
+  }
+
+  function hasOnlinePlayers() {
+    try {
+      const players = worldApi.getAllPlayers();
+      return Array.isArray(players) && players.length > 0;
+    } catch {
+      return false;
+    }
+  }
 
   /**
    * Synchronizes a single player's nameTag with their current health and visibility state.
@@ -76,7 +110,7 @@ export function createPlayerController() {
   function syncAllPlayers() {
     let players;
     try {
-      players = world.getAllPlayers();
+      players = worldApi.getAllPlayers();
     } catch {
       return;
     }
@@ -100,7 +134,7 @@ export function createPlayerController() {
 
   /**
    * Consolidated 2-tick player poll with a single `world.getAllPlayers()` call,
-   * O(1) empty-server early-exit, 10-tick invisibility-expiry check (only when
+   * demand-driven 0-player sleep, 10-tick invisibility-expiry check (only when
    * any player is invisible), and 40-tick full reconciliation.
    *
    * @param {number} elapsedTicks
@@ -108,11 +142,15 @@ export function createPlayerController() {
   function pollPlayersTick(elapsedTicks) {
     let players;
     try {
-      players = world.getAllPlayers();
+      players = worldApi.getAllPlayers();
     } catch {
       return;
     }
     if (!players || players.length === 0) {
+      if (playerState.size > 0) {
+        playerState.clear();
+      }
+      stopPollLoopIfIdle();
       return;
     }
 
@@ -143,7 +181,8 @@ export function createPlayerController() {
   }
 
   /**
-   * Starts player event subscriptions and a single consolidated 2-tick poll interval.
+   * Starts player event subscriptions and wakes the consolidated 2-tick poll interval
+   * on demand whenever players are online.
    */
   function start() {
     if (started) {
@@ -152,50 +191,57 @@ export function createPlayerController() {
     started = true;
 
     syncAllPlayers();
+    if (hasOnlinePlayers()) {
+      ensurePollLoopRunning();
+    }
 
-    world.afterEvents.playerSpawn.subscribe((event) => {
+    worldApi.afterEvents.playerSpawn.subscribe((event) => {
       syncPlayer(event.player);
+      ensurePollLoopRunning();
     });
 
-    world.afterEvents.playerLeave.subscribe((event) => {
-      playerState.delete(event.playerId);
+    worldApi.afterEvents.playerLeave.subscribe((event) => {
+      if (event && typeof event.playerId === "string") {
+        playerState.delete(event.playerId);
+      }
+      if (!hasOnlinePlayers()) {
+        playerState.clear();
+        stopPollLoopIfIdle();
+      }
     });
 
-    world.afterEvents.entityHealthChanged.subscribe((event) => {
+    worldApi.afterEvents.entityHealthChanged.subscribe((event) => {
       const entity = event.entity;
       if (entity && entity.isValid && entity.typeId === "minecraft:player") {
         syncPlayer(entity, { currentHealth: event.newValue });
       }
     });
 
-    world.afterEvents.playerGameModeChange.subscribe((event) => {
+    worldApi.afterEvents.playerGameModeChange.subscribe((event) => {
       syncPlayer(event.player, { gameMode: event.toGameMode });
     });
 
-    world.afterEvents.effectAdd.subscribe((event) => {
+    worldApi.afterEvents.effectAdd.subscribe((event) => {
       const entity = event.entity;
       if (entity && entity.isValid && entity.typeId === "minecraft:player") {
         syncPlayer(entity);
       }
     });
 
-    world.afterEvents.entityDie.subscribe((event) => {
+    worldApi.afterEvents.entityDie.subscribe((event) => {
       const entity = event.deadEntity;
       if (entity && entity.isValid && entity.typeId === "minecraft:player") {
         syncPlayer(entity, { currentHealth: 0 });
       }
     });
-
-    let pollTicks = 0;
-    system.runInterval(() => {
-      pollTicks += CROUCH_POLL_INTERVAL_TICKS;
-      pollPlayersTick(pollTicks);
-    }, CROUCH_POLL_INTERVAL_TICKS);
   }
 
   return {
     start,
     syncPlayer,
     syncAllPlayers,
+    pollPlayersTick,
+    playerState,
+    isPollRunning: () => pollIntervalId !== null,
   };
 }

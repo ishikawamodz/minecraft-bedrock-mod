@@ -461,23 +461,33 @@ export function readEquipmentSlotDurability(equippable, equipmentSlot, slotKey =
   if (!item || typeof item.getComponent !== "function") {
     return null;
   }
-  const typeId = typeof item.typeId === "string" ? item.typeId : "";
+  let typeId = "";
+  try {
+    typeId = typeof item.typeId === "string" ? item.typeId : "";
+  } catch {
+    return null;
+  }
   const resolvedSlotKey = slotKey || (typeof equipmentSlot === "string" ? equipmentSlot : "");
   if (resolvedSlotKey === "Offhand" && !isShieldTypeId(typeId)) {
     return null;
   }
-  let dur = null;
+  let max;
+  let damage;
   try {
-    dur = item.getComponent("minecraft:durability");
+    const dur = item.getComponent("minecraft:durability");
+    if (!dur) {
+      return null;
+    }
+    max = dur.maxDurability;
+    damage = dur.damage;
   } catch {
     return null;
   }
-  if (!dur || !Number.isFinite(dur.maxDurability) || dur.maxDurability <= 0) {
+  if (!Number.isFinite(max) || max <= 0) {
     return null;
   }
-  const max = dur.maxDurability;
-  const damage = Number.isFinite(dur.damage) ? dur.damage : 0;
-  const current = Math.max(0, max - damage);
+  const safeDamage = Number.isFinite(damage) ? damage : 0;
+  const current = Math.max(0, max - safeDamage);
   return {
     typeId,
     current,
@@ -602,29 +612,33 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
     let anyRemaining = false;
 
     for (let i = 0; i < players.length; i++) {
-      const player = players[i];
-      if (!player || !player.isValid) {
-        continue;
-      }
-      const playerId = player.id;
-      onlineIds.add(playerId);
-      const state = playerStates.get(playerId);
-      if (!state || !state.hasPending()) {
-        continue;
-      }
-
-      const next = state.shiftNext();
-      if (next && next.payload) {
-        try {
-          player.onScreenDisplay.setTitle(next.payload, TITLE_DISPLAY_OPTIONS);
-          state.lastTitleSentTick = currentTick;
-        } catch {
-          // Ignore transient HUD display errors
+      try {
+        const player = players[i];
+        if (!player || !player.isValid) {
+          continue;
         }
-      }
+        const playerId = player.id;
+        onlineIds.add(playerId);
+        const state = playerStates.get(playerId);
+        if (!state || !state.hasPending()) {
+          continue;
+        }
 
-      if (state.hasPending()) {
-        anyRemaining = true;
+        const next = state.shiftNext();
+        if (next && next.payload) {
+          try {
+            player.onScreenDisplay.setTitle(next.payload, TITLE_DISPLAY_OPTIONS);
+            state.lastTitleSentTick = currentTick;
+          } catch {
+            // Ignore transient HUD display errors
+          }
+        }
+
+        if (state.hasPending()) {
+          anyRemaining = true;
+        }
+      } catch {
+        // Isolate transient per-player errors (e.g. mid-tick disconnect)
       }
     }
 
@@ -702,8 +716,12 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
     const currentTick = getCurrentTick(POLL_INTERVAL_TICKS);
     let anyQueued = false;
     for (let i = 0; i < players.length; i++) {
-      if (pollPlayer(players[i], currentTick)) {
-        anyQueued = true;
+      try {
+        if (pollPlayer(players[i], currentTick)) {
+          anyQueued = true;
+        }
+      } catch {
+        // Isolate transient per-player errors (e.g. mid-tick disconnect)
       }
     }
 
@@ -732,32 +750,36 @@ export function createDurabilityRuntime({ systemApi, worldApi, equipmentSlots })
 
     const currentTick = getCurrentTick(RESYNC_INTERVAL_TICKS);
     for (let i = 0; i < players.length; i++) {
-      const player = players[i];
-      if (!player || !player.isValid) {
-        continue;
-      }
-      const state = playerStates.get(player.id);
-      if (
-        !state ||
-        !state.shouldResync(
-          currentTick,
-          RESYNC_IDLE_TIMEOUT_TICKS,
-          RESYNC_HEARTBEAT_INTERVAL_TICKS,
-        )
-      ) {
-        continue;
-      }
-      if (currentTick - state.lastTitleSentTick < FLUSH_INTERVAL_TICKS) {
-        continue;
-      }
-      const next = state.nextResyncPayload();
-      if (next && next.payload) {
-        try {
-          player.onScreenDisplay.setTitle(next.payload, TITLE_DISPLAY_OPTIONS);
-          state.lastTitleSentTick = currentTick;
-        } catch {
-          // Ignore transient HUD display errors
+      try {
+        const player = players[i];
+        if (!player || !player.isValid) {
+          continue;
         }
+        const state = playerStates.get(player.id);
+        if (
+          !state ||
+          !state.shouldResync(
+            currentTick,
+            RESYNC_IDLE_TIMEOUT_TICKS,
+            RESYNC_HEARTBEAT_INTERVAL_TICKS,
+          )
+        ) {
+          continue;
+        }
+        if (currentTick - state.lastTitleSentTick < FLUSH_INTERVAL_TICKS) {
+          continue;
+        }
+        const next = state.nextResyncPayload();
+        if (next && next.payload) {
+          try {
+            player.onScreenDisplay.setTitle(next.payload, TITLE_DISPLAY_OPTIONS);
+            state.lastTitleSentTick = currentTick;
+          } catch {
+            // Ignore transient HUD display errors
+          }
+        }
+      } catch {
+        // Isolate transient per-player errors (e.g. mid-tick disconnect)
       }
     }
   }

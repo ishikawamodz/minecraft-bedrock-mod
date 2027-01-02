@@ -21,7 +21,10 @@ import {
   STATIONARY_SYNC_INTERVAL_TICKS,
   TELEPORT_EPSILON_SQ,
   clampBillboardHealth,
+  clampLosRayMaxDistance,
   clusterPlayersZeroMiss,
+  MAX_LOS_RAY_DISTANCE,
+  MIN_LOS_RAY_DISTANCE,
   computeAnchorFromHeightOffset,
   computeAnchorY,
   computeBillboardAnchor,
@@ -796,5 +799,18 @@ describe("billboardLogic", () => {
       }
       assert.deepEqual([...clustered].sort(), [...naive].sort(), `HeartBar clustering mismatch on trial ${trial}`);
     }
+  });
+
+  it("treats Bedrock 26.70 Deep Freeze icicle/ice_crystal/brittle_ice as transparent LOS blocks and clamps ray maxDistance to [1, 128]", () => {
+    for (const blockId of ["minecraft:icicle", "minecraft:ice_crystal", "minecraft:brittle_ice"]) {
+      assert.equal(isTransparentLosBlock(blockId), true, `${blockId} should be LOS-transparent`);
+    }
+    assert.equal(MIN_LOS_RAY_DISTANCE, 1);
+    assert.equal(MAX_LOS_RAY_DISTANCE, 128);
+    assert.equal(clampLosRayMaxDistance(0.2), 1);
+    assert.equal(clampLosRayMaxDistance(-5), 1);
+    assert.equal(clampLosRayMaxDistance(Number.NaN), 1);
+    assert.equal(clampLosRayMaxDistance(15.5), 15.5);
+    assert.equal(clampLosRayMaxDistance(500), 128);
   });
 });

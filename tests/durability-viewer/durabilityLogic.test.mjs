@@ -922,4 +922,100 @@ describe("durability-viewer core/durabilityLogic.js — dual-channel icon & dura
     }
     assert.equal(titles.length, beforeIdle, "all-empty player must emit strictly 0 setTitle calls after burst ends");
   });
+
+  it("isolates throwing Bedrock 26.70 ItemStack getters and mid-tick invalid players without aborting other players", () => {
+    const throwingTypeItem = {
+      get typeId() {
+        throw new Error("ItemStack removed");
+      },
+      getComponent: () => null,
+    };
+    const throwingDurItem = {
+      typeId: "minecraft:diamond_sword",
+      getComponent: () => ({
+        get maxDurability() {
+          throw new Error("Component invalidated");
+        },
+        get damage() {
+          return 0;
+        },
+      }),
+    };
+    assert.equal(
+      readEquipmentSlotDurability({ getEquipment: () => throwingTypeItem }, "Mainhand", "Mainhand"),
+      null,
+    );
+    assert.equal(
+      readEquipmentSlotDurability({ getEquipment: () => throwingDurItem }, "Mainhand", "Mainhand"),
+      null,
+    );
+
+    const titles = [];
+    const badPlayer = {
+      isValid: true,
+      get id() {
+        throw new Error("Player disconnected mid-tick");
+      },
+      getComponent: () => ({ getEquipment: () => null }),
+    };
+    const goodPlayer = {
+      id: "p-good",
+      typeId: "minecraft:player",
+      isValid: true,
+      getComponent: (id) =>
+        id === "minecraft:equippable"
+          ? {
+              getEquipment: (slot) =>
+                slot === "Mainhand"
+                  ? {
+                      typeId: "minecraft:iron_pickaxe",
+                      getComponent: () => ({ maxDurability: 250, damage: 10 }),
+                    }
+                  : null,
+            }
+          : null,
+      onScreenDisplay: {
+        setTitle(text) {
+          titles.push(text);
+        },
+      },
+    };
+
+    let nextHandle = 1;
+    const systemApi = {
+      currentTick: 10,
+      runInterval: () => nextHandle++,
+      runTimeout: () => nextHandle++,
+      clearRun: () => {},
+    };
+    const worldApi = {
+      getAllPlayers: () => [badPlayer, goodPlayer],
+      afterEvents: {
+        playerSpawn: { subscribe: () => {} },
+        playerDimensionChange: { subscribe: () => {} },
+        blockContainerClosed: { subscribe: () => {} },
+        entityContainerClosed: { subscribe: () => {} },
+        playerLeave: { subscribe: () => {} },
+      },
+    };
+
+    const runtime = createDurabilityRuntime({
+      systemApi,
+      worldApi,
+      equipmentSlots: {
+        Offhand: "Offhand",
+        Mainhand: "Mainhand",
+        Head: "Head",
+        Chest: "Chest",
+        Legs: "Legs",
+        Feet: "Feet",
+      },
+    });
+
+    assert.doesNotThrow(() => runtime.pollAllPlayers());
+    assert.equal(runtime.isFlushRunning(), true);
+    assert.doesNotThrow(() => runtime.flushOneTick());
+    assert.equal(titles.length, 1, "goodPlayer must still receive durability titles despite badPlayer throwing");
+    assert.doesNotThrow(() => runtime.resyncTick());
+  });
 });

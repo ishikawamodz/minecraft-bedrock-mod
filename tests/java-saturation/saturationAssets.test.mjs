@@ -88,4 +88,27 @@ describe("java-saturation RP JSON-UI & texture assets", () => {
     const texList = parseJsonc(fs.readFileSync(TEXTURES_LIST_PATH, "utf8"), TEXTURES_LIST_PATH);
     assert.ok(texList.includes("textures/jc/saturation"));
   });
+
+  it("declares lockstep 1.1.6 BP/RP manifests and en_US.lang with min_engine_version [1, 26, 70]", () => {
+    const bpManifest = parseJsonc(
+      fs.readFileSync(path.join(REPO_ROOT, "packs/java-saturation/bp/manifest.json"), "utf8"),
+      "packs/java-saturation/bp/manifest.json",
+    );
+    const rpManifest = parseJsonc(
+      fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"),
+      "packs/java-saturation/rp/manifest.json",
+    );
+    assert.deepEqual(bpManifest.header.version, [1, 1, 6]);
+    assert.deepEqual(rpManifest.header.version, [1, 1, 6]);
+    assert.deepEqual(bpManifest.header.min_engine_version, [1, 26, 70]);
+    assert.deepEqual(rpManifest.header.min_engine_version, [1, 26, 70]);
+
+    const bpLang = fs.readFileSync(
+      path.join(REPO_ROOT, "packs/java-saturation/bp/texts/en_US.lang"),
+      "utf8",
+    );
+    const rpLang = fs.readFileSync(path.join(RP_DIR, "texts/en_US.lang"), "utf8");
+    assert.match(bpLang, /^pack\.name=Java Saturation BP v1\.1\.6$/m);
+    assert.match(rpLang, /^pack\.name=Java Saturation RP v1\.1\.6$/m);
+  });
 });
