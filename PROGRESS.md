@@ -124,8 +124,8 @@
 
 | Pack | Role | Version | UUID |
 | --- | --- | --- | --- |
-| `packs/anti-exploit/bp` | BP Header | `1.1.0` (`[1, 1, 0]`) | `f0efc6d1-e1b9-4005-87d0-f593ead47e32` |
-| `packs/anti-exploit/bp` | BP `script` Module | `1.1.0` (`[1, 1, 0]`) | `3f726782-9485-45b7-8fcd-8f9113294807` |
+| `packs/anti-exploit/bp` | BP Header | `1.1.1` (`[1, 1, 1]`) | `f0efc6d1-e1b9-4005-87d0-f593ead47e32` |
+| `packs/anti-exploit/bp` | BP `script` Module | `1.1.1` (`[1, 1, 1]`) | `3f726782-9485-45b7-8fcd-8f9113294807` |
 | `packs/durability-viewer/bp` | BP Header | `1.0.12` (`[1, 0, 12]`) | `79b58a5a-528b-4d7a-a43a-2fc8e29ef399` |
 | `packs/durability-viewer/bp` | BP `script` Module | `1.0.12` (`[1, 0, 12]`) | `4bb416ed-9566-4e29-b0f2-a27ce592d385` |
 | `packs/durability-viewer/rp` | RP Header | `1.0.12` (`[1, 0, 12]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
