@@ -8,8 +8,59 @@
 export const POLL_INTERVAL_TICKS = 2;
 export const SELF_HEAL_INTERVAL_TICKS = 40;
 export const PERSIST_INTERVAL_TICKS = 20;
+export const LIGHT_YIELD_TICKS = 4;
 export const MAX_PERSISTED_COORDS = 256;
 export const ACTIVE_LIGHTS_PROPERTY = "ishito:active_lights";
+
+export const ICICLE_BLOCK_ID = "minecraft:icicle";
+export const POWDER_SNOW_BLOCK_ID = "minecraft:powder_snow";
+export const ICICLE_MELT_LIGHT_THRESHOLD = 5;
+export const ICICLE_SAFE_LIGHT_LEVEL = 4;
+export const ICICLE_MAX_MELT_RADIUS = 10;
+
+/**
+ * Computes the clamped 3D bounding box `{ from, to }` covering the full Manhattan light-melt
+ * radius (`max(1, min(10, round(lightLevel) - 5))`) around `coord` for a single native
+ * `dimension.containsBlock(new BlockVolume(from, to), { includeTypes: ["minecraft:icicle"] }, true)` check.
+ * Returns `null` when `lightLevel < ICICLE_MELT_LIGHT_THRESHOLD` (zero scan needed).
+ *
+ * @param {{ x: number, y: number, z: number } | null | undefined} coord
+ * @param {number} lightLevel
+ * @param {number} minY
+ * @param {number} maxY
+ * @returns {{
+ *   radius: number,
+ *   from: { x: number, y: number, z: number },
+ *   to: { x: number, y: number, z: number }
+ * } | null}
+ */
+export function computeIcicleMeltVolumeBounds(coord, lightLevel, minY, maxY) {
+  if (
+    !coord ||
+    typeof coord !== "object" ||
+    !Number.isFinite(coord.x) ||
+    !Number.isFinite(coord.y) ||
+    !Number.isFinite(coord.z) ||
+    !Number.isFinite(lightLevel) ||
+    lightLevel < ICICLE_MELT_LIGHT_THRESHOLD
+  ) {
+    return null;
+  }
+  const radius = Math.max(
+    1,
+    Math.min(ICICLE_MAX_MELT_RADIUS, Math.round(lightLevel) - ICICLE_MELT_LIGHT_THRESHOLD),
+  );
+  const cx = Math.floor(coord.x);
+  const cy = Math.floor(coord.y);
+  const cz = Math.floor(coord.z);
+  const lowY = Number.isFinite(minY) ? Math.max(minY, cy - radius) : cy - radius;
+  const highY = Number.isFinite(maxY) ? Math.min(maxY, cy + radius) : cy + radius;
+  return {
+    radius,
+    from: { x: cx - radius, y: lowY, z: cz - radius },
+    to: { x: cx + radius, y: highY, z: cz + radius },
+  };
+}
 
 export const CLEANUP_OUTCOME = Object.freeze({
   CLEARED: "cleared",
@@ -18,10 +69,11 @@ export const CLEANUP_OUTCOME = Object.freeze({
   RETRY_UNLOADED: "retry_unloaded",
 });
 
+const VALID_ITEM_ID_REGEX = /^minecraft:[a-z0-9_]+$/;
 const LIGHT_BLOCK_TYPE_REGEX = /^minecraft:light_block(?:_(?:[0-9]|1[0-5]))?$/;
 
 /**
- * Verified Bedrock 26.70 light-emitting item IDs (39 total).
+ * Verified Bedrock 26.70 Deep Freeze light-emitting item IDs (40 total).
  */
 export const LIGHT_LEVELS = Object.freeze({
   "minecraft:torch": 14,
@@ -58,6 +110,7 @@ export const LIGHT_LEVELS = Object.freeze({
   "minecraft:medium_amethyst_bud": 2,
   "minecraft:large_amethyst_bud": 4,
   "minecraft:amethyst_cluster": 5,
+  "minecraft:ice_crystal": 4,
   "minecraft:ender_chest": 7,
   "minecraft:sculk_catalyst": 6,
   "minecraft:torchflower": 6,
@@ -76,6 +129,159 @@ export function getItemLightLevel(typeId) {
     return 0;
   }
   return LIGHT_LEVELS[typeId];
+}
+
+/**
+ * Validates that an item typeId is a safe vanilla minecraft identifier AND emits light.
+ *
+ * @param {unknown} typeId
+ * @returns {boolean}
+ */
+export function isValidEquippableItemId(typeId) {
+  return typeof typeId === "string" && VALID_ITEM_ID_REGEX.test(typeId) && getItemLightLevel(typeId) > 0;
+}
+
+/**
+ * Checks whether an ItemStack carries custom metadata (nameTag, lore, dynamic properties,
+ * enchantments, keepOnDeath, lockMode, or Adventure canPlaceOn/canDestroy rules) that would
+ * be stripped or bypassed if transferred via `replaceitem`.
+ * Fails closed (`true`) if any metadata property or reader throws unexpectedly.
+ *
+ * @param {any} item
+ * @returns {boolean}
+ */
+export function hasProtectedMetadata(item) {
+  if (!item || typeof item !== "object") {
+    return true;
+  }
+  try {
+    if (typeof item.nameTag === "string" && item.nameTag.length > 0) {
+      return true;
+    }
+    if (item.keepOnDeath === true) {
+      return true;
+    }
+    if (item.lockMode !== undefined && item.lockMode !== null) {
+      const mode = String(item.lockMode).trim().toLowerCase();
+      if (mode.length > 0 && mode !== "none") {
+        return true;
+      }
+    }
+  } catch {
+    return true;
+  }
+  try {
+    if (typeof item.getLore === "function") {
+      const lore = item.getLore();
+      if (!Array.isArray(lore) || lore.length > 0) {
+        return true;
+      }
+    }
+  } catch {
+    return true;
+  }
+  try {
+    if (typeof item.getDynamicPropertyIds === "function") {
+      const ids = item.getDynamicPropertyIds();
+      if (!Array.isArray(ids) || ids.length > 0) {
+        return true;
+      }
+    }
+  } catch {
+    return true;
+  }
+  try {
+    if (typeof item.getCanPlaceOn === "function") {
+      const canPlaceOn = item.getCanPlaceOn();
+      if (!Array.isArray(canPlaceOn) || canPlaceOn.length > 0) {
+        return true;
+      }
+    }
+  } catch {
+    return true;
+  }
+  try {
+    if (typeof item.getCanDestroy === "function") {
+      const canDestroy = item.getCanDestroy();
+      if (!Array.isArray(canDestroy) || canDestroy.length > 0) {
+        return true;
+      }
+    }
+  } catch {
+    return true;
+  }
+  let ench = undefined;
+  try {
+    if (typeof item.getComponent === "function") {
+      ench = item.getComponent("minecraft:enchantable");
+    }
+  } catch {
+    // Non-enchantable items may throw on getComponent; treat as no enchantments
+    ench = undefined;
+  }
+  if (ench && typeof ench.getEnchantments === "function") {
+    try {
+      const enchants = ench.getEnchantments();
+      if (!Array.isArray(enchants) || enchants.length > 0) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+  let dur = undefined;
+  try {
+    if (typeof item.getComponent === "function") {
+      dur = item.getComponent("minecraft:durability");
+    }
+  } catch {
+    // Non-durable items may throw on getComponent; treat as no durability
+    dur = undefined;
+  }
+  if (dur && typeof dur === "object") {
+    try {
+      if (typeof dur.damage === "number" && dur.damage > 0) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Validates that an ItemStack's amount is an integer within [1, min(64, maxAmount)].
+ *
+ * @param {any} item
+ * @returns {boolean}
+ */
+export function isValidOffhandSwapAmount(item) {
+  if (!item || typeof item !== "object") {
+    return false;
+  }
+  const amount = item.amount;
+  if (!Number.isInteger(amount) || amount < 1) {
+    return false;
+  }
+  const maxAllowed =
+    Number.isInteger(item.maxAmount) && item.maxAmount > 0 ? Math.min(64, item.maxAmount) : 64;
+  return amount <= maxAllowed;
+}
+
+/**
+ * Builds the validated synchronous `replaceitem` command for moving a glowing item to offhand,
+ * or returns `null` if either `typeId` or `amount` fails strict validation.
+ *
+ * @param {unknown} typeId
+ * @param {unknown} amount
+ * @returns {string | null}
+ */
+export function buildOffhandReplaceItemCommand(typeId, amount) {
+  if (!isValidEquippableItemId(typeId) || !Number.isInteger(amount) || amount < 1 || amount > 64) {
+    return null;
+  }
+  return `replaceitem entity @s slot.weapon.offhand 0 keep ${typeId} ${amount}`;
 }
 
 /**
@@ -101,6 +307,75 @@ export function isLightBlockTypeId(typeId) {
 }
 
 /**
+ * Checks whether a world block is safe to receive a dynamic light block:
+ * strictly valid air or non-waterlogged light block; explicitly rejects `minecraft:powder_snow`,
+ * liquids (`isLiquid`), and waterlogged blocks (`isWaterlogged`).
+ *
+ * @param {any} block
+ * @returns {boolean}
+ */
+export function isReplaceableForLightBlock(block) {
+  if (!block || !block.isValid) {
+    return false;
+  }
+  if (block.isWaterlogged === true || block.isLiquid === true) {
+    return false;
+  }
+  if (block.typeId === POWDER_SNOW_BLOCK_ID) {
+    return false;
+  }
+  return block.isAir === true || isLightBlockTypeId(block.typeId);
+}
+
+/**
+ * Offsets an integer block location by a Bedrock `Direction` / `blockFace` string.
+ *
+ * @param {{ x: number, y: number, z: number } | null | undefined} location
+ * @param {unknown} blockFace
+ * @returns {{ x: number, y: number, z: number } | null}
+ */
+export function offsetLocationByBlockFace(location, blockFace) {
+  if (
+    !location ||
+    typeof location !== "object" ||
+    !Number.isFinite(location.x) ||
+    !Number.isFinite(location.y) ||
+    !Number.isFinite(location.z)
+  ) {
+    return null;
+  }
+  const x = Math.floor(location.x);
+  const y = Math.floor(location.y);
+  const z = Math.floor(location.z);
+  const face = String(blockFace ?? "").trim().toLowerCase();
+  if (face === "up") return { x, y: y + 1, z };
+  if (face === "down") return { x, y: y - 1, z };
+  if (face === "north") return { x, y, z: z - 1 };
+  if (face === "south") return { x, y, z: z + 1 };
+  if (face === "east") return { x: x + 1, y, z };
+  if (face === "west") return { x: x - 1, y, z };
+  return null;
+}
+
+/**
+ * Caps a dynamic light level to `ICICLE_SAFE_LIGHT_LEVEL` (4) whenever a Bedrock 26.70
+ * `minecraft:icicle` is detected nearby so dynamic lighting never melts or drops ceiling icicles.
+ *
+ * @param {number} level
+ * @param {boolean} hasNearbyIcicle
+ * @returns {number}
+ */
+export function resolveIcicleSafeLightLevel(level, hasNearbyIcicle) {
+  if (!Number.isFinite(level) || level <= 0) {
+    return 0;
+  }
+  if (hasNearbyIcicle && level >= ICICLE_MELT_LIGHT_THRESHOLD) {
+    return ICICLE_SAFE_LIGHT_LEVEL;
+  }
+  return level;
+}
+
+/**
  * Case-insensitive check for Spectator game mode.
  *
  * @param {unknown} gameMode
@@ -111,18 +386,25 @@ export function isSpectatorMode(gameMode) {
 }
 
 /**
- * Resolves the effective held light level (brighter hand wins; 0 when Spectator or dead).
+ * Resolves the effective held light level (brighter hand wins; 0 when Spectator, dead, or invisible).
  *
  * @param {{
  *   mainhandTypeId?: unknown,
  *   offhandTypeId?: unknown,
  *   isSpectator: boolean,
- *   isAlive: boolean
+ *   isAlive: boolean,
+ *   isInvisible?: boolean
  * }} params
  * @returns {number}
  */
-export function resolveHeldLightLevel({ mainhandTypeId, offhandTypeId, isSpectator, isAlive }) {
-  if (isSpectator || !isAlive) {
+export function resolveHeldLightLevel({
+  mainhandTypeId,
+  offhandTypeId,
+  isSpectator,
+  isAlive,
+  isInvisible = false,
+}) {
+  if (isSpectator || !isAlive || isInvisible) {
     return 0;
   }
   return Math.max(getItemLightLevel(mainhandTypeId), getItemLightLevel(offhandTypeId));
@@ -201,28 +483,81 @@ export function shouldRetainPendingCleanup(outcome) {
 }
 
 /**
- * Checks whether integer `y` lies within a dimension's reported height range (if finite).
+ * Returns dimension-appropriate inclusive fallback block Y bounds when `dim.heightRange`
+ * is temporarily unavailable.
+ *
+ * @param {unknown} dimId
+ * @returns {{ min: number, max: number }}
+ */
+export function getDimensionFallbackYBounds(dimId) {
+  if (dimId === "minecraft:nether") {
+    return { min: 0, max: 127 };
+  }
+  if (dimId === "minecraft:the_end") {
+    return { min: 0, max: 255 };
+  }
+  return { min: -64, max: 319 };
+}
+
+/**
+ * Checks whether integer `y` lies within a dimension's half-open `[min, max)` height range
+ * (e.g. Overworld `[-64, 320)` -> valid block Y `-64..319`, Nether `[0, 128)` -> `0..127`).
  *
  * @param {number} y
  * @param {{ min?: number, max?: number } | null | undefined} heightRange
  * @returns {boolean}
  */
 export function isCoordWithinHeightRange(y, heightRange) {
+  if (!Number.isFinite(y)) {
+    return false;
+  }
   if (!heightRange || typeof heightRange !== "object") {
     return true;
   }
   if (Number.isFinite(heightRange.min) && y < heightRange.min) {
     return false;
   }
-  if (Number.isFinite(heightRange.max) && y > heightRange.max) {
+  if (Number.isFinite(heightRange.max) && y >= heightRange.max) {
     return false;
   }
   return true;
 }
 
 /**
- * Executes a single light-block cleanup probe + `setType("minecraft:air")` via injected world IO.
- * Pure helper so `@minecraft/server` 2.0.0 error handling is 100% unit-testable in Node.
+ * Converts a Bedrock half-open `Dimension.heightRange` (`[min, max)`) into inclusive
+ * integer block Y bounds `[min, max - 1]`, falling back safely per dimension when unavailable.
+ *
+ * @param {{ min?: number, max?: number } | null | undefined} heightRange
+ * @param {string | number} [dimIdOrFallbackMin=-64]
+ * @param {number} [fallbackMax=319]
+ * @returns {{ min: number, max: number }}
+ */
+export function resolveInclusiveBlockYBounds(
+  heightRange,
+  dimIdOrFallbackMin = -64,
+  fallbackMax = 319,
+) {
+  if (
+    heightRange &&
+    typeof heightRange === "object" &&
+    Number.isFinite(heightRange.min) &&
+    Number.isFinite(heightRange.max) &&
+    heightRange.max > heightRange.min
+  ) {
+    const min = Math.floor(heightRange.min);
+    const max = Math.max(min, Math.floor(heightRange.max) - 1);
+    return { min, max };
+  }
+  if (typeof dimIdOrFallbackMin === "string") {
+    return getDimensionFallbackYBounds(dimIdOrFallbackMin);
+  }
+  return { min: dimIdOrFallbackMin, max: fallbackMax };
+}
+
+/**
+ * Executes a single light-block cleanup probe + `setType("minecraft:air")` (or `"minecraft:water"`
+ * if waterlogged so water sources are never deleted) via injected world IO.
+ * Pure helper so `@minecraft/server` error handling is 100% unit-testable in Node.
  *
  * @param {{ dimId: string, x: number, y: number, z: number }} coord
  * @param {{ getDimension: (dimId: string) => any }} io
@@ -265,7 +600,7 @@ export function attemptLightBlockCleanup(coord, io) {
 
   if (isLightBlockTypeId(block.typeId)) {
     try {
-      block.setType("minecraft:air");
+      block.setType(block.isWaterlogged === true ? "minecraft:water" : "minecraft:air");
       return CLEANUP_OUTCOME.CLEARED;
     } catch (err) {
       return classifyGetBlockError(err);
