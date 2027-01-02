@@ -58,7 +58,7 @@ const xpClumper = createXpClumper(mc, XP_CLUMP_CONFIG);
 
 let schedulerStarted = false;
 
-// Register /ga:tps, /ga:status, /ga:hotspots, /ga:toggle, /ga:culling, /ga:crowd during startup
+// Register /ga:tps, /ga:help, /ga:gui, /ga:status, /ga:hotspots, /ga:toggle, /ga:culling, /ga:crowd during startup
 system.beforeEvents.startup.subscribe((startupEvent) => {
   registerGalliumCommands(startupEvent, store, cullingEngine, {
     fogManager,

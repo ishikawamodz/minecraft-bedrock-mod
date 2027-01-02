@@ -8,11 +8,16 @@ import {
   resolveFogForDimension,
 } from "../../packs/gallium/bp/scripts/runtime/fogManager.js";
 import {
+  XP_SPAWN_MAX,
+  XP_SPAWN_MIN,
+  clampXpSpawnAmount,
   clusterPlayersZeroMiss,
   distSq,
   planStackPacking,
   planXpCellClumps,
+  safeSpawnXp,
   splitAmountIntoStacks,
+  splitXpSpawnAmounts,
 } from "../../packs/gallium/bp/scripts/core/stackUtil.js";
 import { createItemManager } from "../../packs/gallium/bp/scripts/runtime/itemManager.js";
 import { createXpClumper } from "../../packs/gallium/bp/scripts/runtime/xpClumper.js";
@@ -455,4 +460,41 @@ describe("Gallium fog stack manager, lossless item stack-packer, and zero-loss X
     assert.equal(itemQueries, 1, "8 stacked players within 24b must collapse to 1 item getEntities query");
     assert.equal(xpQueries, 1, "8 stacked players within 16b must collapse to 1 XP getEntities query");
   });
+
+  it("clamps and splits dimension.spawnXp calls strictly into Bedrock 26.70 [1, 12000] bounds", () => {
+    assert.equal(XP_SPAWN_MIN, 1);
+    assert.equal(XP_SPAWN_MAX, 12000);
+    assert.equal(clampXpSpawnAmount(0), 0);
+    assert.equal(clampXpSpawnAmount(-10), 0);
+    assert.equal(clampXpSpawnAmount(Number.NaN), 0);
+    assert.equal(clampXpSpawnAmount(0.4), 1);
+    assert.equal(clampXpSpawnAmount(500.9), 500);
+    assert.equal(clampXpSpawnAmount(25000), 12000);
+
+    assert.deepEqual(splitXpSpawnAmounts(0), []);
+    assert.deepEqual(splitXpSpawnAmounts(-5), []);
+    assert.deepEqual(splitXpSpawnAmounts(12000), [12000]);
+    assert.deepEqual(splitXpSpawnAmounts(25000), [12000, 12000, 1000]);
+
+    const calls = [];
+    const dim = {
+      spawnXp(amount, loc) {
+        assert.ok(amount >= 1 && amount <= 12000, `spawnXp out of range: ${amount}`);
+        calls.push({ amount, loc });
+      },
+    };
+    const spawned = safeSpawnXp(dim, 25000, { x: 10, y: 64, z: 10 });
+    assert.equal(spawned, 25000);
+    assert.deepEqual(calls.map((c) => c.amount), [12000, 12000, 1000]);
+
+    // Guards invalid coords and throwing spawnXp cleanly
+    assert.equal(safeSpawnXp(dim, 100, { x: Number.NaN, y: 64, z: 0 }), 0);
+    const throwingDim = {
+      spawnXp() {
+        throw new Error("LocationInUnloadedChunkError");
+      },
+    };
+    assert.equal(safeSpawnXp(throwingDim, 100, { x: 0, y: 64, z: 0 }), 0);
+  });
 });
+

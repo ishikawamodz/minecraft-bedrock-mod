@@ -1,2 +1,2 @@
-pack.name=Gallium BP v1.2.1
-pack.description=Unified Bedrock 26.70 performance optimizer: occlusion-lease entity culling, lossless item stack-packing, zero-loss XP clumping, clearer fogs, lag-machine circuit breakers, and /ga:* diagnostics.
+pack.name=Gallium BP v1.3.0
+pack.description=Unified Bedrock 26.70 performance optimizer: occlusion-lease entity culling, lossless item stack-packing, zero-loss XP clumping, clearer fogs, lag-machine circuit breakers, /ga:gui Operator dashboard, and /ga:* Enum commands.

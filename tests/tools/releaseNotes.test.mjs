@@ -120,13 +120,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("gallium").bp, {
       uuid: "42d2f0cd-f1eb-40d8-a441-e41aa4a54d38",
-      version: [1, 2, 1],
-      versionString: "1.2.1",
+      version: [1, 3, 0],
+      versionString: "1.3.0",
     });
     assert.deepEqual(bySlug.get("gallium").rp, {
       uuid: "7d697b45-ba43-40a9-b3db-0ee0b87b5b1f",
-      version: [1, 2, 1],
-      versionString: "1.2.1",
+      version: [1, 3, 0],
+      versionString: "1.3.0",
     });
 
     assert.deepEqual(bySlug.get("heartbar").bp, {
@@ -193,8 +193,8 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
       "durability-viewer-v1.0.12.mcaddon",
       "essentials-v1.2.0.mcpack",
       "fast-loading-screen-v1.0.2.mcpack",
-      "gallium-v1.2.1.mcaddon",
-      "gallium-visuals-v1.2.1.mcpack",
+      "gallium-v1.3.0.mcaddon",
+      "gallium-visuals-v1.3.0.mcpack",
       "heartbar-v0.6.9.mcaddon",
       "java-saturation-v1.1.5.mcaddon",
       "no-grief-creeper-v1.1.2.mcpack",
@@ -310,7 +310,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldBehaviorPacks[3], {
       pack_id: "42d2f0cd-f1eb-40d8-a441-e41aa4a54d38",
-      version: [1, 2, 1],
+      version: [1, 3, 0],
     });
     assert.deepEqual(worldBehaviorPacks[4], {
       pack_id: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
@@ -334,7 +334,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldResourcePacks[2], {
       pack_id: "7d697b45-ba43-40a9-b3db-0ee0b87b5b1f",
-      version: [1, 2, 1],
+      version: [1, 3, 0],
     });
     assert.equal(
       worldResourcePacks.some((e) => e.pack_id === "e6a4b8c2-91d3-4f7a-8b5e-2c1d9a4f6e80"),

@@ -266,8 +266,8 @@ test("loadGalliumMetadata reads all 93 cullable entities, 55 attachables, 29 arm
   assert.equal(meta.attachableIdentifiers.size, 55);
   assert.equal(meta.humanoidArmorIdentifiers.size, 29);
   assert.equal(meta.leafBlockTextures.length, 14);
-  assert.deepEqual(meta.galliumVersion, [1, 2, 1]);
-  assert.equal(meta.galliumVersionString, "1.2.1");
+  assert.deepEqual(meta.galliumVersion, [1, 3, 0]);
+  assert.equal(meta.galliumVersionString, "1.3.0");
   assert.equal(meta.baseDistByIdentifier.get("minecraft:villager_v2"), 209);
   assert.equal(meta.baseDistByIdentifier.get("minecraft:allay"), 66);
   assert.ok(meta.attachableIdentifiers.has("minecraft:diamond_chestplate"));
@@ -512,7 +512,7 @@ test("runPatchRpCulling full pipeline with SP1 subpack, ZIP readback, and report
     // Verify manifest.json invariants
     const manifest = JSON.parse(entries.get("manifest.json").toString("utf8"));
     assert.equal(manifest.format_version, 2);
-    assert.deepEqual(manifest.header.version, [1, 2, 1]);
+    assert.deepEqual(manifest.header.version, [1, 3, 0]);
     assert.deepEqual(manifest.header.min_engine_version, [1, 21, 120]);
     assert.deepEqual(manifest.capabilities, ["pbr"]);
     assert.equal(manifest.metadata.product_type, "addon");
@@ -530,7 +530,7 @@ test("runPatchRpCulling full pipeline with SP1 subpack, ZIP readback, and report
 
     // Verify texts/en_US.lang
     const lang = entries.get("texts/en_US.lang").toString("utf8");
-    assert.ok(lang.includes("pack.name=Gallium Overlay - Synthetic Motion RP (SP1) v1.2.1"));
+    assert.ok(lang.includes("pack.name=Gallium Overlay - Synthetic Motion RP (SP1) v1.3.0"));
 
     // Verify animations/lease.animation.json matches Gallium verbatim
     assert.deepEqual(

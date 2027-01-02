@@ -15,8 +15,10 @@ import {
   FACES,
   INITIAL_RAYS,
   MAX_RAYS,
+  MAX_RAY_MAX_DISTANCE,
   MAX_TRANSPARENT_STEPS,
   MIN_RAYS,
+  PORTAL_SPAWN_INVALIDATION_RADIUS,
   assignCrowdCap,
   assignPileCulling,
   canReuseBackCameraSpot,
@@ -55,9 +57,11 @@ describe("Gallium occlusion-lease & Lightstep 1.1.0 Default pile culling", () =>
     assert.equal(MIN_RAYS, 12);
     assert.equal(MAX_RAYS, 48);
     assert.equal(MAX_TRANSPARENT_STEPS, 3);
+    assert.equal(MAX_RAY_MAX_DISTANCE, 128);
+    assert.equal(PORTAL_SPAWN_INVALIDATION_RADIUS, 24);
   });
 
-  it("maps lease animation names under animation.ishiga.* and clamps buckets to [5..80]", () => {
+  it("maps lease animation names under animation.ishiga.* and clamps buckets to [5..80] and ray maxDistance to [1..128]", () => {
     assert.equal(getLeaseAnimationName(false), "animation.ishiga.show");
     assert.equal(getLeaseAnimationName(0), "animation.ishiga.show");
     assert.equal(getLeaseAnimationName(2), "animation.ishiga.hide_5");
@@ -65,7 +69,23 @@ describe("Gallium occlusion-lease & Lightstep 1.1.0 Default pile culling", () =>
     assert.equal(getLeaseAnimationName(120), "animation.ishiga.hide_80");
     assert.equal(clampHideBucket(Number.NaN), 5);
     assert.equal(clampRayMaxDistance(0.1), 1);
+    assert.equal(clampRayMaxDistance(-10), 1);
+    assert.equal(clampRayMaxDistance(Number.NaN), 1);
+    assert.equal(clampRayMaxDistance(Number.POSITIVE_INFINITY), 1);
     assert.equal(clampRayMaxDistance(12.2), 13);
+    assert.equal(clampRayMaxDistance(500), MAX_RAY_MAX_DISTANCE);
+
+    // castTransparentRay fails open to Infinity when getBlockFromRay throws on unloaded chunk
+    const throwingDim = {
+      getBlockFromRay() {
+        throw new Error("LocationInUnloadedChunkError");
+      },
+    };
+    const budget = { left: 5 };
+    assert.equal(
+      castTransparentRay(throwingDim, { x: 0, y: 64, z: 0 }, { x: 20, y: 0, z: 0 }, budget),
+      Infinity,
+    );
   });
 
   it("adapts ray budget within [12, 48] and throttles down under lag", () => {

@@ -1,13 +1,13 @@
 /**
- * Stable `@minecraft/server` `2.6.0` custom command registration for Gallium (`ishiga:`):
- * - `/ga:tps` (Any - read-only): current / 1m / 5m rolling TPS and estimated MSPT
- * - `/ga:status` (GameDirectors / Op - read-only): TPS/MSPT, guard states, counters
- * - `/ga:hotspots` (GameDirectors / Op - read-only, on-demand): top 5 densest chunks
- * - `/ga:toggle <guard> <enabled>` (GameDirectors / Op): toggle & persist a guard
- * - `/ga:culling` (GameDirectors / Op - read-only): occlusion culling ray budget & cache stats
+ * Stable `@minecraft/server` `2.12.0` custom command registration for Gallium (`ishiga:`):
+ * - Player commands (`CommandPermissionLevel.Any`, `cheatsRequired: false`):
+ *   `/ga:tps`, `/ga:help [topic]` (role-aware)
+ * - Operator / console commands (`CommandPermissionLevel.Admin`, `cheatsRequired: false`):
+ *   `/ga:gui` (in-game Operators only), `/ga:status`, `/ga:culling`, `/ga:hotspots`,
+ *   `/ga:toggle <target> [enabled]`, `/ga:crowd <cap>`
  *
- * All world-state mutations are deferred via `system.run(...)` out of the
- * command execution context.
+ * Registers native Bedrock enums (`ga:toggle_target`, `ga:help_topic`) for tab-autocomplete
+ * and defers all world-state / UI mutations via `system.run(...)`.
  */
 
 import {
@@ -19,42 +19,91 @@ import {
   world,
 } from "@minecraft/server";
 import {
+  GA_HELP_TOPICS,
+  GA_TOGGLE_TARGET_ENUM,
   GUARD_NAMES,
+  PACK_VERSION,
   PREFIX,
   SUBSYSTEM_NAMES,
   normalizeToggleTarget,
 } from "../core/config.js";
-import { formatHotspotReport, rankEntityHotspots } from "../core/hotspotScanner.js";
+import { formatHotspotReport } from "../core/hotspotScanner.js";
 import {
   CROWD_MAX_CAP,
   CROWD_MIN_CAP,
   normalizeCrowdCap,
 } from "../core/occlusionLogic.js";
 import { formatTpsSummary } from "../core/tpsTracker.js";
+import { openGalliumGui, scanLoadedHotspots } from "./gui.js";
+import { isPlayerOperator } from "./stateStore.js";
 
-function requireOperatorOrServer(origin) {
+const HELP_DOCS = Object.freeze({
+  tps: Object.freeze({
+    adminOnly: false,
+    usage: "/ga:tps",
+    description: "Show current, 1m, and 5m rolling TPS plus estimated MSPT.",
+    examples: ["/ga:tps"],
+  }),
+  gui: Object.freeze({
+    adminOnly: true,
+    usage: "/ga:gui",
+    description: "Open the icon-backed Operator Gallium dashboard (live telemetry, toggles, crowd cap & hotspots).",
+    examples: ["/ga:gui"],
+  }),
+  status: Object.freeze({
+    adminOnly: true,
+    usage: "/ga:status",
+    description: "Show TPS/MSPT, subsystem & guard states, culling summary, and intervention counts.",
+    examples: ["/ga:status"],
+  }),
+  culling: Object.freeze({
+    adminOnly: true,
+    usage: "/ga:culling",
+    description: "Show occlusion culling ray budget, estimated ms/tick, culled counts, and wall cache hit rate.",
+    examples: ["/ga:culling"],
+  }),
+  hotspots: Object.freeze({
+    adminOnly: true,
+    usage: "/ga:hotspots",
+    description: "Scan loaded chunks around online players and show the top 5 densest entity hotspots.",
+    examples: ["/ga:hotspots"],
+  }),
+  toggle: Object.freeze({
+    adminOnly: true,
+    usage: "/ga:toggle <target> [enabled]",
+    description: "Enable, disable, or flip a Gallium subsystem or guard live (omit [enabled] to flip).",
+    examples: ["/ga:toggle culling false", "/ga:toggle fog", "/ga:toggle piston true"],
+  }),
+  crowd: Object.freeze({
+    adminOnly: true,
+    usage: "/ga:crowd <cap>",
+    description: `Set opt-in visible mob crowd cap: 0 to disable or ${CROWD_MIN_CAP}-${CROWD_MAX_CAP} (presets: 0, 70, 40).`,
+    examples: ["/ga:crowd 0", "/ga:crowd 70", "/ga:crowd 40"],
+  }),
+});
+
+function isOriginOperatorOrConsole(origin) {
   const source = origin?.sourceEntity;
   if (source === undefined || source === null) {
-    return { ok: true };
+    return true;
   }
-
-  let isValid = false;
-  let isOp = false;
   try {
-    isValid = Boolean(source.isValid);
-    if (isValid) {
-      const playerPerm = source.playerPermissionLevel;
-      const cmdPerm = source.commandPermissionLevel;
-      isOp =
-        playerPerm === PlayerPermissionLevel.Operator ||
-        (typeof cmdPerm === "number" && cmdPerm >= CommandPermissionLevel.GameDirectors);
+    if (!source.isValid) {
+      return false;
     }
+    const playerPerm = source.playerPermissionLevel;
+    const cmdPerm = source.commandPermissionLevel;
+    return (
+      playerPerm === PlayerPermissionLevel.Operator ||
+      (typeof cmdPerm === "number" && cmdPerm >= CommandPermissionLevel.Admin)
+    );
   } catch {
-    isValid = false;
-    isOp = false;
+    return false;
   }
+}
 
-  if (!isValid || !isOp) {
+function requireOperatorOrServer(origin) {
+  if (!isOriginOperatorOrConsole(origin)) {
     return {
       ok: false,
       result: {
@@ -63,7 +112,6 @@ function requireOperatorOrServer(origin) {
       },
     };
   }
-
   return { ok: true };
 }
 
@@ -72,6 +120,74 @@ export function handleTpsCommand(store) {
   return {
     status: CustomCommandStatus.Success,
     message: `${PREFIX} ${formatTpsSummary(snap)}`,
+  };
+}
+
+export function handleHelpCommand(origin, rawTopic) {
+  const isOpOrConsole = isOriginOperatorOrConsole(origin);
+  const topic = typeof rawTopic === "string" ? rawTopic.trim().toLowerCase() : "";
+
+  if (!topic) {
+    const lines = [
+      `${PREFIX} \u00a7bGallium v${PACK_VERSION} Commands:`,
+      "\u00a7a/ga:tps \u00a77- Show current, 1m & 5m rolling TPS and Est. MSPT",
+      "\u00a7a/ga:help [topic] \u00a77- Detailed command usage & examples",
+    ];
+    if (isOpOrConsole) {
+      lines.push(
+        "\u00a7f/ga:gui \u00a77- Open the Operator Gallium dashboard",
+        "\u00a7f/ga:status \u00a77- Show TPS, subsystems, guards & culling summary",
+        "\u00a7f/ga:culling \u00a77- Show ray budget, ms/t, culled counts & cache hit rate",
+        "\u00a7f/ga:hotspots \u00a77- Scan loaded chunks for top 5 entity hotspots",
+        "\u00a7f/ga:toggle <target> [enabled] \u00a77- Toggle a subsystem or guard live",
+        "\u00a7f/ga:crowd <cap> \u00a77- Set visible mob cap (0 or 20-200; presets 0/70/40)",
+      );
+    }
+    return { status: CustomCommandStatus.Success, message: lines.join("\n") };
+  }
+
+  const doc = HELP_DOCS[topic];
+  if (!doc || (doc.adminOnly && !isOpOrConsole)) {
+    const visibleTopics = isOpOrConsole
+      ? GA_HELP_TOPICS
+      : GA_HELP_TOPICS.filter((t) => !HELP_DOCS[t]?.adminOnly);
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cUnknown help topic "${rawTopic}". Valid topics: \u00a7f${visibleTopics.join(", ")}\u00a7c.`,
+    };
+  }
+
+  const lines = [
+    `${PREFIX} \u00a7bCommand Help: \u00a7f/ga:${topic}`,
+    `\u00a77Usage: \u00a7f${doc.usage}`,
+    `\u00a77Description: \u00a7f${doc.description}`,
+    `\u00a77Examples: \u00a7f${doc.examples.join(" \u00a77| \u00a7f")}`,
+  ];
+  return { status: CustomCommandStatus.Success, message: lines.join("\n") };
+}
+
+export function handleGuiCommand(origin, store, engine, hooks = {}) {
+  const source = origin?.sourceEntity;
+  if (!source || source.typeId !== "minecraft:player") {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7c/ga:gui can only be opened by an in-game Operator.`,
+    };
+  }
+  if (!isPlayerOperator(source)) {
+    return {
+      status: CustomCommandStatus.Failure,
+      message: `${PREFIX} \u00a7cOnly Operators can open /ga:gui.`,
+    };
+  }
+
+  system.run(() => {
+    openGalliumGui(source, store, engine, hooks);
+  });
+
+  return {
+    status: CustomCommandStatus.Success,
+    message: `${PREFIX} \u00a77Close chat to open Gallium menu...`,
   };
 }
 
@@ -140,68 +256,31 @@ export function handleHotspotsCommand(origin) {
     return auth.result;
   }
 
-  let players;
-  try {
-    players = world.getPlayers();
-  } catch {
+  const scan = scanLoadedHotspots();
+  if (!scan.ok) {
     return {
       status: CustomCommandStatus.Failure,
       message: `${PREFIX} \u00a7cUnable to query online players.`,
     };
   }
-
-  if (players.length === 0) {
-    return {
-      status: CustomCommandStatus.Success,
-      message: `${PREFIX} \u00a77No online players; no active chunks to scan.`,
-    };
-  }
-
-  /** @type {Map<string, import("@minecraft/server").Dimension>} */
-  const activeDims = new Map();
-  for (const player of players) {
+  if (scan.totalScanned === 0 && scan.hotspots.length === 0) {
+    let hasPlayers = false;
     try {
-      if (!player.isValid) {
-        continue;
-      }
-      const dim = player.dimension;
-      activeDims.set(dim.id, dim);
+      hasPlayers = world.getPlayers().length > 0;
     } catch {
-      // Ignore invalid player
+      hasPlayers = false;
+    }
+    if (!hasPlayers) {
+      return {
+        status: CustomCommandStatus.Success,
+        message: `${PREFIX} \u00a77No online players; no active chunks to scan.`,
+      };
     }
   }
 
-  /** @type {Array<{ dimId: string, typeId: string, x: number, z: number }>} */
-  const samples = [];
-  for (const [dimId, dim] of activeDims) {
-    let entities;
-    try {
-      entities = dim.getEntities();
-    } catch {
-      continue;
-    }
-    for (const entity of entities) {
-      try {
-        if (!entity.isValid) {
-          continue;
-        }
-        const loc = entity.location;
-        samples.push({
-          dimId,
-          typeId: entity.typeId,
-          x: loc.x,
-          z: loc.z,
-        });
-      } catch {
-        // Ignore transient entity errors
-      }
-    }
-  }
-
-  const hotspots = rankEntityHotspots(samples);
   return {
     status: CustomCommandStatus.Success,
-    message: formatHotspotReport(hotspots, samples.length),
+    message: formatHotspotReport(scan.hotspots, scan.totalScanned),
   };
 }
 
@@ -221,7 +300,14 @@ export function handleToggleCommand(origin, store, rawTarget, rawEnabled, hooks 
     };
   }
 
-  const enabled = Boolean(rawEnabled);
+  const current =
+    target.kind === "guard"
+      ? store.isGuardEnabled(target.name)
+      : typeof store.isSubsystemEnabled === "function"
+        ? store.isSubsystemEnabled(target.name)
+        : true;
+  const enabled = typeof rawEnabled === "boolean" ? rawEnabled : !current;
+
   system.run(() => {
     if (target.kind === "guard") {
       store.setGuardEnabled(target.name, enabled);
@@ -291,8 +377,9 @@ export function handleCrowdCommand(origin, store, engine, rawCap) {
 }
 
 /**
- * Registers `/ga:tps`, `/ga:status`, `/ga:hotspots`, `/ga:toggle`, `/ga:culling`, and `/ga:crowd`
- * during `system.beforeEvents.startup`.
+ * Registers `/ga:tps`, `/ga:help`, `/ga:gui`, `/ga:status`, `/ga:hotspots`,
+ * `/ga:toggle`, `/ga:culling`, and `/ga:crowd` with native `ga:*` enums during
+ * `system.beforeEvents.startup`.
  *
  * @param {import("@minecraft/server").StartupEvent} startupEvent
  * @param {import("./stateStore.js").GalliumStore} store
@@ -303,6 +390,16 @@ export function registerGalliumCommands(startupEvent, store, engine, hooks = {})
   const registry = startupEvent?.customCommandRegistry;
   if (!registry) {
     return;
+  }
+
+  const opLevel = CommandPermissionLevel.Admin;
+  const hasEnums =
+    typeof registry.registerEnum === "function" &&
+    CustomCommandParamType.Enum !== undefined;
+
+  if (hasEnums) {
+    registry.registerEnum("ga:toggle_target", [...GA_TOGGLE_TARGET_ENUM]);
+    registry.registerEnum("ga:help_topic", [...GA_HELP_TOPICS]);
   }
 
   registry.registerCommand(
@@ -317,9 +414,34 @@ export function registerGalliumCommands(startupEvent, store, engine, hooks = {})
 
   registry.registerCommand(
     {
+      name: "ga:help",
+      description: "Show Gallium command usage and examples",
+      permissionLevel: CommandPermissionLevel.Any,
+      cheatsRequired: false,
+      optionalParameters: [
+        hasEnums
+          ? { name: "ga:help_topic", type: CustomCommandParamType.Enum }
+          : { name: "topic", type: CustomCommandParamType.String },
+      ],
+    },
+    (origin, topic) => handleHelpCommand(origin, topic),
+  );
+
+  registry.registerCommand(
+    {
+      name: "ga:gui",
+      description: "Open the interactive icon-backed Gallium dashboard (Operators)",
+      permissionLevel: opLevel,
+      cheatsRequired: false,
+    },
+    (origin) => handleGuiCommand(origin, store, engine, hooks),
+  );
+
+  registry.registerCommand(
+    {
       name: "ga:status",
       description: "Show TPS/MSPT, subsystem & guard states, culling summary, and intervention counts (Operators)",
-      permissionLevel: CommandPermissionLevel.GameDirectors,
+      permissionLevel: opLevel,
       cheatsRequired: false,
     },
     (origin) => handleStatusCommand(origin, store, engine),
@@ -329,7 +451,7 @@ export function registerGalliumCommands(startupEvent, store, engine, hooks = {})
     {
       name: "ga:hotspots",
       description: "Scan loaded chunks around online players and show top 5 entity hotspots (Operators)",
-      permissionLevel: CommandPermissionLevel.GameDirectors,
+      permissionLevel: opLevel,
       cheatsRequired: false,
     },
     (origin) => handleHotspotsCommand(origin),
@@ -338,11 +460,15 @@ export function registerGalliumCommands(startupEvent, store, engine, hooks = {})
   registry.registerCommand(
     {
       name: "ga:toggle",
-      description: "Enable or disable a Gallium guard or subsystem live (Operators)",
-      permissionLevel: CommandPermissionLevel.GameDirectors,
+      description: "Enable, disable, or flip a Gallium subsystem or guard live (Operators)",
+      permissionLevel: opLevel,
       cheatsRequired: false,
       mandatoryParameters: [
-        { name: "target", type: CustomCommandParamType.String },
+        hasEnums
+          ? { name: "ga:toggle_target", type: CustomCommandParamType.Enum }
+          : { name: "target", type: CustomCommandParamType.String },
+      ],
+      optionalParameters: [
         { name: "enabled", type: CustomCommandParamType.Boolean },
       ],
     },
@@ -358,7 +484,7 @@ export function registerGalliumCommands(startupEvent, store, engine, hooks = {})
     {
       name: "ga:culling",
       description: "Show Gallium occlusion culling ray budget, estimated ms/tick, culled counts, and cache hit rate (Operators)",
-      permissionLevel: CommandPermissionLevel.GameDirectors,
+      permissionLevel: opLevel,
       cheatsRequired: false,
     },
     (origin) => handleCullingCommand(origin, engine),
@@ -368,7 +494,7 @@ export function registerGalliumCommands(startupEvent, store, engine, hooks = {})
     {
       name: "ga:crowd",
       description: "Set opt-in visible mob crowd cap: 0 to disable or 20-200 (presets: 0, 70, 40) (Operators)",
-      permissionLevel: CommandPermissionLevel.GameDirectors,
+      permissionLevel: opLevel,
       cheatsRequired: false,
       mandatoryParameters: [
         { name: "cap", type: CustomCommandParamType.Integer },

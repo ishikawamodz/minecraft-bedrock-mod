@@ -2301,7 +2301,7 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
     }
   });
 
-  it("emits standalone gallium-visuals-v1.2.1.mcpack from packs/gallium/rp/ with distinct UUIDs, zero dependencies, PBR, and product_type addon", () => {
+  it("emits standalone gallium-visuals-v1.3.0.mcpack from packs/gallium/rp/ with distinct UUIDs, zero dependencies, PBR, and product_type addon", () => {
     const tmp = makeTempDir();
     try {
       const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -2312,9 +2312,9 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
       assert.equal(pkg.ok, true, pkg.errors.join("\n"));
 
       const visualsArtifact = pkg.artifacts.find(
-        (a) => path.basename(a.file) === "gallium-visuals-v1.2.1.mcpack",
+        (a) => path.basename(a.file) === "gallium-visuals-v1.3.0.mcpack",
       );
-      assert.ok(visualsArtifact, "gallium-visuals-v1.2.1.mcpack must be emitted");
+      assert.ok(visualsArtifact, "gallium-visuals-v1.3.0.mcpack must be emitted");
       assert.equal(visualsArtifact.kind, "mcpack");
 
       const liveRpManifest = JSON.parse(
@@ -2332,13 +2332,13 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
       assert.notEqual(derivedManifest.modules[0].uuid, liveRpManifest.modules[0].uuid);
       assert.equal("dependencies" in derivedManifest, false);
       assert.equal("pack_scope" in derivedManifest, false);
-      assert.deepEqual(derivedManifest.header.version, [1, 2, 1]);
-      assert.deepEqual(derivedManifest.modules[0].version, [1, 2, 1]);
+      assert.deepEqual(derivedManifest.header.version, [1, 3, 0]);
+      assert.deepEqual(derivedManifest.modules[0].version, [1, 3, 0]);
       assert.ok(derivedManifest.capabilities?.includes("pbr"));
       assert.equal(derivedManifest.metadata?.product_type, "addon");
 
       const derivedLang = zipEntries.get("texts/en_US.lang").toString("utf8");
-      assert.match(derivedLang, /^pack\.name=Gallium Visuals RP v1\.2\.1$/m);
+      assert.match(derivedLang, /^pack\.name=Gallium Visuals RP v1\.3\.0$/m);
       assert.match(derivedLang, /Global Resources/);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
