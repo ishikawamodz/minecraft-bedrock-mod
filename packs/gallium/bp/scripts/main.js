@@ -75,6 +75,7 @@ world.afterEvents.worldLoad.subscribe(() => {
 
   restoreLegacySettings(world);
   store.loadFromWorld();
+  store.subscribeLifecycle();
   fogManager.setEnabled(store.isSubsystemEnabled("fog"));
   cullingEngine.setEnabled(store.isSubsystemEnabled("culling"));
   cullingEngine.setCrowdCap(store.getCrowdCap());

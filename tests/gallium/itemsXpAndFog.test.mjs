@@ -478,14 +478,18 @@ describe("Gallium fog stack manager, lossless item stack-packer, and zero-loss X
 
     const calls = [];
     const dim = {
-      spawnXp(amount, loc) {
+      spawnXp(loc, amount) {
+        assert.equal(typeof loc, "object", "first arg to dimension.spawnXp must be location Vector3");
+        assert.equal(typeof amount, "number", "second arg to dimension.spawnXp must be amount number");
         assert.ok(amount >= 1 && amount <= 12000, `spawnXp out of range: ${amount}`);
-        calls.push({ amount, loc });
+        calls.push({ loc, amount });
       },
     };
-    const spawned = safeSpawnXp(dim, 25000, { x: 10, y: 64, z: 10 });
+    const spawnLoc = { x: 10, y: 64, z: 10 };
+    const spawned = safeSpawnXp(dim, 25000, spawnLoc);
     assert.equal(spawned, 25000);
     assert.deepEqual(calls.map((c) => c.amount), [12000, 12000, 1000]);
+    assert.deepEqual(calls[0].loc, spawnLoc);
 
     // Guards invalid coords and throwing spawnXp cleanly
     assert.equal(safeSpawnXp(dim, 100, { x: Number.NaN, y: 64, z: 0 }), 0);

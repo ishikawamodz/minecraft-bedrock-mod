@@ -372,11 +372,11 @@ export function splitXpSpawnAmounts(total) {
 }
 
 /**
- * Safely spawns XP orbs via Bedrock 26.70 `dimension.spawnXp(amount, location)`,
+ * Safely spawns XP orbs via Bedrock 26.70 `dimension.spawnXp(location, amount)`,
  * strictly clamping/splitting every call into `[1, 12000]` chunks and guarding
  * against unloaded-chunk / out-of-world throws.
  *
- * @param {{ spawnXp?: (amount: number, location: Vec3) => unknown } | null | undefined} dimension
+ * @param {{ spawnXp?: (location: Vec3, amount: number) => unknown } | null | undefined} dimension
  * @param {number} amount
  * @param {Vec3 | null | undefined} location
  * @returns {number} total XP successfully spawned
@@ -394,7 +394,7 @@ export function safeSpawnXp(dimension, amount, location) {
     const chunk = clampXpSpawnAmount(chunks[i]);
     if (chunk < XP_SPAWN_MIN) continue;
     const ok = attempt(() => {
-      dimension.spawnXp(chunk, location);
+      dimension.spawnXp(location, chunk);
       return true;
     }, false);
     if (ok) {

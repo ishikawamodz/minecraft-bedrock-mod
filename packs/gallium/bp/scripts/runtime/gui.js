@@ -19,6 +19,7 @@ import { system, world } from "@minecraft/server";
 import {
   ActionFormData,
   FormCancelationReason,
+  MessageFormData,
   ModalFormData,
 } from "@minecraft/server-ui";
 import {
@@ -381,6 +382,9 @@ async function showSubsystemsModal(player, store, engine, hooks) {
 
   const res = await showFormAfterChatClose(player, form);
   if (!res || res.canceled || !Array.isArray(res.formValues)) {
+    if (!player || !player.isValid) {
+      return;
+    }
     await showMainMenu(player, store, engine, hooks);
     return;
   }
@@ -404,6 +408,31 @@ async function showSubsystemsModal(player, store, engine, hooks) {
     safeSend(player, `${PREFIX} \u00a77Updated subsystems: ${changed.join("\u00a77, ")}\u00a77.`);
   }
   await showMainMenu(player, store, engine, hooks);
+}
+
+/**
+ * Confirms an aggressive crowd cap (`cap > 0 && cap <= 40`) via `MessageFormData`.
+ * Returns true ONLY when the Operator explicitly selects button2 (`selection === 1`).
+ *
+ * @param {import("@minecraft/server").Player} player
+ * @param {number} cap
+ * @returns {Promise<boolean>}
+ */
+async function confirmAggressiveCrowdCap(player, cap) {
+  if (!player || !player.isValid || !isPlayerOperator(player)) {
+    safeSend(player, `${PREFIX} \u00a7cOperator permission required.`);
+    return false;
+  }
+  const confirmForm = new MessageFormData()
+    .title("\u00a7eConfirm Aggressive Crowd Cap")
+    .body(
+      `\u00a77Set visible mob crowd cap to \u00a7e${cap}\u00a77?\n` +
+        "\u00a77Distant non-exempt mobs beyond this cap will be hidden on clients to save GPU time.",
+    )
+    .button1("\u00a77Cancel")
+    .button2("\u00a7cConfirm");
+  const cRes = await showFormAfterChatClose(player, confirmForm);
+  return Boolean(cRes && !cRes.canceled && cRes.selection === 1 && isPlayerOperator(player));
 }
 
 async function showCrowdCapMenu(player, store, engine, hooks) {
@@ -443,6 +472,16 @@ async function showCrowdCapMenu(player, store, engine, hooks) {
 
   if (res.selection < CROWD_PRESET_ITEMS.length) {
     const chosen = CROWD_PRESET_ITEMS[res.selection];
+    if (chosen.cap > 0 && chosen.cap <= 40) {
+      const confirmed = await confirmAggressiveCrowdCap(player, chosen.cap);
+      if (!confirmed) {
+        if (!player || !player.isValid) {
+          return;
+        }
+        await showCrowdCapMenu(player, store, engine, hooks);
+        return;
+      }
+    }
     applyCrowdCap(player, store, engine, chosen.cap);
     await showMainMenu(player, store, engine, hooks);
     return;
@@ -489,6 +528,9 @@ async function showCustomCrowdCapModal(player, store, engine, hooks) {
 
   const res = await showFormAfterChatClose(player, form);
   if (!res || res.canceled || !Array.isArray(res.formValues)) {
+    if (!player || !player.isValid) {
+      return;
+    }
     await showCrowdCapMenu(player, store, engine, hooks);
     return;
   }
@@ -508,6 +550,17 @@ async function showCustomCrowdCapModal(player, store, engine, hooks) {
     );
     await showCrowdCapMenu(player, store, engine, hooks);
     return;
+  }
+
+  if (normalized > 0 && normalized <= 40) {
+    const confirmed = await confirmAggressiveCrowdCap(player, normalized);
+    if (!confirmed) {
+      if (!player || !player.isValid) {
+        return;
+      }
+      await showCrowdCapMenu(player, store, engine, hooks);
+      return;
+    }
   }
 
   applyCrowdCap(player, store, engine, normalized);
@@ -531,6 +584,9 @@ async function showGuardsModal(player, store, engine, hooks) {
 
   const res = await showFormAfterChatClose(player, form);
   if (!res || res.canceled || !Array.isArray(res.formValues)) {
+    if (!player || !player.isValid) {
+      return;
+    }
     await showMainMenu(player, store, engine, hooks);
     return;
   }
@@ -649,6 +705,22 @@ async function showHotspotDetail(player, store, engine, hooks, hotspot) {
   }
 
   if (res.selection === 0) {
+    const confirmForm = new MessageFormData()
+      .title("\u00a7eConfirm Hotspot Teleport")
+      .body(
+        `\u00a77Teleport to \u00a7f${dimLabel} (${targetX}, ${targetY}, ${targetZ})\u00a77?\n` +
+          `\u00a77Chunk (${hotspot.cx}, ${hotspot.cz}) has \u00a7e${hotspot.total} \u00a77loaded entities.`,
+      )
+      .button1("\u00a77Cancel")
+      .button2("\u00a7aTeleport");
+    const cRes = await showFormAfterChatClose(player, confirmForm);
+    if (!cRes || cRes.canceled || cRes.selection !== 1 || !player || !player.isValid || !isPlayerOperator(player)) {
+      if (player && player.isValid && isPlayerOperator(player)) {
+        await showHotspotsMenu(player, store, engine, hooks);
+      }
+      return;
+    }
+
     try {
       const targetDim = world.getDimension(hotspot.dimId);
       player.teleport(

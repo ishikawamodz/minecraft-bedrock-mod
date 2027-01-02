@@ -513,7 +513,7 @@ test("runPatchRpCulling full pipeline with SP1 subpack, ZIP readback, and report
     const manifest = JSON.parse(entries.get("manifest.json").toString("utf8"));
     assert.equal(manifest.format_version, 2);
     assert.deepEqual(manifest.header.version, [1, 3, 0]);
-    assert.deepEqual(manifest.header.min_engine_version, [1, 21, 120]);
+    assert.deepEqual(manifest.header.min_engine_version, [1, 26, 70]);
     assert.deepEqual(manifest.capabilities, ["pbr"]);
     assert.equal(manifest.metadata.product_type, "addon");
     assert.equal(manifest.dependencies, undefined);

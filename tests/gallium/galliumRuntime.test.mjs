@@ -111,8 +111,34 @@ class MockModalFormData {
   }
 }
 
+class MockMessageFormData {
+  constructor() {
+    this.kind = "message";
+    this._title = "";
+    this._body = "";
+    this._button1 = "";
+    this._button2 = "";
+  }
+  title(t) { this._title = t; return this; }
+  body(b) { this._body = b; return this; }
+  button1(b) { this._button1 = b; return this; }
+  button2(b) { this._button2 = b; return this; }
+  async show(player) {
+    mockState.shownForms.push({
+      kind: this.kind,
+      title: this._title,
+      body: this._body,
+      button1: this._button1,
+      button2: this._button2,
+      playerId: player?.id,
+    });
+    return mockState.formResponses.shift() ?? { canceled: true, cancelationReason: "UserClosed" };
+  }
+}
+
 const mockUiModule = {
   ActionFormData: MockActionFormData,
+  MessageFormData: MockMessageFormData,
   ModalFormData: MockModalFormData,
   FormCancelationReason: { UserBusy: "UserBusy", UserClosed: "UserClosed" },
 };
@@ -153,6 +179,7 @@ module.registerHooks({
         source: `
           const u = globalThis.__GALLIUM_MOCK_UI__;
           export const ActionFormData = u.ActionFormData;
+          export const MessageFormData = u.MessageFormData;
           export const ModalFormData = u.ModalFormData;
           export const FormCancelationReason = u.FormCancelationReason;
         `,
@@ -1005,23 +1032,32 @@ describe("Gallium runtime engine & /ga:* command authorization", () => {
     // 1. UserBusy retry on main menu -> Main Menu selection 0 (Subsystems)
     // 2. Subsystems Modal -> disable fog ([true, true, true, false])
     // 3. Back to Main Menu -> selection 1 (Crowd Cap)
-    // 4. Crowd Cap -> selection 2 (Preset 40)
-    // 5. Back to Main Menu -> selection 2 (Lag-Machine Guards)
-    // 6. Guards Modal -> disable explosion ([true, false, true, true, true])
-    // 7. Back to Main Menu -> selection 3 (Entity Hotspots)
-    // 8. Hotspots Menu -> selection 0 (First hotspot)
-    // 9. Hotspot Detail -> selection 0 (One-tap Teleport!)
+    // 4. Crowd Cap -> selection 2 (Preset 40) -> MessageFormData Cancel (0) -> returns to Crowd Cap
+    // 5. Crowd Cap -> selection 2 (Preset 40) -> MessageFormData Confirm (1) -> applies 40
+    // 6. Back to Main Menu -> selection 2 (Lag-Machine Guards)
+    // 7. Guards Modal -> disable explosion ([true, false, true, true, true])
+    // 8. Back to Main Menu -> selection 3 (Entity Hotspots)
+    // 9. Hotspots Menu -> selection 0 (First hotspot) -> Detail selection 0 (Teleport)
+    // 10. Hotspot Teleport MessageFormData Cancel (0) -> returns to Hotspots Menu
+    // 11. Hotspots Menu -> selection 0 -> Detail selection 0 -> MessageFormData Confirm (1) -> teleports!
     mockState.formResponses.push(
       { canceled: true, cancelationReason: "UserBusy" },
       { canceled: false, selection: 0 },
       { canceled: false, formValues: [true, true, true, false] },
       { canceled: false, selection: 1 },
       { canceled: false, selection: 2 },
+      { canceled: false, selection: 0 }, // Cancel aggressive crowd cap 40
+      { canceled: false, selection: 2 },
+      { canceled: false, selection: 1 }, // Confirm aggressive crowd cap 40
       { canceled: false, selection: 2 },
       { canceled: false, formValues: [true, false, true, true, true] },
       { canceled: false, selection: 3 },
       { canceled: false, selection: 0 },
       { canceled: false, selection: 0 },
+      { canceled: false, selection: 0 }, // Cancel hotspot teleport
+      { canceled: false, selection: 0 },
+      { canceled: false, selection: 0 },
+      { canceled: false, selection: 1 }, // Confirm hotspot teleport
     );
 
     const guiRes = handleGuiCommand({ sourceEntity: opPlayer }, store, engine, hooks);
@@ -1033,12 +1069,15 @@ describe("Gallium runtime engine & /ga:* command authorization", () => {
     assert.equal(store.activeGuiPlayers.has(opPlayer.id), false, "activeGuiPlayers lock must release on exit");
     assert.equal(store.isSubsystemEnabled("fog"), false, "Subsystems modal must persist fog=false");
     assert.deepEqual(fogStates, [false], "fogManager.setEnabled(false) must fire live");
-    assert.equal(store.getCrowdCap(), 40, "Crowd Cap preset 40 must persist");
+    assert.equal(store.getCrowdCap(), 40, "Crowd Cap preset 40 must persist after confirmation");
     assert.equal(engine.crowdCap, 40, "Crowd Cap preset 40 must apply to engine");
     assert.equal(store.isGuardEnabled("explosion"), false, "Guards modal must persist explosion=false");
-    assert.equal(teleports.length, 1, "One-tap hotspot teleport must invoke player.teleport");
+    assert.equal(teleports.length, 1, "Hotspot teleport must execute only after Confirm=1 (not on Cancel=0)");
     assert.equal(teleports[0].opts.dimension.id, "minecraft:overworld");
     assert.equal(teleports[0].loc.y, 71);
+
+    const confirmForms = mockState.shownForms.filter((f) => f.kind === "message");
+    assert.equal(confirmForms.length, 4, "must show MessageFormData for both crowd cap <= 40 and hotspot teleport");
 
     // Verify every ActionFormData button carries an icon path
     const actionForms = mockState.shownForms.filter((f) => f.kind === "action");
@@ -1052,7 +1091,38 @@ describe("Gallium runtime engine & /ga:* command authorization", () => {
       }
     }
 
-    // Verify direct openGalliumGui concurrency lock & Help screen
+    // Verify Cancel=0 on aggressive custom crowd cap (30) aborts cleanly without mutating cap
+    mockState.shownForms.length = 0;
+    mockState.formResponses.length = 0;
+    store.setCrowdCap(0);
+    engine.crowdCap = 0;
+    mockState.formResponses.push(
+      { canceled: false, selection: 1 }, // Crowd Cap menu
+      { canceled: false, selection: 3 }, // Custom Cap modal
+      { canceled: false, formValues: ["30"] }, // Aggressive custom cap <= 40
+      { canceled: false, selection: 0 }, // Cancel (button1)
+      { canceled: true, cancelationReason: "UserClosed" },
+    );
+    openGalliumGui(opPlayer, store, engine, hooks);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(store.getCrowdCap(), 0, "Cancel=0 on custom crowd cap <= 40 must not mutate crowd cap");
+    assert.equal(engine.crowdCap, 0);
+
+    // Verify Cancel=0 on Hotspot Teleport aborts cleanly without calling player.teleport
+    mockState.shownForms.length = 0;
+    mockState.formResponses.length = 0;
+    mockState.formResponses.push(
+      { canceled: false, selection: 3 }, // Hotspots menu
+      { canceled: false, selection: 0 }, // First hotspot
+      { canceled: false, selection: 0 }, // Teleport button
+      { canceled: false, selection: 0 }, // Cancel (button1)
+      { canceled: true, cancelationReason: "UserClosed" },
+    );
+    openGalliumGui(opPlayer, store, engine, hooks);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(teleports.length, 1, "Cancel=0 on Hotspot Teleport must not teleport player");
+
+    // Verify direct openGalliumGui Help screen
     mockState.shownForms.length = 0;
     mockState.formResponses.push(
       { canceled: false, selection: 5 }, // Built-in Help
@@ -1065,5 +1135,18 @@ describe("Gallium runtime engine & /ga:* command authorization", () => {
       "Built-in Help screen must list /ga:* commands",
     );
   });
+
+  it("clears store.activeGuiPlayers on playerLeave via store.subscribeLifecycle()", () => {
+    mockState.events.playerLeave.length = 0;
+    const store = new GalliumStore();
+    store.subscribeLifecycle();
+    store.activeGuiPlayers.add("op_dc");
+    assert.equal(store.activeGuiPlayers.has("op_dc"), true);
+    assert.equal(mockState.events.playerLeave.length, 1);
+
+    mockState.events.playerLeave[0]({ playerId: "op_dc" });
+    assert.equal(store.activeGuiPlayers.has("op_dc"), false, "playerLeave must clear activeGuiPlayers lock");
+  });
 });
+
 

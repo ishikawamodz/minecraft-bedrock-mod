@@ -844,7 +844,7 @@ export function buildOverlayManifest({ sourceUuid, subpack, galliumVersion, rese
       description: "pack.description",
       uuid: headerUuid,
       version: [...galliumVersion],
-      min_engine_version: [1, 21, 120],
+      min_engine_version: [1, 26, 70],
     },
     modules: [
       {

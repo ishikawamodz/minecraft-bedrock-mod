@@ -45,6 +45,17 @@ export class GalliumStore {
     this.alertCooldown = new AlertCooldownTracker(OP_ALERT_COOLDOWN_MS);
     /** @type {Set<string>} */
     this.activeGuiPlayers = new Set();
+    this.lifecycleSubscribed = false;
+  }
+
+  subscribeLifecycle() {
+    if (this.lifecycleSubscribed) {
+      return;
+    }
+    this.lifecycleSubscribed = true;
+    world.afterEvents?.playerLeave?.subscribe(({ playerId }) => {
+      this.activeGuiPlayers.delete(playerId);
+    });
   }
 
   loadFromWorld() {
