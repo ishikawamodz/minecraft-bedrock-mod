@@ -15,6 +15,7 @@ import { system } from "@minecraft/server";
 import {
   ActionFormData,
   FormCancelationReason,
+  MessageFormData,
   ModalFormData,
 } from "@minecraft/server-ui";
 import { PACK_VERSION } from "../config.js";
@@ -165,6 +166,30 @@ export function openWorldBorderGui(player, store) {
 }
 
 /**
+ * Shows a `MessageFormData` confirmation modal for destructive border changes
+ * (disabling an active border or shrinking an active border by > 50%).
+ * Returns true ONLY when the Operator explicitly selects button2 (`selection === 1`).
+ *
+ * @param {import("@minecraft/server").Player} player
+ * @param {string} title
+ * @param {string} body
+ * @returns {Promise<boolean>}
+ */
+async function confirmDestructiveBorderChange(player, title, body) {
+  if (!isPlayerOperator(player)) {
+    safeSend(player, `${PREFIX_SHORT} \u00a7cOperator permission required.`);
+    return false;
+  }
+  const confirmForm = new MessageFormData()
+    .title(title)
+    .body(body)
+    .button1("\u00a77Cancel")
+    .button2("\u00a7cConfirm");
+  const cRes = await showFormAfterChatClose(player, confirmForm);
+  return Boolean(cRes && !cRes.canceled && cRes.selection === 1 && isPlayerOperator(player));
+}
+
+/**
  * Main Operator World Border menu.
  *
  * @param {import("@minecraft/server").Player} player
@@ -229,6 +254,27 @@ async function showMainMenu(player, store) {
   }
 
   if (res.selection === DIMENSION_META.length) {
+    const nether = store.getDimension(NETHER_ID);
+    const currentOw = store.getDimension(OVERWORLD_ID);
+    const nextNetherDia = computeLinkedNetherDiameter(
+      currentOw?.diameter ?? 24000,
+      store.config.limits.minDiameter,
+      store.config.limits.maxDiameter,
+    );
+    if (nether && nether.enabled && nextNetherDia < nether.diameter * 0.5) {
+      const confirmed = await confirmDestructiveBorderChange(
+        player,
+        "\u00a7cConfirm Nether Border Shrink",
+        `\u00a7eSyncing Nether 8:1 will shrink the active Nether border by more than 50%:\n` +
+          `\u00a77${nether.diameter} -> \u00a7f${nextNetherDia}\u00a77.\n\nProceed?`,
+      );
+      if (!confirmed) {
+        if (player && player.isValid) {
+          await showMainMenu(player, store);
+        }
+        return;
+      }
+    }
     const synced = store.syncNetherFromOverworld();
     const rad = Math.floor(synced.diameter / 2);
     safeSound(player, "random.orb", 1.2);
@@ -308,6 +354,19 @@ async function showDimensionMenu(player, store, dimId, label) {
 
   if (res.selection === 0) {
     const nextEnabled = !dc.enabled;
+    if (dc.enabled && !nextEnabled) {
+      const confirmed = await confirmDestructiveBorderChange(
+        player,
+        `\u00a7cDisable ${label} Border?`,
+        `\u00a7eDisabling the ${label} border removes all boundary enforcement in ${label}.\n\nProceed?`,
+      );
+      if (!confirmed) {
+        if (player && player.isValid) {
+          await showDimensionMenu(player, store, dimId, label);
+        }
+        return;
+      }
+    }
     store.setEnabled(dimId, nextEnabled);
     safeSound(player, "random.orb", 1.1);
     safeSend(
@@ -327,6 +386,20 @@ async function showDimensionMenu(player, store, dimId, label) {
   if (presetIndex >= 0 && presetIndex < presets.length) {
     const chosenDia = presets[presetIndex];
     const chosenRad = Math.floor(chosenDia / 2);
+    if (dc.enabled && chosenDia < dc.diameter * 0.5) {
+      const confirmed = await confirmDestructiveBorderChange(
+        player,
+        `\u00a7cConfirm ${label} Border Shrink`,
+        `\u00a7eThis preset shrinks the active ${label} border by more than 50%:\n` +
+          `\u00a77${dc.diameter} -> \u00a7f${chosenDia}\u00a77.\n\nProceed?`,
+      );
+      if (!confirmed) {
+        if (player && player.isValid) {
+          await showDimensionMenu(player, store, dimId, label);
+        }
+        return;
+      }
+    }
     store.setDiameter(dimId, chosenDia);
     safeSound(player, "random.orb", 1.2);
     const overlapNote =
@@ -390,6 +463,9 @@ async function showCustomEditorForm(player, store, dimId, label) {
 
   const res = await showFormAfterChatClose(player, form);
   if (!res || res.canceled || !Array.isArray(res.formValues)) {
+    if (!player || !player.isValid) {
+      return;
+    }
     await showDimensionMenu(player, store, dimId, label);
     return;
   }
@@ -409,6 +485,11 @@ async function showCustomEditorForm(player, store, dimId, label) {
     await showDimensionMenu(player, store, dimId, label);
     return;
   }
+
+  const nextDiameter =
+    parsedRadius.radius === currentRadius && dc.diameter % 2 === 1
+      ? dc.diameter
+      : parsedRadius.diameter;
 
   const usePos = Boolean(res.formValues[4]);
   let nextX = null;
@@ -456,19 +537,38 @@ async function showCustomEditorForm(player, store, dimId, label) {
     return;
   }
 
+  const isDisabling = dc.enabled && !nextEnabled;
+  const isLargeShrink = dc.enabled && nextEnabled && nextDiameter < dc.diameter * 0.5;
+  if (isDisabling || isLargeShrink) {
+    const confirmTitle = isDisabling
+      ? `\u00a7cDisable ${label} Border?`
+      : `\u00a7cConfirm ${label} Border Shrink`;
+    const confirmBody = isDisabling
+      ? `\u00a7eDisabling the ${label} border removes all boundary enforcement in ${label}.\n\nProceed?`
+      : `\u00a7eThis edit shrinks the active ${label} border by more than 50%:\n` +
+        `\u00a77${dc.diameter} -> \u00a7f${nextDiameter}\u00a77.\n\nProceed?`;
+    const confirmed = await confirmDestructiveBorderChange(player, confirmTitle, confirmBody);
+    if (!confirmed) {
+      if (player && player.isValid) {
+        await showDimensionMenu(player, store, dimId, label);
+      }
+      return;
+    }
+  }
+
   dc.enabled = nextEnabled;
-  dc.diameter = parsedRadius.diameter;
+  dc.diameter = nextDiameter;
   dc.center = { x: Math.trunc(nextX), z: Math.trunc(nextZ) };
   store.saveToWorld();
 
   const overlapNote =
-    dimId === OVERWORLD_ID && parsedRadius.diameter < SPAWN_PROTECTION_RTP_OVERLAP_DIAMETER
+    dimId === OVERWORLD_ID && nextDiameter < SPAWN_PROTECTION_RTP_OVERLAP_DIAMETER
       ? " \u00a76(Warning: Overworld diameter < 2000 may overlap /sp:rtp if Spawn Protection is installed.)"
       : "";
   safeSound(player, "random.orb", 1.2);
   safeSend(
     player,
-    `${PREFIX_SHORT} \u00a7aUpdated \u00a7f${formatDimensionName(dimId)}\u00a7a: ${nextEnabled ? "\u00a7aON" : "\u00a7cOFF"} \u00a77(size=${parsedRadius.diameter}, +/-${parsedRadius.radius}, center=${dc.center.x},${dc.center.z}).${overlapNote}`,
+    `${PREFIX_SHORT} \u00a7aUpdated \u00a7f${formatDimensionName(dimId)}\u00a7a: ${nextEnabled ? "\u00a7aON" : "\u00a7cOFF"} \u00a77(size=${nextDiameter}, +/-${Math.floor(nextDiameter / 2)}, center=${dc.center.x},${dc.center.z}).${overlapNote}`,
   );
   await showDimensionMenu(player, store, dimId, label);
 }

@@ -8,6 +8,8 @@ const mockState = {
   nextHandle: 1,
   activeIntervals: new Map(),
   pendingTimeouts: [],
+  deferSystemRun: false,
+  pendingRuns: [],
   dynamicProps: new Map(),
   formQueue: [],
   shownForms: [],
@@ -141,6 +143,43 @@ class MockModalFormData {
   }
 }
 
+class MockMessageFormData {
+  constructor() {
+    this.kind = "message";
+    this._title = "";
+    this._body = "";
+    this._button1 = "";
+    this._button2 = "";
+  }
+  title(t) {
+    this._title = t;
+    return this;
+  }
+  body(b) {
+    this._body = b;
+    return this;
+  }
+  button1(b) {
+    this._button1 = b;
+    return this;
+  }
+  button2(b) {
+    this._button2 = b;
+    return this;
+  }
+  async show(player) {
+    mockState.shownForms.push({
+      kind: this.kind,
+      title: this._title,
+      body: this._body,
+      button1: this._button1,
+      button2: this._button2,
+      playerId: player.id,
+    });
+    return mockState.formQueue.shift() ?? { canceled: true, cancelationReason: "UserClosed" };
+  }
+}
+
 globalThis.__WB_MOCK_MC__ = {
   Player: MockPlayer,
   GameMode: { Survival: "Survival", Adventure: "Adventure", Creative: "Creative", Spectator: "Spectator" },
@@ -153,8 +192,13 @@ globalThis.__WB_MOCK_MC__ = {
       return mockState.currentTick;
     },
     run(fn) {
-      fn();
-      return mockState.nextHandle++;
+      const id = mockState.nextHandle++;
+      if (mockState.deferSystemRun) {
+        mockState.pendingRuns.push({ id, fn });
+      } else {
+        fn();
+      }
+      return id;
     },
     runTimeout(fn, ticks) {
       const id = mockState.nextHandle++;
@@ -195,6 +239,7 @@ globalThis.__WB_MOCK_MC__ = {
 
 globalThis.__WB_MOCK_UI__ = {
   ActionFormData: MockActionFormData,
+  MessageFormData: MockMessageFormData,
   ModalFormData: MockModalFormData,
   FormCancelationReason: { UserBusy: "UserBusy", UserClosed: "UserClosed" },
 };
@@ -234,6 +279,7 @@ module.registerHooks({
         source: `
           const u = globalThis.__WB_MOCK_UI__;
           export const ActionFormData = u.ActionFormData;
+          export const MessageFormData = u.MessageFormData;
           export const ModalFormData = u.ModalFormData;
           export const FormCancelationReason = u.FormCancelationReason;
         `,
@@ -265,6 +311,8 @@ function resetEvents() {
   }
   mockState.activeIntervals.clear();
   mockState.pendingTimeouts.length = 0;
+  mockState.deferSystemRun = false;
+  mockState.pendingRuns.length = 0;
   mockState.formQueue.length = 0;
   mockState.shownForms.length = 0;
   mockState.players = [];
@@ -458,7 +506,7 @@ describe("World Border 1.1.0 runtime — Nether 8:1 arrival, 26.70 edge-clip & m
     assert.equal(pFailMount.location.x, 11998.5);
   });
 
-  it("rescues End Gateway edge-clip over End Void to lastSafeLocation or End center instead of dropping into void", () => {
+  it("rescues End Gateway edge-clip over End Void to lastSafeLocation or End center, skips air floors, and clamps Y=32767", () => {
     resetEvents();
     const store = new WorldBorderStore();
     store.setEnabled("minecraft:the_end", true);
@@ -467,12 +515,22 @@ describe("World Border 1.1.0 runtime — Nether 8:1 arrival, 26.70 edge-clip & m
     const endVoidDim = {
       id: "minecraft:the_end",
       heightRange: { min: 0, max: 256 },
-      getBlock: () => ({ typeId: "minecraft:air", isAir: true, isLiquid: false }),
+      getBlock: ({ x, y, z }) => {
+        if (Math.floor(x) === 10 && Math.floor(z) === 10 && Math.floor(y) === 64) {
+          return { typeId: "minecraft:end_stone", isAir: false, isLiquid: false };
+        }
+        return { typeId: "minecraft:air", isAir: true, isLiquid: false };
+      },
       getTopmostBlock: () => null, // pure void
     };
 
-    const pEnd = makePlayer("end_p", 10, 10, { dimension: endVoidDim, y: 65 });
-    // First tick inside records lastSafeLocation
+    // Standing over pure air/void MUST NOT record lastSafeLocation even when isOnGround === true
+    const pAir = makePlayer("air_p", 25, 25, { dimension: endVoidDim, y: 65, isOnGround: true });
+    enforcePlayerBorder(pAir, store);
+    assert.equal(store.getLastSafeLocation("air_p"), null, "must not record lastSafeLocation over air/void");
+
+    // Standing on solid end_stone at (10, 64, 10) records lastSafeLocation
+    const pEnd = makePlayer("end_p", 10, 10, { dimension: endVoidDim, y: 65, isOnGround: true });
     enforcePlayerBorder(pEnd, store);
     assert.deepEqual(store.getLastSafeLocation("end_p"), {
       dimensionId: "minecraft:the_end",
@@ -487,13 +545,120 @@ describe("World Border 1.1.0 runtime — Nether 8:1 arrival, 26.70 edge-clip & m
     assert.equal(pEnd.teleports.length, 1);
     assert.deepEqual(pEnd.location, { x: 10, y: 65, z: 10 }, "must rescue to lastSafeLocation instead of End Void");
 
-    // Without lastSafeLocation, falls back to End center (0.5, 65, 0.5)
+    // Without lastSafeLocation and with Bedrock Y=32767 sentinel, clamps safely within heightRange (End -> 64)
     store.clearPlayer("end_p");
-    pEnd.location = { x: 1000, y: 65, z: 0 };
+    pEnd.location = { x: 1000, y: 32767, z: 0 };
     enforcePlayerBorder(pEnd, store);
-    assert.deepEqual(pEnd.location, { x: 0.5, y: 65, z: 0.5 });
+    assert.deepEqual(pEnd.location, { x: 0.5, y: 64, z: 0.5 });
+
+    // Overworld fallback with Y=32767 sentinel clamps safely within heightRange (Overworld -> 100)
+    const pOw = makePlayer("ow_sentinel", 12500, 0, { y: 32767 });
+    enforcePlayerBorder(pOw, store);
+    assert.equal(pOw.teleports.length, 1);
+    assert.equal(pOw.location.y, 100, "Overworld Y=32767 fallback must clamp to 100 within heightRange");
+  });
+
+  it("defers mounted passenger verification to next tick and avoids false same-tick ejection", () => {
+    resetEvents();
+    mockState.deferSystemRun = true;
+    const store = new WorldBorderStore();
+
+    // Case A: player.location lags on same tick after mount.teleport, then updates inside before next tick -> NO eject
+    let ejectedA = false;
+    const pLag = makePlayer("rider_lag", 12002, 0);
+    const boatA = {
+      isValid: true,
+      clearVelocity() {},
+      teleport() {
+        // Simulate Bedrock same-tick lag: do NOT update pLag.location synchronously
+      },
+      getComponent(id) {
+        if (id === "minecraft:rideable") {
+          return {
+            ejectRider() {
+              ejectedA = true;
+            },
+          };
+        }
+        return undefined;
+      },
+    };
+    pLag._components.set("minecraft:riding", { entityRidingOn: boatA });
+
+    enforcePlayerBorder(pLag, store);
+    assert.equal(ejectedA, false, "must NOT eject rider synchronously on stale same-tick player.location");
+    assert.equal(pLag.teleports.length, 0);
+
+    // Engine syncs rider inside before next tick
+    pLag.location = { x: 11998.5, y: 64, z: 0 };
+    while (mockState.pendingRuns.length > 0) {
+      mockState.pendingRuns.shift().fn();
+    }
+    assert.equal(ejectedA, false, "must NOT eject when rider location is inside on next tick");
+    assert.equal(pLag.teleports.length, 0);
+
+    // Case B: rider STILL stuck outside on next tick -> eject + clearVelocity + player.teleport + fall grace
+    let ejectedB = false;
+    const pStuck = makePlayer("rider_stuck", 12002, 0);
+    const boatB = {
+      isValid: true,
+      clearVelocity() {},
+      teleport() {
+        // Leaves pStuck.location outside even on next tick
+      },
+      getComponent(id) {
+        if (id === "minecraft:rideable") {
+          return {
+            ejectRider(r) {
+              if (r === pStuck) {
+                ejectedB = true;
+              }
+            },
+          };
+        }
+        return undefined;
+      },
+    };
+    pStuck._components.set("minecraft:riding", { entityRidingOn: boatB });
+
+    enforcePlayerBorder(pStuck, store);
+    assert.equal(ejectedB, false, "must wait for next tick before ejecting");
+    while (mockState.pendingRuns.length > 0) {
+      mockState.pendingRuns.shift().fn();
+    }
+    assert.equal(ejectedB, true, "must eject rider on next tick if still outside");
+    assert.equal(pStuck.clearedVelocity, 1);
+    assert.equal(pStuck.teleports.length, 1);
+    assert.equal(pStuck.location.x, 11998.5);
+    assert.equal(store.hasFallGrace(pStuck.id, mockState.currentTick), true);
+  });
+
+  it("handles throwing projectile.typeId getter on projectileHitBlock without throwing", () => {
+    resetEvents();
+    const store = new WorldBorderStore();
+    startBorderLoops(store);
+
+    const onPearlHit = mockState.events.projectileHitBlock[0];
+    const throwingProjectile = {
+      get typeId() {
+        throw new Error("Entity has been invalidated");
+      },
+    };
+    assert.doesNotThrow(() => {
+      onPearlHit({ projectile: throwingProjectile, source: makePlayer("pearl_err", 12010, 0) });
+    });
   });
 });
+
+async function flushGuiQueue() {
+  for (let i = 0; i < 30; i++) {
+    await Promise.resolve();
+    while (mockState.pendingTimeouts.length > 0) {
+      mockState.pendingTimeouts.shift().fn();
+    }
+    await new Promise((r) => setTimeout(r, 0));
+  }
+}
 
 describe("World Border 1.1.0 commands & Operator /wb:gui", () => {
   it("registers wb:* native enums, CommandPermissionLevel.Admin, role-aware /wb:help, and /wb:toggle flip", () => {
@@ -560,33 +725,27 @@ describe("World Border 1.1.0 commands & Operator /wb:gui", () => {
 
     // Queue:
     // 1. UserBusy retry -> Main menu select 0 (Overworld)
-    // 2. Overworld menu select 2 (first preset: 1000)
+    // 2. Overworld menu select 2 (first preset: 1000, >50% shrink from 24000 -> confirm selection 1)
     // 3. Overworld menu select 1 (Edit Radius & Center ModalFormData)
     // 4. ModalFormData submit: enabled=true, radius="4000" (-> diameter 8000), centerX="160", centerZ="-80", usePos=false
     // 5. Overworld menu select Back (index 8: toggle + editor + 6 presets = 8)
-    // 6. Main menu select 3 (Sync Nether 8:1 -> diameter 1000, center 20,-10)
+    // 6. Main menu select 3 (Sync Nether 8:1: 3000 -> 1000, >50% shrink -> confirm selection 1)
     // 7. Main menu cancel
     mockState.formQueue.push(
       { canceled: true, cancelationReason: "UserBusy" },
       { canceled: false, selection: 0 },
       { canceled: false, selection: 2 },
+      { canceled: false, selection: 1 }, // Confirm >50% preset shrink
       { canceled: false, selection: 1 },
       { canceled: false, formValues: [true, "4000", "160", "-80", false] },
       { canceled: false, selection: 8 },
       { canceled: false, selection: 3 },
+      { canceled: false, selection: 1 }, // Confirm >50% Nether 8:1 sync shrink
       { canceled: true, cancelationReason: "UserClosed" },
     );
 
     openWorldBorderGui(op, store);
-    // Flush microtasks + scheduled timeouts
-    for (let i = 0; i < 20; i++) {
-      await Promise.resolve();
-      while (mockState.pendingTimeouts.length > 0) {
-        const t = mockState.pendingTimeouts.shift();
-        t.fn();
-      }
-      await new Promise((r) => setTimeout(r, 0));
-    }
+    await flushGuiQueue();
 
     assert.equal(store.getDimension("minecraft:overworld").diameter, 8000);
     assert.deepEqual(store.getDimension("minecraft:overworld").center, { x: 160, z: -80 });
@@ -602,4 +761,68 @@ describe("World Border 1.1.0 commands & Operator /wb:gui", () => {
       "custom editor must use 3 textField controls (radius, centerX, centerZ)",
     );
   });
+
+  it("enforces MessageFormData polarity (Cancel=0 aborts, Confirm=1 applies) for disable, >50% shrinks, and preserves odd diameter 625", async () => {
+    resetEvents();
+    const store = new WorldBorderStore();
+    const op = makePlayer("op_confirm", 0, 0, { playerPermissionLevel: "Operator" });
+
+    // 1) Overworld: attempt Disable -> Cancel (0) aborts; attempt Preset 1000 (>50% shrink) -> Cancel (0) aborts;
+    //    attempt Custom Editor >50% shrink (radius 2000 -> 4000 from 24000) -> Cancel (0) aborts;
+    //    attempt Custom Editor Disable -> Confirm (1) applies; re-enable via Toggle (no confirm needed).
+    mockState.formQueue.push(
+      { canceled: false, selection: 0 }, // Main -> Overworld
+      { canceled: false, selection: 0 }, // Toggle Disable -> prompts MessageFormData
+      { canceled: false, selection: 0 }, // button1 Cancel -> aborts disable
+      { canceled: false, selection: 2 }, // Preset 1000 (< 12000) -> prompts MessageFormData
+      { canceled: false, selection: 0 }, // button1 Cancel -> aborts preset shrink
+      { canceled: false, selection: 1 }, // Custom Editor
+      { canceled: false, formValues: [true, "2000", "0", "0", false] }, // 4000 < 12000 -> prompts MessageFormData
+      { canceled: false, selection: 0 }, // button1 Cancel -> aborts custom shrink
+      { canceled: false, selection: 1 }, // Custom Editor
+      { canceled: false, formValues: [false, "12000", "0", "0", false] }, // Disable -> prompts MessageFormData
+      { canceled: false, selection: 1 }, // button2 Confirm -> disables Overworld
+      { canceled: true, cancelationReason: "UserClosed" },
+    );
+
+    openWorldBorderGui(op, store);
+    await flushGuiQueue();
+
+    assert.equal(store.getDimension("minecraft:overworld").diameter, 24000, "cancelled shrinks must not mutate diameter");
+    assert.equal(store.getDimension("minecraft:overworld").enabled, false, "confirmed disable must apply");
+    const msgForms = mockState.shownForms.filter((f) => f.kind === "message");
+    assert.equal(msgForms.length, 4, "must show 4 MessageFormData confirmations");
+    assert.equal(msgForms[0].button1.includes("Cancel"), true);
+    assert.equal(msgForms[0].button2.includes("Confirm"), true);
+
+    // 2) Sync Nether 8:1 >50% shrink: Cancel (0) aborts, Confirm (1) applies
+    mockState.shownForms.length = 0;
+    store.setEnabled("minecraft:overworld", true);
+    store.setDiameter("minecraft:overworld", 4000); // linked Nether = 500 (< 3000 * 0.5)
+    mockState.formQueue.push(
+      { canceled: false, selection: 3 }, // Main -> Sync Nether 8:1
+      { canceled: false, selection: 0 }, // Cancel -> Nether remains 3000
+      { canceled: false, selection: 3 }, // Main -> Sync Nether 8:1
+      { canceled: false, selection: 1 }, // Confirm -> Nether becomes 500
+      { canceled: true, cancelationReason: "UserClosed" },
+    );
+    openWorldBorderGui(op, store);
+    await flushGuiQueue();
+    assert.equal(store.getDimension("minecraft:nether").diameter, 500);
+    assert.equal(mockState.shownForms.filter((f) => f.kind === "message").length, 2);
+
+    // 3) Odd-diameter preservation: Nether diameter = 625 (currentRadius = 312); center-only edit keeps 625
+    store.setDiameter("minecraft:nether", 625);
+    mockState.formQueue.push(
+      { canceled: false, selection: 1 }, // Main -> Nether
+      { canceled: false, selection: 1 }, // Nether -> Custom Editor
+      { canceled: false, formValues: [true, "312", "15", "-25", false] }, // unchanged radius "312", new center
+      { canceled: true, cancelationReason: "UserClosed" },
+    );
+    openWorldBorderGui(op, store);
+    await flushGuiQueue();
+    assert.equal(store.getDimension("minecraft:nether").diameter, 625, "center-only edit must preserve odd diameter 625");
+    assert.deepEqual(store.getDimension("minecraft:nether").center, { x: 15, z: -25 });
+  });
 });
+

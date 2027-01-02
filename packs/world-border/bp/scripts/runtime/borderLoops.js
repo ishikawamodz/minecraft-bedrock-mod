@@ -131,6 +131,68 @@ function resolveSafeSurface(dimension, origin, center, halfWidth, searchRadius) 
  * @param {import("./borderStore.js").WorldBorderStore} store
  * @returns {{ x: number, y: number, z: number }}
  */
+/**
+ * Clamps a fallback rescue `y` coordinate strictly into `[minHeight + 2, maxHeight - 2]`,
+ * rejecting non-finite values and Bedrock's `Y >= 32767` sentinel.
+ *
+ * @param {import("@minecraft/server").Dimension} dimension
+ * @param {string} dimensionId
+ * @param {number} rawY
+ * @param {number | null} [minFloor=null]
+ * @returns {number}
+ */
+function clampFallbackY(dimension, dimensionId, rawY, minFloor = null) {
+  let minH = dimensionId === THE_END_ID || dimensionId === NETHER_ID ? 0 : -64;
+  let maxH = dimensionId === THE_END_ID ? 256 : dimensionId === NETHER_ID ? 128 : 320;
+  try {
+    const range = dimension?.heightRange;
+    if (range && typeof range.min === "number" && Number.isFinite(range.min)) {
+      minH = range.min;
+    }
+    if (range && typeof range.max === "number" && Number.isFinite(range.max)) {
+      maxH = range.max;
+    }
+  } catch {
+    // Use dimension-appropriate defaults
+  }
+  const low = minH + 2;
+  const high = maxH - 2;
+  const defaultY = dimensionId === THE_END_ID ? 64 : 100;
+  const baseY =
+    typeof rawY === "number" && Number.isFinite(rawY) && rawY < 32767
+      ? Math.floor(rawY)
+      : defaultY;
+  const floored = minFloor !== null ? Math.max(minFloor, baseY) : baseY;
+  return Math.min(high, Math.max(low, floored));
+}
+
+/**
+ * Verifies that the block directly underneath `location` is loaded, solid (non-air,
+ * non-liquid), and not in `DANGEROUS_FLOOR_BLOCKS` before recording `lastSafeLocations`.
+ *
+ * @param {import("@minecraft/server").Dimension} dimension
+ * @param {{ x: number, y: number, z: number }} location
+ * @returns {boolean}
+ */
+function hasSolidSafeFloor(dimension, location) {
+  try {
+    const below = dimension.getBlock({
+      x: Math.floor(location.x),
+      y: Math.floor(location.y) - 1,
+      z: Math.floor(location.z),
+    });
+    if (!below || below.isAir || below.isLiquid) {
+      return false;
+    }
+    if (typeof below.typeId === "string" && DANGEROUS_FLOOR_BLOCKS.has(below.typeId)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function resolveRescueLanding(
   dimension,
   dimensionId,
@@ -164,7 +226,11 @@ function resolveRescueLanding(
     if (hasValidLastSafe) {
       return { x: lastSafe.x, y: lastSafe.y, z: lastSafe.z };
     }
-    const safeY = Math.min(nr.maxY - 2, Math.max(nr.minY + 2, Math.floor(clamped.y)));
+    const rawNetherY =
+      typeof clamped.y === "number" && Number.isFinite(clamped.y) && clamped.y < 32767
+        ? Math.floor(clamped.y)
+        : 64;
+    const safeY = Math.min(nr.maxY - 2, Math.max(nr.minY + 2, rawNetherY));
     return { x: clamped.x, y: safeY, z: clamped.z };
   }
 
@@ -195,10 +261,18 @@ function resolveRescueLanding(
     if (centerSurface) {
       return centerSurface;
     }
-    return { x: center.x + 0.5, y: Math.max(64, Math.floor(clamped.y)), z: center.z + 0.5 };
+    return {
+      x: center.x + 0.5,
+      y: clampFallbackY(dimension, THE_END_ID, clamped.y, 64),
+      z: center.z + 0.5,
+    };
   }
 
-  return { x: clamped.x, y: clamped.y, z: clamped.z };
+  return {
+    x: clamped.x,
+    y: clampFallbackY(dimension, dimensionId, clamped.y),
+    z: clamped.z,
+  };
 }
 
 /**
@@ -290,15 +364,17 @@ export function enforcePlayerBorder(player, store, options = {}) {
       evalRes.distanceToEdge >= (store.config.limits.clampInset ?? 0.75) &&
       !isPlayerBorderExempt(player)
     ) {
-      let onGround = true;
+      let onGround = false;
       try {
-        if (typeof player.isOnGround === "boolean") {
-          onGround = player.isOnGround;
-        }
+        onGround = player.isOnGround === true;
       } catch {
-        onGround = true;
+        onGround = false;
       }
-      if (onGround && (dimId !== THE_END_ID || location.y > 0)) {
+      if (
+        onGround &&
+        (dimId !== THE_END_ID || location.y > 0) &&
+        hasSolidSafeFloor(dimension, location)
+      ) {
         store.recordSafeLocation(player.id, dimId, location);
       }
     }
@@ -363,20 +439,46 @@ export function enforcePlayerBorder(player, store, options = {}) {
     }
 
     if (teleportedViaMount) {
-      try {
-        const postLoc = player.location;
+      const capturedMount = mount;
+      const capturedTarget = { x: targetLoc.x, y: targetLoc.y, z: targetLoc.z };
+      const capturedDim = dimension;
+      const capturedDimId = dimId;
+      system.run(() => {
+        if (!player || !player.isValid) {
+          return;
+        }
+        let postLoc = null;
+        let postDimId = capturedDimId;
+        try {
+          postLoc = player.location;
+          postDimId = player.dimension?.id ?? capturedDimId;
+        } catch {
+          return;
+        }
         const postEval = evaluateBorderPosition({
-          dimensionId: dimId,
+          dimensionId: postDimId,
           location: postLoc,
           config: store.config,
         });
         if (postEval.enabled && postEval.outside) {
-          teleportedViaMount = false;
-          safeEjectRider(mount, player);
+          if (capturedMount && capturedMount.isValid) {
+            safeEjectRider(capturedMount, player);
+          }
+          store.grantFallGrace(player.id, system.currentTick, limits.fallGraceTicks);
+          try {
+            if (typeof player.clearVelocity === "function") {
+              player.clearVelocity();
+            }
+          } catch {
+            // Ignore velocity clear errors
+          }
+          try {
+            player.teleport(capturedTarget, { dimension: capturedDim, keepVelocity: false });
+          } catch {
+            // Ignore transient teleport failures
+          }
         }
-      } catch {
-        // Keep mount teleport result if post-check read fails
-      }
+      });
     } else {
       safeEjectRider(mount, player);
     }
@@ -627,7 +729,34 @@ export function startBorderLoops(store) {
 
   if (world.afterEvents.itemCompleteUse?.subscribe) {
     world.afterEvents.itemCompleteUse.subscribe((event) => {
-      if (event.itemStack?.typeId !== "minecraft:chorus_fruit") {
+      try {
+        if (event.itemStack?.typeId !== "minecraft:chorus_fruit") {
+          return;
+        }
+        const player = event.source;
+        if (!(player instanceof Player) || !player.isValid) {
+          return;
+        }
+        enforcePlayerBorder(player, store);
+        system.run(() => {
+          try {
+            if (player.isValid) {
+              enforcePlayerBorder(player, store);
+            }
+          } catch {
+            // Ignore transient post-chorus enforcement errors
+          }
+        });
+      } catch {
+        // Ignore invalidated event state
+      }
+    });
+  }
+
+  const handleEnderPearlImpact = (event) => {
+    try {
+      const projectileTypeId = event.projectile?.typeId;
+      if (projectileTypeId !== "minecraft:ender_pearl") {
         return;
       }
       const player = event.source;
@@ -636,27 +765,17 @@ export function startBorderLoops(store) {
       }
       enforcePlayerBorder(player, store);
       system.run(() => {
-        if (player.isValid) {
-          enforcePlayerBorder(player, store);
+        try {
+          if (player.isValid) {
+            enforcePlayerBorder(player, store);
+          }
+        } catch {
+          // Ignore transient post-pearl enforcement errors
         }
       });
-    });
-  }
-
-  const handleEnderPearlImpact = (event) => {
-    if (event.projectile?.typeId !== "minecraft:ender_pearl") {
-      return;
+    } catch {
+      // Ignore invalidated/despawned Ender Pearl entity errors
     }
-    const player = event.source;
-    if (!(player instanceof Player) || !player.isValid) {
-      return;
-    }
-    enforcePlayerBorder(player, store);
-    system.run(() => {
-      if (player.isValid) {
-        enforcePlayerBorder(player, store);
-      }
-    });
   };
 
   if (world.afterEvents.projectileHitBlock?.subscribe) {
