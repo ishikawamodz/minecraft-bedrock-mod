@@ -126,32 +126,32 @@
 | --- | --- | --- | --- |
 | `packs/anti-exploit/bp` | BP Header | `1.1.1` (`[1, 1, 1]`) | `f0efc6d1-e1b9-4005-87d0-f593ead47e32` |
 | `packs/anti-exploit/bp` | BP `script` Module | `1.1.1` (`[1, 1, 1]`) | `3f726782-9485-45b7-8fcd-8f9113294807` |
-| `packs/durability-viewer/bp` | BP Header | `1.0.12` (`[1, 0, 12]`) | `79b58a5a-528b-4d7a-a43a-2fc8e29ef399` |
-| `packs/durability-viewer/bp` | BP `script` Module | `1.0.12` (`[1, 0, 12]`) | `4bb416ed-9566-4e29-b0f2-a27ce592d385` |
-| `packs/durability-viewer/rp` | RP Header | `1.0.12` (`[1, 0, 12]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
-| `packs/durability-viewer/rp` | RP `resources` Module | `1.0.12` (`[1, 0, 12]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
+| `packs/durability-viewer/bp` | BP Header | `1.0.13` (`[1, 0, 13]`) | `79b58a5a-528b-4d7a-a43a-2fc8e29ef399` |
+| `packs/durability-viewer/bp` | BP `script` Module | `1.0.13` (`[1, 0, 13]`) | `4bb416ed-9566-4e29-b0f2-a27ce592d385` |
+| `packs/durability-viewer/rp` | RP Header | `1.0.13` (`[1, 0, 13]`) | `f2a1f36c-53ff-42ee-88e3-0a212df4888f` |
+| `packs/durability-viewer/rp` | RP `resources` Module | `1.0.13` (`[1, 0, 13]`) | `1ffc582d-f30b-4d4c-b5b2-26d8f406b941` |
 | `packs/essentials/bp` | BP Header | `1.2.1` (`[1, 2, 1]`) | `b0ecfb93-86dd-4d38-8085-6c5b0829a9d1` |
 | `packs/essentials/bp` | BP `script` Module | `1.2.1` (`[1, 2, 1]`) | `ff6e616f-c1e3-46c5-841c-2d3e437bf87b` |
-| `packs/fast-loading-screen/rp` | RP Header | `1.0.2` (`[1, 0, 2]`) | `4b9fe4ee-4cbd-4515-be3c-e28131d26028` |
-| `packs/fast-loading-screen/rp` | RP `resources` Module | `1.0.2` (`[1, 0, 2]`) | `8fb4ec92-4b57-456f-a34e-6e4b57411267` |
+| `packs/fast-loading-screen/rp` | RP Header | `1.0.3` (`[1, 0, 3]`) | `4b9fe4ee-4cbd-4515-be3c-e28131d26028` |
+| `packs/fast-loading-screen/rp` | RP `resources` Module | `1.0.3` (`[1, 0, 3]`) | `8fb4ec92-4b57-456f-a34e-6e4b57411267` |
 | `packs/gallium/bp` | BP Header | `1.3.0` (`[1, 3, 0]`) | `42d2f0cd-f1eb-40d8-a441-e41aa4a54d38` |
 | `packs/gallium/bp` | BP `script` Module | `1.3.0` (`[1, 3, 0]`) | `0ad10fbe-b716-44a1-a8bb-1562e03a70cb` |
 | `packs/gallium/rp` | RP Header | `1.3.0` (`[1, 3, 0]`) | `7d697b45-ba43-40a9-b3db-0ee0b87b5b1f` |
 | `packs/gallium/rp` | RP `resources` Module | `1.3.0` (`[1, 3, 0]`) | `dd99a5a3-6940-45dc-8882-a0fd0eb7e189` |
 | `gallium-visuals` *(derived Global Resources RP)* | RP Header *(build-time derived)* | `1.3.0` (`[1, 3, 0]`) | `e6a4b8c2-91d3-4f7a-8b5e-2c1d9a4f6e80` |
 | `gallium-visuals` *(derived Global Resources RP)* | RP `resources` Module *(build-time derived)* | `1.3.0` (`[1, 3, 0]`) | `5c8d2a1f-4e6b-4a9c-9d3e-7f1a2b5c8d90` |
-| `packs/heartbar/bp` | BP Header | `0.6.9` (`[0, 6, 9]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
-| `packs/heartbar/bp` | BP `data` Module | `0.6.9` (`[0, 6, 9]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
-| `packs/heartbar/bp` | BP `script` Module | `0.6.9` (`[0, 6, 9]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
-| `packs/heartbar/rp` | RP Header | `0.6.9` (`[0, 6, 9]`) | `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` |
-| `packs/heartbar/rp` | RP `resources` Module | `0.6.9` (`[0, 6, 9]`) | `be48bf5f-187a-4cca-ba0f-5cf9269ebf33` |
-| `packs/java-saturation/bp` | BP Header | `1.1.5` (`[1, 1, 5]`) | `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` |
-| `packs/java-saturation/bp` | BP `script` Module | `1.1.5` (`[1, 1, 5]`) | `a19c3f57-6e24-4d18-b7c2-93f8a5d1e642` |
-| `packs/java-saturation/bp` | BP `data` Module | `1.1.5` (`[1, 1, 5]`) | `e58b2c94-7f36-41a9-9c2d-6b8e4f17a3c5` |
-| `packs/java-saturation/rp` | RP Header | `1.1.5` (`[1, 1, 5]`) | `b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603` |
-| `packs/java-saturation/rp` | RP `resources` Module | `1.1.5` (`[1, 1, 5]`) | `d4a8c1e6-2f79-4b3a-8e5d-97c3b6f0a214` |
-| `packs/no-grief-creeper/bp` | BP Header | `1.1.2` (`[1, 1, 2]`) | `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` |
-| `packs/no-grief-creeper/bp` | BP `script` Module | `1.1.2` (`[1, 1, 2]`) | `8a4d7f1c-2b96-4e83-9d5a-6c1f8b2e47a0` |
+| `packs/heartbar/bp` | BP Header | `0.6.10` (`[0, 6, 10]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
+| `packs/heartbar/bp` | BP `data` Module | `0.6.10` (`[0, 6, 10]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
+| `packs/heartbar/bp` | BP `script` Module | `0.6.10` (`[0, 6, 10]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
+| `packs/heartbar/rp` | RP Header | `0.6.10` (`[0, 6, 10]`) | `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` |
+| `packs/heartbar/rp` | RP `resources` Module | `0.6.10` (`[0, 6, 10]`) | `be48bf5f-187a-4cca-ba0f-5cf9269ebf33` |
+| `packs/java-saturation/bp` | BP Header | `1.1.6` (`[1, 1, 6]`) | `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` |
+| `packs/java-saturation/bp` | BP `script` Module | `1.1.6` (`[1, 1, 6]`) | `a19c3f57-6e24-4d18-b7c2-93f8a5d1e642` |
+| `packs/java-saturation/bp` | BP `data` Module | `1.1.6` (`[1, 1, 6]`) | `e58b2c94-7f36-41a9-9c2d-6b8e4f17a3c5` |
+| `packs/java-saturation/rp` | RP Header | `1.1.6` (`[1, 1, 6]`) | `b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603` |
+| `packs/java-saturation/rp` | RP `resources` Module | `1.1.6` (`[1, 1, 6]`) | `d4a8c1e6-2f79-4b3a-8e5d-97c3b6f0a214` |
+| `packs/no-grief-creeper/bp` | BP Header | `1.1.3` (`[1, 1, 3]`) | `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` |
+| `packs/no-grief-creeper/bp` | BP `script` Module | `1.1.3` (`[1, 1, 3]`) | `8a4d7f1c-2b96-4e83-9d5a-6c1f8b2e47a0` |
 | `packs/spawn-protection/bp` | BP Header | `1.3.0` (`[1, 3, 0]`) | `81ad2f86-e04e-4c50-8e14-399d48144ab9` |
 | `packs/spawn-protection/bp` | BP `script` Module | `1.3.0` (`[1, 3, 0]`) | `78793453-598a-4835-80a4-5df089828a30` |
 | `packs/spawn-protection/rp` | RP Header | `1.3.0` (`[1, 3, 0]`) | `8c2ac0b2-aaff-4967-be8f-90746662df37` |

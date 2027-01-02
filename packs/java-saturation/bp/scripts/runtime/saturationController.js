@@ -19,11 +19,13 @@ let started = false;
 
 /**
  * Disables vanilla naturalRegeneration only when not already false to avoid redundant rule writes.
+ *
+ * @param {any} worldApi
  */
-function ensureNaturalRegenDisabled() {
+function ensureNaturalRegenDisabled(worldApi) {
   try {
-    if (world.gameRules.naturalRegeneration !== false) {
-      world.gameRules.naturalRegeneration = false;
+    if (worldApi.gameRules.naturalRegeneration !== false) {
+      worldApi.gameRules.naturalRegeneration = false;
     }
   } catch {
     // Ignore transient gameRule errors during world startup/shutdown
@@ -55,13 +57,15 @@ function applyClampedValue(component, currentVal, nextVal) {
 }
 
 /**
- * Starts the Java Saturation runtime controller. Safe to invoke from worldLoad.
+ * Creates a Java Saturation runtime controller with demand-driven 0-player poll sleep
+ * and immediate HUD resync on spawn/dimension transitions.
+ *
+ * @param {{ systemApi?: any, worldApi?: any }} [deps]
  */
-export function startSaturationController() {
-  if (started) {
-    return;
-  }
-  started = true;
+export function createSaturationController({ systemApi = system, worldApi = world } = {}) {
+  let controllerStarted = false;
+  /** @type {number | null} */
+  let pollIntervalId = null;
 
   /**
    * @type {Map<string, {
@@ -78,56 +82,52 @@ export function startSaturationController() {
   let cachedPeaceful = false;
   let lastDifficultyTick = -1;
 
-  ensureNaturalRegenDisabled();
-  system.runInterval(ensureNaturalRegenDisabled, NATURAL_REGEN_WATCHDOG_TICKS);
-
-  if (world.afterEvents.playerGameModeChange) {
-    world.afterEvents.playerGameModeChange.subscribe((event) => {
+  function stopPollLoopIfIdle() {
+    if (pollIntervalId !== null) {
       try {
-        const player = event.player;
-        if (!player) {
-          return;
-        }
-        const id = player.id;
-        const isRegenMode = isRegenGameMode(event.toGameMode);
-        const nowTick = system.currentTick;
-        let state = playerStates.get(id);
-        if (!state) {
-          state = {
-            timer: null,
-            lastSentStep: null,
-            lastSentTick: null,
-            wasActive: false,
-            isRegenMode,
-            lastModeCheckTick: nowTick,
-          };
-          playerStates.set(id, state);
-        } else {
-          state.isRegenMode = isRegenMode;
-          state.lastModeCheckTick = nowTick;
-        }
+        systemApi.clearRun(pollIntervalId);
       } catch {
-        // Ignore transient gameMode change errors
+        // Ignore already-cleared interval handles
       }
-    });
+      pollIntervalId = null;
+    }
   }
 
-  system.runInterval(() => {
+  function ensurePollLoopRunning() {
+    if (pollIntervalId === null) {
+      pollIntervalId = systemApi.runInterval(pollTick, POLL_INTERVAL_TICKS);
+    }
+  }
+
+  function hasOnlinePlayers() {
+    try {
+      const players = worldApi.getAllPlayers();
+      return Array.isArray(players) && players.length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  function pollTick() {
     let players;
     try {
-      players = world.getAllPlayers();
+      players = worldApi.getAllPlayers();
     } catch {
       return;
     }
 
-    if (players.length === 0) {
+    if (!players || players.length === 0) {
+      if (playerStates.size > 0) {
+        playerStates.clear();
+      }
+      stopPollLoopIfIdle();
       return;
     }
 
-    const tick = system.currentTick;
+    const tick = systemApi.currentTick;
     if (lastDifficultyTick < 0 || tick - lastDifficultyTick >= DIFFICULTY_REFRESH_INTERVAL_TICKS) {
       try {
-        cachedPeaceful = isPeacefulDifficulty(world.getDifficulty());
+        cachedPeaceful = isPeacefulDifficulty(worldApi.getDifficulty());
       } catch {
         cachedPeaceful = false;
       }
@@ -229,9 +229,121 @@ export function startSaturationController() {
         // Isolate transient per-player errors (e.g. mid-tick disconnect)
       }
     }
-  }, POLL_INTERVAL_TICKS);
+  }
 
-  world.afterEvents.playerLeave.subscribe((event) => {
-    playerStates.delete(event.playerId);
-  });
+  function resetPlayerHudState(player, clearTimer) {
+    if (!player || !player.isValid) {
+      return;
+    }
+    const id = player.id;
+    const state = playerStates.get(id);
+    if (state) {
+      if (clearTimer) {
+        state.timer = null;
+      }
+      state.lastSentTick = null;
+      state.isRegenMode = null;
+      state.lastModeCheckTick = -1;
+    }
+  }
+
+  function start() {
+    if (controllerStarted) {
+      return;
+    }
+    controllerStarted = true;
+
+    ensureNaturalRegenDisabled(worldApi);
+    systemApi.runInterval(() => {
+      ensureNaturalRegenDisabled(worldApi);
+    }, NATURAL_REGEN_WATCHDOG_TICKS);
+
+    if (worldApi.afterEvents.playerGameModeChange) {
+      worldApi.afterEvents.playerGameModeChange.subscribe((event) => {
+        try {
+          const player = event.player;
+          if (!player) {
+            return;
+          }
+          const id = player.id;
+          const isRegenMode = isRegenGameMode(event.toGameMode);
+          const nowTick = systemApi.currentTick;
+          let state = playerStates.get(id);
+          if (!state) {
+            state = {
+              timer: null,
+              lastSentStep: null,
+              lastSentTick: null,
+              wasActive: false,
+              isRegenMode,
+              lastModeCheckTick: nowTick,
+            };
+            playerStates.set(id, state);
+          } else {
+            state.isRegenMode = isRegenMode;
+            state.lastModeCheckTick = nowTick;
+          }
+        } catch {
+          // Ignore transient gameMode change errors
+        }
+      });
+    }
+
+    if (worldApi.afterEvents.playerSpawn) {
+      worldApi.afterEvents.playerSpawn.subscribe((event) => {
+        try {
+          resetPlayerHudState(event.player, true);
+        } catch {
+          // Ignore transient spawn errors
+        }
+        ensurePollLoopRunning();
+      });
+    }
+
+    if (worldApi.afterEvents.playerDimensionChange) {
+      worldApi.afterEvents.playerDimensionChange.subscribe((event) => {
+        try {
+          resetPlayerHudState(event.player, false);
+        } catch {
+          // Ignore transient dimension-change errors
+        }
+        ensurePollLoopRunning();
+      });
+    }
+
+    if (worldApi.afterEvents.playerLeave) {
+      worldApi.afterEvents.playerLeave.subscribe((event) => {
+        if (event && typeof event.playerId === "string") {
+          playerStates.delete(event.playerId);
+        }
+        if (!hasOnlinePlayers()) {
+          playerStates.clear();
+          stopPollLoopIfIdle();
+        }
+      });
+    }
+
+    if (hasOnlinePlayers()) {
+      ensurePollLoopRunning();
+    }
+  }
+
+  return {
+    start,
+    pollTick,
+    playerStates,
+    isPollRunning: () => pollIntervalId !== null,
+  };
+}
+
+/**
+ * Starts the Java Saturation runtime controller. Safe to invoke from worldLoad.
+ */
+export function startSaturationController() {
+  if (started) {
+    return;
+  }
+  started = true;
+  const controller = createSaturationController();
+  controller.start();
 }

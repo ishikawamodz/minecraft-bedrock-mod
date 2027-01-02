@@ -34,3 +34,29 @@ export function shouldSuppressExplosionBlocks(source) {
     return false;
   }
 }
+
+/**
+ * Safely clears impacted blocks for a creeper `beforeEvents.explosion` event while
+ * preserving entity damage, knockback, and sibling-pack composability.
+ *
+ * @param {unknown} event
+ * @returns {boolean} true if block damage was suppressed
+ */
+export function suppressCreeperExplosionBlocks(event) {
+  if (!event || typeof event !== "object") {
+    return false;
+  }
+  const ev = /** @type {{ source?: unknown, setImpactedBlocks?: unknown }} */ (event);
+  if (!shouldSuppressExplosionBlocks(ev.source)) {
+    return false;
+  }
+  if (typeof ev.setImpactedBlocks !== "function") {
+    return false;
+  }
+  try {
+    ev.setImpactedBlocks([]);
+    return true;
+  } catch {
+    return false;
+  }
+}

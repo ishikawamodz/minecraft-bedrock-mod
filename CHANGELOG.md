@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- **Wave 4C Bedrock `26.70` / BDS `1.26.70.3` Stability & Perf Hardening + `[1, 26, 70]` Manifest Sync:**
+  - **`java-saturation` (BP `1.1.6` / RP `1.1.6`, `java-saturation-v1.1.6.mcaddon`):** Bumped lockstep manifests/lang to `1.1.6` (`min_engine_version: [1, 26, 70]`), refactored `saturationController.js` into injectable `createSaturationController` with an idempotent demand-driven 0-player sleep loop on the 2-tick poll interval (`ensurePollLoopRunning`/`stopPollLoopIfIdle`), and added immediate HUD resync on `playerSpawn` and `playerDimensionChange`.
+  - **`heartbar` (BP `0.6.10` / RP `0.6.10`, `heartbar-v0.6.10.mcaddon`):** Bumped lockstep manifests/lang to `0.6.10` (`min_engine_version: [1, 26, 70]`), clamped `dimension.getBlockFromRay` `maxDistance` to `[1, 128]` (`clampLosRayMaxDistance`), added Bedrock `26.70` Deep Freeze transparent LOS blocks (`minecraft:icicle`, `minecraft:ice_crystal`, `minecraft:brittle_ice`), added `playerLeave` snapshot invalidation in `billboardController.js`, and added a demand-driven 0-player sleep loop + dependency injection to `playerController.js`.
+  - **`durability-viewer` (BP `1.0.13` / RP `1.0.13`, `durability-viewer-v1.0.13.mcaddon`):** Bumped lockstep manifests/lang to `1.0.13` (`min_engine_version: [1, 26, 70]`), hardened `readEquipmentSlotDurability` against throwing Bedrock `26.70` `ItemStack` / `minecraft:durability` getters, and isolated per-player errors across `pollAllPlayers`, `flushOneTick`, and `resyncTick`.
+  - **`no-grief-creeper` (`1.1.3`, `no-grief-creeper-v1.1.3.mcpack`):** Bumped manifest/lang to `1.1.3` (`min_engine_version: [1, 26, 70]`) and added throw-safe `suppressCreeperExplosionBlocks(event)` around `event.setImpactedBlocks([])`.
+  - **`fast-loading-screen` (`1.0.3`, `fast-loading-screen-v1.0.3.mcpack`):** Bumped manifest/lang to `1.0.3` (`min_engine_version: [1, 26, 70]`).
+
 ### Added
 - **`essentials` (`1.2.1`, `essentials-v1.2.1.mcpack`):**
   - **Operator Permission Alignment & `1.26.70` Engine Bump:** Aligned all 15 Operator commands (`/es:give`, `/es:gamemode`, `/es:tp`, `/es:tppos`, `/es:time`, `/es:weather`, `/es:heal`, `/es:feed`, `/es:clear`, `/es:deathcoords`, `/es:deathchest`, `/es:tps`, `/es:status`, `/es:config`, `/es:importhome`), `isOperatorPlayer()` (shared across `commands.js`, `gui.js`, and the 1 Hz TPS HUD loop in `main.js`) to `CommandPermissionLevel.Admin` (`cheatsRequired: false`), and bumped `min_engine_version` to `[1, 26, 70]`.

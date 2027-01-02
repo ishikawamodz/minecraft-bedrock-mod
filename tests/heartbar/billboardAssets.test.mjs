@@ -473,23 +473,25 @@ describe("Unified mob billboard & delta popup BP/RP assets", () => {
     assert.deepEqual(bb.uv.uv_size, [64, 16]);
   });
 
-  it("declares lockstep 0.6.9 manifests/lang and wires demand-driven tickSync sleep loop + clustered scans", () => {
+  it("declares lockstep 0.6.10 manifests/lang with [1, 26, 70] and wires demand-driven sleep loops + clustered scans", () => {
     const bpManifest = JSON.parse(
       fs.readFileSync(path.join(REPO_ROOT, "packs/heartbar/bp/manifest.json"), "utf8"),
     );
     const rpManifest = JSON.parse(
       fs.readFileSync(path.join(REPO_ROOT, "packs/heartbar/rp/manifest.json"), "utf8"),
     );
-    assert.deepEqual(bpManifest.header.version, [0, 6, 9]);
-    assert.deepEqual(rpManifest.header.version, [0, 6, 9]);
-    assert.deepEqual(bpManifest.modules[0].version, [0, 6, 9]);
-    assert.deepEqual(bpManifest.modules[1].version, [0, 6, 9]);
-    assert.deepEqual(rpManifest.modules[0].version, [0, 6, 9]);
+    assert.deepEqual(bpManifest.header.version, [0, 6, 10]);
+    assert.deepEqual(rpManifest.header.version, [0, 6, 10]);
+    assert.deepEqual(bpManifest.header.min_engine_version, [1, 26, 70]);
+    assert.deepEqual(rpManifest.header.min_engine_version, [1, 26, 70]);
+    assert.deepEqual(bpManifest.modules[0].version, [0, 6, 10]);
+    assert.deepEqual(bpManifest.modules[1].version, [0, 6, 10]);
+    assert.deepEqual(rpManifest.modules[0].version, [0, 6, 10]);
 
     const bpLang = fs.readFileSync(path.join(REPO_ROOT, "packs/heartbar/bp/texts/en_US.lang"), "utf8");
     const rpLang = fs.readFileSync(path.join(REPO_ROOT, "packs/heartbar/rp/texts/en_US.lang"), "utf8");
-    assert.match(bpLang, /^pack\.name=HeartBar BP v0\.6\.9$/m);
-    assert.match(rpLang, /^pack\.name=HeartBar RP v0\.6\.9$/m);
+    assert.match(bpLang, /^pack\.name=HeartBar BP v0\.6\.10$/m);
+    assert.match(rpLang, /^pack\.name=HeartBar RP v0\.6\.10$/m);
 
     const ctrlSrc = fs.readFileSync(
       path.join(REPO_ROOT, "packs/heartbar/bp/scripts/runtime/billboardController.js"),
@@ -499,5 +501,6 @@ describe("Unified mob billboard & delta popup BP/RP assets", () => {
     assert.ok(ctrlSrc.includes("function ensureSyncLoopRunning()"), "must define ensureSyncLoopRunning");
     assert.ok(ctrlSrc.includes("function stopSyncLoopIfIdle()"), "must define stopSyncLoopIfIdle");
     assert.ok(ctrlSrc.includes("system.clearRun(syncIntervalId)"), "must clear 1-tick sync interval when idle");
+    assert.ok(ctrlSrc.includes("clampLosRayMaxDistance"), "must clamp getBlockFromRay maxDistance to [1, 128]");
   });
 });

@@ -15,6 +15,7 @@ import {
   STATIONARY_IDLE_TICKS,
   TELEPORT_EPSILON_SQ,
   clampBillboardHealth,
+  clampLosRayMaxDistance,
   clusterPlayersZeroMiss,
   computeAnchorFromHeightOffset,
   computeAnchorY,
@@ -140,7 +141,7 @@ function hasLineOfSightFromAnyPlayer(dimension, mobPos, heightOffset, playerEntr
 
     try {
       const hit = dimension.getBlockFromRay(pEntry.headLocation, ray.direction, {
-        maxDistance: ray.maxDistance,
+        maxDistance: clampLosRayMaxDistance(ray.maxDistance),
         includeLiquidBlocks: false,
         includePassableBlocks: false,
       });
@@ -1007,6 +1008,10 @@ export function createBillboardController() {
     world.afterEvents.playerDimensionChange.subscribe(() => {
       invalidatePlayerSnapshot();
       tickRangeScan(true);
+    });
+
+    world.afterEvents.playerLeave?.subscribe(() => {
+      invalidatePlayerSnapshot();
     });
 
     world.afterEvents.entityLoad.subscribe((event) => {
