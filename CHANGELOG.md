@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v1.6.0] - 2027-01-02
+
 ### Changed
 - **Wave 5 Unified Dark AMOLED `128x128` Pack Icons & Pure-Node Generator (`tools/generate-icons.mjs`, `tools/package.mjs`):**
   - Built a deterministic, zero-dependency pure-Node (`node:zlib` `deflateSync` + IEEE 802.3 CRC-32) pixel-art icon generator (`tools/generate-icons.mjs`, exposed via `npm run icons` and `npm run icons:check`) and regenerated all 17 `packs/*/*/pack_icon.png` files in a unified `128x128` 8-bit RGBA dark AMOLED pixel-art style (`32x32` nearest-neighbor `4x` upscale, chamfered accent border, distinct per-pack pixel emblems).

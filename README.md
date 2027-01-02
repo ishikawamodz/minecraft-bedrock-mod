@@ -36,7 +36,7 @@ npm test                                 # Run recursive node:test unit & verifi
 npm run icons                            # Deterministically regenerate all 17 dark AMOLED 128x128 pack_icon.png files
 npm run icons:check                      # Verify all 17 pack_icon.png files match tools/generate-icons.mjs with zero drift
 npm run package                          # Build 12 versioned dist/*-v*.mcaddon & dist/*-v*.mcpack archives and verify ZIP integrity
-npm run release:prepare -- --tag v1.5.1  # Generate dist/SHA256SUMS.txt and dist/RELEASE_NOTES.md (with CHANGELOG.md injection)
+npm run release:prepare -- --tag v1.6.0  # Generate dist/SHA256SUMS.txt and dist/RELEASE_NOTES.md (with CHANGELOG.md injection)
 ```
 
 ### Local Third-Party RP Culling Overlay (Gallium)
@@ -64,7 +64,7 @@ Stack the generated overlay **above** the third-party Resource Pack (and above G
   sha256sum -c SHA256SUMS.txt
   ```
 - **Android Update Note:** If Android shows `"Duplicate pack detected"` when updating an already-installed add-on, remove the older version in **Settings → Storage** before tapping the new `.mcaddon`/`.mcpack`.
-- **Publishing a release:** Push a SemVer tag (`git tag v1.5.1 && git push origin v1.5.1`) or trigger manually from GitHub (**Actions** → **Release Bedrock Add-Ons** → `Run workflow`). The workflow runs `npm run verify`, generates checksums and release notes (including `CHANGELOG.md` extraction) via `npm run release:prepare`, verifies `sha256sum -c SHA256SUMS.txt`, and publishes all 12 archives + `SHA256SUMS.txt` automatically using the built-in `gh` CLI.
+- **Publishing a release:** Push a SemVer tag (`git tag v1.6.0 && git push origin v1.6.0`) or trigger manually from GitHub (**Actions** → **Release Bedrock Add-Ons** → `Run workflow`). The workflow runs `npm run verify`, generates checksums and release notes (including `CHANGELOG.md` extraction) via `npm run release:prepare`, verifies `sha256sum -c SHA256SUMS.txt`, and publishes all 12 archives + `SHA256SUMS.txt` automatically using the built-in `gh` CLI.
 
 ## Installing Packs on BDS `1.26.70.3`
 
