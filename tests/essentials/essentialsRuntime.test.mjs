@@ -470,6 +470,36 @@ describe("essentials/runtime (Wave 4B-2)", () => {
     mockState.flushRuns();
     assert.equal(requester.teleports.length, 1);
     assert.equal(requester.teleports[0].loc.y, 64);
+
+    // Non-falling target on a bottom slab over air with unreliable isOnGround=false -> succeeds
+    mockState.currentTick += 1000;
+    fallingTarget.isFalling = false;
+    fallingTarget.isOnGround = false;
+    fallingTarget._velocity = { x: 0, y: 0, z: 0 };
+    fallingTarget.location = { x: 30.5, y: 80.5, z: 40.5 };
+    mockState.getDimension("minecraft:overworld").setBlock(30, 80, 40, "minecraft:stone_block_slab");
+
+    const sent3 = tprCmd({ sourceEntity: requester }, "Alex");
+    assert.equal(sent3.status, CustomCommandStatus.Success);
+    mockState.flushRuns();
+    const acc3 = tprCmd({ sourceEntity: fallingTarget }, "accept");
+    assert.equal(acc3.status, CustomCommandStatus.Success);
+    mockState.flushRuns();
+    assert.equal(requester.teleports.length, 2);
+    assert.equal(requester.teleports[1].loc.y, 80.5);
+
+    // Target standing on Bedrock 26.70 brittle_ice -> blocked
+    mockState.currentTick += 1000;
+    fallingTarget.location = { x: 50.5, y: 70, z: 60.5 };
+    mockState.getDimension("minecraft:overworld").setBlock(50, 69, 60, "minecraft:brittle_ice");
+
+    const sent4 = tprCmd({ sourceEntity: requester }, "Alex");
+    assert.equal(sent4.status, CustomCommandStatus.Success);
+    mockState.flushRuns();
+    const acc4 = tprCmd({ sourceEntity: fallingTarget }, "accept");
+    assert.equal(acc4.status, CustomCommandStatus.Success);
+    mockState.flushRuns();
+    assert.equal(requester.teleports.length, 2);
   });
 
   it("drops only positive addItem() remainders in /es:give and isolates per-target errors", () => {

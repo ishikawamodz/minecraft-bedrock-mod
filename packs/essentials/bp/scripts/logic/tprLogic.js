@@ -374,6 +374,8 @@ export const TPR_HAZARD_BLOCK_IDS = new Set([
   "minecraft:wither_rose",
   "minecraft:powder_snow",
   "minecraft:pointed_dripstone",
+  "minecraft:icicle",
+  "minecraft:brittle_ice",
 ]);
 
 export const TPR_NON_SOLID_FLOOR_BLOCK_IDS = new Set([
@@ -444,16 +446,16 @@ export function isTprSolidFloorBlock(blockInfo) {
 
 /**
  * Evaluates whether a TPR target's location has a safe solid floor beneath them.
+ * - Does NOT rely on server-side `Entity.isOnGround` (unreliable on slabs/edges in BDS).
  * - Rejects falling / gliding / mid-air targets with no solid floor within 3 blocks
- *   (or over lava/fire/void/unloaded chunks).
+ *   (or over lava/fire/icicle/brittle_ice/void/unloaded chunks).
  * - Snaps short-drop falling/airborne targets cleanly onto the verified solid floor
  *   (`floorY + 1`) when 2-block non-hazard headspace is clear.
- * - Permits grounded targets standing on full blocks, slabs, or sneaking on a block edge.
+ * - Permits non-falling targets standing on full blocks, slabs, or sneaking on a block edge.
  *
  * @param {{
  *   location: { x: number, y: number, z: number, dimensionId: string },
  *   isFalling?: boolean,
- *   isOnGround?: boolean,
  *   isGliding?: boolean,
  *   velocityY?: number,
  *   getBlock: (x: number, y: number, z: number) => ({ typeId?: string, isAir?: boolean, isLiquid?: boolean } | null | undefined)
@@ -466,7 +468,6 @@ export function isTprSolidFloorBlock(blockInfo) {
 export function evaluateTprTargetSafety({
   location,
   isFalling = false,
-  isOnGround = true,
   isGliding = false,
   velocityY = 0,
   getBlock,
@@ -517,7 +518,7 @@ export function evaluateTprTargetSafety({
       Number.isFinite(velocityY) &&
       velocityY < TPR_FALLING_VY_THRESHOLD);
 
-  if (!activelyFalling && isOnGround === true) {
+  if (!activelyFalling) {
     const below = readBlock(baseX, baseY - 1, baseZ);
     if (below && isTprSolidFloorBlock(below)) {
       return { ok: true, snapped: false, location };

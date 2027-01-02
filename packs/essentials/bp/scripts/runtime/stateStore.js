@@ -1009,20 +1009,12 @@ export class EssentialsStateStore {
     }
 
     let isFalling = false;
-    let isOnGround = true;
     let isGliding = false;
     let velocityY = 0;
     try {
       isFalling = target.isFalling === true;
     } catch {
       isFalling = false;
-    }
-    try {
-      if (typeof target.isOnGround === "boolean") {
-        isOnGround = target.isOnGround;
-      }
-    } catch {
-      isOnGround = true;
     }
     try {
       isGliding = target.isGliding === true;
@@ -1041,7 +1033,6 @@ export class EssentialsStateStore {
     const safety = evaluateTprTargetSafety({
       location: dest,
       isFalling,
-      isOnGround,
       isGliding,
       velocityY,
       getBlock: (x, y, z) => {
